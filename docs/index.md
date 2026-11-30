@@ -120,6 +120,7 @@ AI 可以根据真实结果继续分析、修正并发起后续操作。RCM 本�
   - [WorkBuddy MCP 接入与使用](./connect-workbuddy.md)
   - [豆包 MCP 接入与使用](./connect-doubao.md)
   - [ChatGPT MCP 接入与使用](./connect-chatgpt.md)
+  - [Claude MCP 接入与使用](./connect-claude.md)
 - [工作区权限与数据流向](./workspace-permissions.md) — 了解 AI 可以访问哪些文件、哪些操作要审批，以及各组件保存什么。
 - [Runtime 使用指南](./usage.md) — 安装、设备配对、工作区授权、权限设置、审批和本机命令。
 - [Console 使用指南](./console.md) — 设备管理、工作区管理、AI 连接、审批通知及操作记录。

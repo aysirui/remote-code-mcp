@@ -64,6 +64,7 @@ export default defineConfig({
               { text: 'WorkBuddy', link: '/connect-workbuddy' },
               { text: '豆包', link: '/connect-doubao' },
               { text: 'ChatGPT', link: '/connect-chatgpt' },
+              { text: 'Claude', link: '/connect-claude' },
             ],
           },
           {

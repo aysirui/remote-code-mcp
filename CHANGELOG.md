@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/aysirui/remote-code-mcp/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* 新增用户及工作区级运行配置并优化 Console 和 Runtime UI ([03fe87e](https://github.com/aysirui/remote-code-mcp/commit/03fe87eed76df933a0306b465a5363e294c2e9ba))
+
+
+### Documentation
+
+* 新增 Claude MCP 接入与使用指南 ([3241251](https://github.com/aysirui/remote-code-mcp/commit/3241251187b64c571e020848361698cd6b8f3575))
+
 ## [0.4.0](https://github.com/aysirui/remote-code-mcp/compare/v0.3.1...v0.4.0) (2026-11-27)
 
 

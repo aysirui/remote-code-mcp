@@ -43,7 +43,7 @@ async function readFile(
 export const fileRead = {
   name: 'file_read',
   description:
-    '读取工作区文件。默认 utf8 读取最多 512 KiB 的文本。stream 签发一次性下载地址，须实际 GET 才能取得最多 64 MiB 的原文件。支持 MCP Apps 的客户端可用 file_preview 展示媒体',
+    '读取工作区文件。默认 utf8 读取文本。stream 签发一次性下载地址，须实际 GET 才能取得原文件。容量由工作区有效配置决定。支持 MCP Apps 的客户端可用 file_preview 展示媒体',
   inputSchema,
   outputSchema: McpToolOutputs['file.read'],
   execute: readFile,

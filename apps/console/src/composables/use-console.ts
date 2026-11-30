@@ -99,6 +99,7 @@ export function useConsole() {
     connections: 'AI 连接',
     'approval-channels': '审批通知',
     history: '操作记录',
+    settings: '运行配置',
     activate: '绑定新设备',
     'admin-overview': '平台概览',
     'admin-users': '用户管理',

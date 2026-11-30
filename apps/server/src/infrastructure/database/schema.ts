@@ -1,5 +1,6 @@
 import {
   mysqlTable,
+  json,
   varchar,
   text,
   timestamp,
@@ -9,10 +10,13 @@ import {
   uniqueIndex,
   primaryKey,
 } from 'drizzle-orm/mysql-core'
+import type { RuntimeSettings } from '@rcm/protocol'
 const id = () => varchar('id', { length: 48 }).primaryKey()
 /** 平台用户、角色与强制改密状态；密码只保存 bcrypt Hash。 */
 export const users = mysqlTable('users', {
   id: id(),
+  /** 用户运行配置覆盖项，空值继承系统默认。 */
+  settings: json('settings').$type<Partial<RuntimeSettings>>(),
   email: varchar('email', { length: 255 }).notNull().unique(),
   /** 邮箱验证标记：默认 true 兼容存量账号；公开注册必须显式写入 false。 */
   emailVerified: boolean('email_verified').notNull().default(true),
@@ -139,6 +143,8 @@ export const workspaces = mysqlTable(
     deviceId: varchar('device_id', { length: 48 }).notNull(),
     userId: varchar('user_id', { length: 48 }).notNull(),
     name: varchar('name', { length: 128 }).notNull(),
+    /** 工作区运行配置覆盖项，不参与设备权限同步。 */
+    settings: json('settings').$type<Partial<RuntimeSettings>>(),
     localRead: boolean('local_read').notNull().default(true),
     localWrite: boolean('local_write').notNull().default(false),
     localFilePolicy: varchar('local_file_policy', { length: 16 }).notNull().default('approval'),

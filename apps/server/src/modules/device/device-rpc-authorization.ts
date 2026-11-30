@@ -1,6 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common'
 import { and, eq } from 'drizzle-orm'
-import { operationRequiresWrite, type RpcRequest } from '@rcm/protocol'
+import { operationRequiresWrite, resolveRuntimeSettings, type RpcRequest } from '@rcm/protocol'
 import * as S from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
 
@@ -35,5 +35,16 @@ export async function authorizeDeviceRpc(
       .limit(1),
   )
   if (!device || device.status !== 'active') throw new ForbiddenException('DEVICE_REVOKED')
-  return { id: device.id, name: device.name }
+  const user = await store.one(
+    store.db
+      .select({ settings: S.users.settings })
+      .from(S.users)
+      .where(eq(S.users.id, userId))
+      .limit(1),
+  )
+  return {
+    id: device.id,
+    name: device.name,
+    settings: resolveRuntimeSettings(user?.settings, workspace.settings),
+  }
 }

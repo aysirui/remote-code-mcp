@@ -1,0 +1,105 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common'
+import {
+  DEFAULT_SETTINGS,
+  McpToolInputs,
+  RPC_MESSAGE_LIMIT_BYTES,
+  resolveRuntimeSettings,
+  RuntimeSettingsOverrideSchema,
+  RpcRuntimeSettingsSchema,
+} from '@rcm/protocol'
+import { AccountService } from '../src/modules/account/account.service'
+import type { AccountRepository } from '../src/modules/account/account.repository'
+import type { Store } from '../src/infrastructure/database/store'
+import type { DeviceHub } from '../src/modules/device/device-hub'
+
+test('配置继承按系统、用户、工作区逐项覆盖，且不修改系统默认值', () => {
+  const settings = resolveRuntimeSettings(
+    { commandTimeoutMs: 120_000, searchMaxPaths: 10_000 },
+    { commandTimeoutMs: 300_000 },
+  )
+  expect(settings).toMatchObject({
+    commandTimeoutMs: 300_000,
+    searchMaxPaths: 10_000,
+    fileBinaryLimitBytes: 64 * 1024 * 1024,
+  })
+  expect(DEFAULT_SETTINGS.commandTimeoutMs).toBe(60_000)
+  expect(resolveRuntimeSettings({}, {})).toEqual(DEFAULT_SETTINGS)
+  expect(RuntimeSettingsOverrideSchema.safeParse({ commandTimeoutMs: 1 }).success).toBe(false)
+  expect(RuntimeSettingsOverrideSchema.safeParse({ disableApproval: true }).success).toBe(false)
+  expect(RpcRuntimeSettingsSchema.parse({ commandTimeoutMs: 90_000, futureField: 1 })).toEqual({
+    ...DEFAULT_SETTINGS,
+    commandTimeoutMs: 90_000,
+  })
+})
+
+test('工作区配置仅允许所属用户修改，非法配置不持久化或审计', async () => {
+  const repository = {
+    settings: jest.fn(async (userId: string, workspaceId?: string) =>
+      userId === 'owner' && workspaceId === 'workspace'
+        ? { user: { commandTimeoutMs: 120_000 }, workspace: { searchMaxResults: 50 } }
+        : undefined,
+    ),
+    saveSettings: jest.fn(),
+  }
+  const store = { securityAudit: jest.fn() }
+  const service = new AccountService(
+    store as unknown as Store,
+    {} as DeviceHub,
+    repository as unknown as AccountRepository,
+  )
+  await expect(service.settings('owner', 'workspace')).resolves.toMatchObject({
+    inherited: { commandTimeoutMs: 120_000 },
+    effective: { commandTimeoutMs: 120_000, searchMaxResults: 50 },
+    overrides: { searchMaxResults: 50 },
+  })
+  await expect(service.saveSettings('other', {}, 'workspace')).rejects.toThrow(NotFoundException)
+  await expect(service.saveSettings('owner', { commandTimeoutMs: 0 }, 'workspace')).rejects.toThrow(
+    BadRequestException,
+  )
+  expect(repository.saveSettings).not.toHaveBeenCalled()
+  expect(store.securityAudit).not.toHaveBeenCalled()
+  await service.saveSettings('owner', {}, 'workspace')
+  expect(repository.saveSettings).toHaveBeenCalledWith('owner', {}, 'workspace')
+  expect(store.securityAudit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      actorId: 'owner',
+      resourceId: 'workspace',
+      eventType: 'settings.update',
+    }),
+  )
+})
+
+test('容量上限允许向上配置，且最大文本 JSON 转义后仍符合 RPC 容量', () => {
+  const limits = {
+    fileTextLimitBytes: 2 * 1024 * 1024,
+    searchMaxFileBytes: 4 * 1024 * 1024,
+    gitDiffLimitBytes: 2 * 1024 * 1024,
+    gitStatusLimitBytes: 1024 * 1024,
+  }
+  expect(RuntimeSettingsOverrideSchema.parse(limits)).toEqual(limits)
+  for (const [key, value] of Object.entries(limits)) {
+    expect(RuntimeSettingsOverrideSchema.safeParse({ [key]: value + 1 }).success).toBe(false)
+  }
+  expect(DEFAULT_SETTINGS.fileTextLimitBytes).toBe(512 * 1024)
+  const content = '\u0001'.repeat(limits.fileTextLimitBytes)
+  expect(
+    McpToolInputs['file.write'].safeParse({ workspaceId: 'workspace', path: 'large.txt', content })
+      .success,
+  ).toBe(true)
+  expect(
+    McpToolInputs['file.write'].safeParse({
+      workspaceId: 'workspace',
+      path: 'large.txt',
+      content: content + 'a',
+    }).success,
+  ).toBe(false)
+  expect(
+    Buffer.byteLength(
+      JSON.stringify({
+        kind: 'request',
+        payload: { content },
+        settings: resolveRuntimeSettings(limits),
+      }),
+    ),
+  ).toBeLessThan(RPC_MESSAGE_LIMIT_BYTES)
+})

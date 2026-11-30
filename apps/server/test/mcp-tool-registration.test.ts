@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { McpToolInputs, McpToolOutputs, type RpcRequest } from '@rcm/protocol'
+import { DEFAULT_SETTINGS, McpToolInputs, McpToolOutputs, type RpcRequest } from '@rcm/protocol'
 import type { Store } from '../src/infrastructure/database/store'
 import type { DeviceHub } from '../src/modules/device/device-hub'
 import { register } from '../src/modules/mcp/tools/register'
@@ -69,6 +69,7 @@ describe('MCP 输出契约', () => {
     client = new Client({ name: 'rcm-test-client', version: '1.0.0' })
     const hub = {
       execute,
+      runtimeSettings: async () => DEFAULT_SETTINGS,
       files: { readPreview: preview },
       prepareFileTransfer,
       isOnline: () => true,
@@ -168,12 +169,19 @@ describe('MCP 输出契约', () => {
       name: 'file_preview',
       arguments: { workspaceId: 'workspace-1', path: 'images/logo.png' },
     })
-    expect(execute).toHaveBeenLastCalledWith('user-1', 'client-1', 'workspace-1', 'file.read', {
-      path: 'images/logo.png',
-      encoding: 'stream',
-      mediaPreview: true,
-      transfer: { id: 'transfer-1', key: 'test-transfer-key' },
-    })
+    expect(execute).toHaveBeenLastCalledWith(
+      'user-1',
+      'client-1',
+      'workspace-1',
+      'file.read',
+      {
+        path: 'images/logo.png',
+        encoding: 'stream',
+        mediaPreview: true,
+        transfer: { id: 'transfer-1', key: 'test-transfer-key' },
+      },
+      DEFAULT_SETTINGS,
+    )
     expect(result).toMatchObject({
       isError: true,
       content: [{ type: 'text', text: 'POLICY_DENIED' }],

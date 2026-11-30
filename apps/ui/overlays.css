@@ -14,7 +14,7 @@
   display: flex;
   flex-direction: column;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--ui-radius-dialog);
   background: var(--ui-surface);
   box-shadow: 0 16px 48px rgb(20 30 48 / 18%);
   color: var(--ui-ink);
@@ -60,7 +60,7 @@
   right: 16px;
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--ui-radius-control);
 }
 .el-message-box__headerbtn:hover,
 .el-dialog__headerbtn:hover {
@@ -122,7 +122,7 @@
   gap: 8px;
   padding: 16px 24px;
   border-top: 1px solid var(--ui-line);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--ui-radius-dialog) var(--ui-radius-dialog);
   background: var(--ui-nav);
 }
 .el-message-box__btns .el-button,

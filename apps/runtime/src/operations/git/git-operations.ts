@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { DEFAULT_SETTINGS, type RuntimeSettings } from '@rcm/protocol'
 import type { LocalWorkspace } from '../../workspace/state'
 import { measureFile } from '../../workspace/io'
 import { assertSafeRelativePath, resolveSafe, isSensitive } from '../../workspace/path-safety'
@@ -95,7 +96,10 @@ async function assertNoGitFilters(root: string) {
 }
 
 /** 返回当前分支和非敏感文件状态；过滤密钥目录及凭据文件名。 */
-export async function gitStatus(workspace: LocalWorkspace) {
+export async function gitStatus(
+  workspace: LocalWorkspace,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
   const root = await assertWorkspaceGitRoot(workspace)
   const { stdout } = await exec(
     'git',
@@ -103,8 +107,8 @@ export async function gitStatus(workspace: LocalWorkspace) {
     {
       cwd: root,
       env: gitEnv(),
-      timeout: 10000,
-      maxBuffer: 256 * 1024,
+      timeout: settings.gitReadTimeoutMs,
+      maxBuffer: settings.gitStatusLimitBytes,
     },
   )
   return stdout
@@ -114,8 +118,13 @@ export async function gitStatus(workspace: LocalWorkspace) {
 }
 
 /** 返回最近提交的精简元数据；不返回文件列表、补丁或仓库绝对路径。 */
-export async function gitLog(workspace: LocalWorkspace, limit = 10) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw Error('INVALID_GIT_LOG_LIMIT')
+export async function gitLog(
+  workspace: LocalWorkspace,
+  limit = 10,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > settings.gitLogMaxEntries)
+    throw Error('INVALID_GIT_LOG_LIMIT')
   const root = await assertWorkspaceGitRoot(workspace)
   const { stdout } = await exec(
     'git',
@@ -128,7 +137,12 @@ export async function gitLog(workspace: LocalWorkspace, limit = 10) {
       '--date=short',
       '--format=%h%x09%ad%x09%an%x09%s',
     ],
-    { cwd: root, env: gitEnv(), timeout: 10000, maxBuffer: 128 * 1024 },
+    {
+      cwd: root,
+      env: gitEnv(),
+      timeout: settings.gitReadTimeoutMs,
+      maxBuffer: Math.max(128 * 1024, settings.gitLogMaxEntries * 1024),
+    },
   )
   return stdout
     .split('\n')
@@ -140,19 +154,22 @@ export async function gitLog(workspace: LocalWorkspace, limit = 10) {
 }
 
 /** 只返回工作区内受允许文件的未暂存 Diff，禁止外部 Diff 和 Textconv。 */
-export async function gitDiff(workspace: LocalWorkspace) {
+export async function gitDiff(
+  workspace: LocalWorkspace,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
   const root = await assertWorkspaceGitRoot(workspace)
   // Git 直接读取工作树，不经过文件工具；先验证候选文件，防止硬链接和私有目录旁路。
   const { stdout: tracked } = await exec('git', [...gitArgs, 'ls-files', '-z', '--', '.'], {
     cwd: root,
     env: gitEnv(),
     timeout: 5000,
-    maxBuffer: 512 * 1024,
+    maxBuffer: Math.max(512 * 1024, settings.gitDiffMaxFiles * 512),
   })
   const files = [...new Set(tracked.split('\0').filter(Boolean))].filter(
     (file) => !file.split('/').some(isSensitive),
   )
-  if (files.length > 2000) throw Error('GIT_TOO_MANY_FILES')
+  if (files.length > settings.gitDiffMaxFiles) throw Error('GIT_TOO_MANY_FILES')
   for (const file of files) {
     try {
       await resolveSafe(workspace, file)
@@ -183,10 +200,15 @@ export async function gitDiff(workspace: LocalWorkspace) {
         '--',
         ...batch,
       ],
-      { cwd: root, env: gitEnv(), timeout: 10000, maxBuffer: 512 * 1024 },
+      {
+        cwd: root,
+        env: gitEnv(),
+        timeout: settings.gitReadTimeoutMs,
+        maxBuffer: settings.gitDiffLimitBytes,
+      },
     )
     output += stdout
-    if (Buffer.byteLength(output) > 512 * 1024) throw Error('FILE_TOO_LARGE')
+    if (Buffer.byteLength(output) > settings.gitDiffLimitBytes) throw Error('FILE_TOO_LARGE')
     batch = []
     length = 0
   }
@@ -200,16 +222,16 @@ export async function gitDiff(workspace: LocalWorkspace) {
 }
 
 /** 读取暂存区文件清单并执行数量、路径和敏感文件 Hard Deny。 */
-async function stagedPaths(root: string): Promise<string[]> {
+async function stagedPaths(root: string, settings: RuntimeSettings): Promise<string[]> {
   const { stdout } = await exec('git', [...gitArgs, 'diff', '--cached', '--name-only', '-z'], {
     cwd: root,
     env: gitEnv(),
     timeout: 5000,
-    maxBuffer: 128 * 1024,
+    maxBuffer: Math.max(128 * 1024, settings.gitCommitMaxFiles * 512),
   })
   const files = stdout.split('\0').filter(Boolean)
   if (!files.length) throw Error('GIT_NOTHING_STAGED')
-  if (files.length > 100 || files.some((file) => file.length > 500))
+  if (files.length > settings.gitCommitMaxFiles || files.some((file) => file.length > 500))
     throw Error('GIT_TOO_MANY_STAGED_FILES')
   for (const file of files) {
     assertSafeRelativePath(file)
@@ -219,9 +241,9 @@ async function stagedPaths(root: string): Promise<string[]> {
 }
 
 /** 暂存前读取普通文件内容并计算 SHA-256，作为审批期间的资源指纹。 */
-async function addSnapshot(workspace: LocalWorkspace, files: string[]) {
-  if (!Array.isArray(files) || files.length < 1 || files.length > 50)
-    throw Error('INVALID_GIT_ADD_PATHS')
+async function addSnapshot(workspace: LocalWorkspace, files: string[], settings: RuntimeSettings) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > settings.gitAddMaxFiles)
+    throw Error('GIT_TOO_MANY_FILES')
   const root = await assertWorkspaceGitRoot(workspace)
   await assertNoGitFilters(root)
   const seen = new Set<string>()
@@ -234,10 +256,10 @@ async function addSnapshot(workspace: LocalWorkspace, files: string[]) {
     const absolute = await resolveSafe(workspace, file)
     const stat = await fs.lstat(absolute)
     if (!stat.isFile() || stat.isSymbolicLink()) throw Error('GIT_ADD_REGULAR_FILES_ONLY')
-    if (stat.size > 5 * 1024 * 1024) throw Error('GIT_ADD_FILE_TOO_LARGE')
+    if (stat.size > settings.gitAddFileLimitBytes) throw Error('GIT_ADD_FILE_TOO_LARGE')
     totalBytes += stat.size
-    if (totalBytes > 20 * 1024 * 1024) throw Error('GIT_ADD_TOTAL_TOO_LARGE')
-    const content = await measureFile(workspace, file, 5 * 1024 * 1024)
+    if (totalBytes > settings.gitAddTotalLimitBytes) throw Error('GIT_ADD_TOTAL_TOO_LARGE')
+    const content = await measureFile(workspace, file, settings.gitAddFileLimitBytes)
     entries.push({
       path: file,
       ...content,
@@ -249,10 +271,10 @@ async function addSnapshot(workspace: LocalWorkspace, files: string[]) {
 }
 
 /** 对当前暂存区计算 Tree 与文件清单指纹，防止审批等待期间替换提交内容。 */
-async function commitSnapshot(workspace: LocalWorkspace) {
+async function commitSnapshot(workspace: LocalWorkspace, settings: RuntimeSettings) {
   const root = await assertWorkspaceGitRoot(workspace)
   await assertNoGitFilters(root)
-  const files = await stagedPaths(root)
+  const files = await stagedPaths(root, settings)
   const { stdout: tree } = await exec('git', [...gitArgs, 'write-tree'], {
     cwd: root,
     env: gitEnv(),
@@ -270,20 +292,21 @@ export async function gitApprovalContext(
   workspace: LocalWorkspace,
   operation: string,
   payload: unknown,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
   if (operation === 'git.add') {
     const data = payload as { paths: string[] }
-    const snapshot = await addSnapshot(workspace, data.paths)
+    const snapshot = await addSnapshot(workspace, data.paths, settings)
     return {
       path: snapshot.entries.map((entry) => entry.path).join(', '),
       preview:
-        '暂存以下普通文件（单文件最大 5 MiB，总计最大 20 MiB）：\n' +
+        `暂存以下普通文件（单文件最大 ${settings.gitAddFileLimitBytes} 字节，总计最大 ${settings.gitAddTotalLimitBytes} 字节）：\n` +
         snapshot.entries.map((entry) => entry.path + ' (' + entry.size + ' bytes)').join('\n'),
       fingerprint: snapshot.fingerprint,
     }
   }
   if (operation === 'git.commit') {
-    const snapshot = await commitSnapshot(workspace)
+    const snapshot = await commitSnapshot(workspace, settings)
     const message = (payload as { message: string }).message
     return {
       path: snapshot.files.join(', '),
@@ -299,17 +322,24 @@ export async function gitAdd(
   workspace: LocalWorkspace,
   files: string[],
   expectedFingerprint?: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
-  const snapshot = await addSnapshot(workspace, files)
+  const snapshot = await addSnapshot(workspace, files, settings)
   if (expectedFingerprint && snapshot.fingerprint !== expectedFingerprint)
     throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
+  // Windows 的命令行容量是平台硬限制，长路径时须分次暂存，避免仅按文件数判断。
+  if (
+    process.platform === 'win32' &&
+    files.reduce((total, file) => total + file.length * 2 + 4, 0) > 30_000
+  )
+    throw Error('GIT_TOO_MANY_FILES')
   const { stdout, stderr } = await exec(
     'git',
     [...gitArgs, 'add', '--', ...snapshot.entries.map((entry) => entry.path)],
     {
       cwd: snapshot.root,
       env: gitEnv(),
-      timeout: 15000,
+      timeout: settings.gitAddTimeoutMs,
       maxBuffer: 64 * 1024,
     },
   )
@@ -324,16 +354,22 @@ export async function gitCommit(
   workspace: LocalWorkspace,
   message: string,
   expectedFingerprint?: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
   if (typeof message !== 'string' || !message.trim() || message.length > 500)
     throw Error('INVALID_GIT_COMMIT_MESSAGE')
-  const snapshot = await commitSnapshot(workspace)
+  const snapshot = await commitSnapshot(workspace, settings)
   if (expectedFingerprint && snapshot.fingerprint !== expectedFingerprint)
     throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
   const result = await exec(
     'git',
     [...gitArgs, 'commit', '--no-verify', '--no-gpg-sign', '-m', message.trim()],
-    { cwd: snapshot.root, env: gitEnv(), timeout: 20000, maxBuffer: 128 * 1024 },
+    {
+      cwd: snapshot.root,
+      env: gitEnv(),
+      timeout: settings.gitCommitTimeoutMs,
+      maxBuffer: 128 * 1024,
+    },
   )
   const output = typeof result === 'string' ? result : result.stdout
   return { committed: snapshot.files, tree: snapshot.tree, output: output.slice(0, 4000) }

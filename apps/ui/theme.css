@@ -10,7 +10,12 @@
   --ui-line: #e3e7ed;
   --ui-accent: #2563eb;
   --ui-selected: #eaf0ff;
-  --ui-radius: 8px;
+  /* 控件、卡片与弹窗采用统一的紧凑圆角规范。 */
+  --ui-radius-sm: 3px;
+  --ui-radius-control: 4px;
+  --ui-radius-card: 6px;
+  --ui-radius-dialog: 8px;
+  --ui-radius: var(--ui-radius-card);
   --el-color-primary: var(--ui-accent);
   --el-color-primary-light-9: #eff4ff;
   --el-border-color: #d8dee7;
@@ -20,7 +25,8 @@
   --el-text-color-regular: #465366;
   --el-text-color-secondary: var(--ui-muted);
   --el-text-color-placeholder: #647084;
-  --el-border-radius-base: 6px;
+  --el-border-radius-base: var(--ui-radius-control);
+  --el-border-radius-small: var(--ui-radius-sm);
   --el-font-size-base: 13px;
   font-family:
     Inter,
@@ -73,12 +79,8 @@ input {
 .el-button--primary {
   --el-button-hover-bg-color: #1d4ed8;
 }
-.el-input__wrapper,
-.el-select__wrapper {
-  min-height: 36px;
-}
 .el-tag {
-  border-radius: 4px;
+  border-radius: var(--ui-radius-sm);
   font-weight: 500;
 }
 .el-table {
@@ -112,7 +114,7 @@ input {
   font-weight: 500;
 }
 .el-alert {
-  border-radius: 6px;
+  border-radius: var(--ui-radius-card);
 }
 .list-panel {
   padding: 0;
@@ -144,12 +146,12 @@ input {
   gap: 4px;
 }
 .el-pagination.is-background .el-pager li {
-  border-radius: 5px;
+  border-radius: var(--ui-radius-control);
 }
 .notice {
   background: #eef3fc;
   border: 1px solid #dce6f7;
-  border-radius: 6px;
+  border-radius: var(--ui-radius-card);
   color: #3b557c;
   line-height: 1.7;
 }

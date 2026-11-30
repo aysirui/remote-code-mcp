@@ -17,7 +17,8 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
 
 <template>
   <div class="notice">
-    工作区的启用状态、读写权限和工具策略统一在对应设备的 Runtime 中设置，此处仅展示最近同步的状态。
+    工作区的启用状态、读写权限和工具策略统一在对应设备的 Runtime
+    中设置，此处展示最近同步的状态，并可独立调整工具运行限制。
   </div>
   <div class="card table-wrap">
     <el-table :data="rows" style="width: 100%">
@@ -64,6 +65,13 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
           <el-tag :type="row.enabled ? 'success' : 'info'">
             {{ row.enabled ? '启用' : '停用' }}
           </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <router-link :to="{ name: 'settings', query: { workspace: row.id } }">
+            运行配置
+          </router-link>
         </template>
       </el-table-column>
     </el-table>

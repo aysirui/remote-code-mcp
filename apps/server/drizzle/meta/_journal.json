@@ -43,6 +43,13 @@
       "when": 1795080318324,
       "tag": "0005_approval_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1796012452439,
+      "tag": "0006_amusing_randall_flagg",
+      "breakpoints": true
     }
   ]
 }

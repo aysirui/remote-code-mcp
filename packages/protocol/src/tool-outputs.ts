@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { DEFAULT_SETTINGS } from './settings'
 import type { Operation } from './operations'
 import { FileReadModeSchema } from './tool-inputs'
 
 /** 命令合并输出的 UTF-8 字节上限，不包含响应的其他字段。 */
-export const COMMAND_OUTPUT_LIMIT_BYTES = 48 * 1024
+export const COMMAND_OUTPUT_LIMIT_BYTES = DEFAULT_SETTINGS.commandOutputLimitBytes
 
 /** Server 与 Runtime 共享的原始操作结果；MCP 的 value 包装由 MCP 契约派生。 */
 export const ToolOutputs = {
@@ -39,7 +40,7 @@ export const ToolOutputs = {
     z.object({
       path: z.string().describe('匹配文件的工作区相对路径'),
       line: z.number().int().min(1).describe('从 1 开始的匹配行号'),
-      text: z.string().describe('匹配行的前 250 个字符'),
+      text: z.string().describe('匹配行按工作区配置截断'),
     }),
   ),
   'file.write': z.object({
@@ -91,7 +92,7 @@ export const ToolOutputs = {
   'command.run': z.object({
     command: z.string().describe('登记命令 ID 或临时命令的可执行程序'),
     exitCode: z.number().int().nullable().describe('进程退出码；进程因信号终止等情况可能为 null'),
-    output: z.string().describe('标准输出与标准错误的合并文本，最多 48 KiB；超时由错误码表示'),
+    output: z.string().describe('标准输出与标准错误的合并文本，按工作区配置截断；超时由错误码表示'),
     truncated: z.boolean().describe('输出是否因达到大小限制而截断'),
   }),
 } satisfies Record<Operation, z.ZodType>

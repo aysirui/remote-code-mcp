@@ -1,4 +1,4 @@
-import { operationRequiresLocalApproval, type RpcRequest } from '@rcm/protocol'
+import { DEFAULT_SETTINGS, operationRequiresLocalApproval, type RpcRequest } from '@rcm/protocol'
 import { commandRequiresApproval } from '../operations/command/command-operations'
 import { inspectDeleteTarget, HIGH_RISK_DELETE_THRESHOLD } from '../operations/file/file-operations'
 import { resolveSafe } from '../workspace/path-safety'
@@ -18,8 +18,12 @@ export async function requiresApproval(
   if (req.operation === 'file.delete') {
     const payload = req.payload as { path: string; recursive: boolean }
     if (!payload.recursive) return false
-    const snapshot = await inspectDeleteTarget(await resolveSafe(workspace, payload.path))
-    return snapshot.entryCount > HIGH_RISK_DELETE_THRESHOLD
+    const settings = req.settings ?? DEFAULT_SETTINGS
+    const snapshot = await inspectDeleteTarget(await resolveSafe(workspace, payload.path), settings)
+    return (
+      snapshot.entryCount >
+      Math.min(HIGH_RISK_DELETE_THRESHOLD, settings.fileDeleteApprovalThreshold)
+    )
   }
   return false
 }

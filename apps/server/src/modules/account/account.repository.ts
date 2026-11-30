@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { eq, and, desc, isNull, count } from 'drizzle-orm'
+import type { RuntimeSettings } from '@rcm/protocol'
 import { Store } from '../../infrastructure/database/store'
 import * as S from '../../infrastructure/database/schema'
 
@@ -7,6 +8,38 @@ import * as S from '../../infrastructure/database/schema'
 @Injectable()
 export class AccountRepository {
   constructor(private readonly store: Store) {}
+
+  /** 查询当前用户和指定工作区的运行配置。 */
+  async settings(userId: string, workspaceId?: string) {
+    const user = await this.store.one(
+      this.store.db
+        .select({ settings: S.users.settings })
+        .from(S.users)
+        .where(eq(S.users.id, userId)),
+    )
+    const workspace = workspaceId
+      ? await this.store.one(
+          this.store.db
+            .select({ settings: S.workspaces.settings })
+            .from(S.workspaces)
+            .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId))),
+        )
+      : undefined
+    if (!user || (workspaceId && !workspace)) return undefined
+    return { user: user.settings, workspace: workspace?.settings }
+  }
+
+  /** 替换当前账号或其工作区的覆盖项，空对象恢复继承。 */
+  async saveSettings(userId: string, settings: Partial<RuntimeSettings>, workspaceId?: string) {
+    if (workspaceId) {
+      await this.store.db
+        .update(S.workspaces)
+        .set({ settings })
+        .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId)))
+    } else {
+      await this.store.db.update(S.users).set({ settings }).where(eq(S.users.id, userId))
+    }
+  }
 
   /** 按用户 ID 查询设备，不允许跨用户枚举。 */
   async devices(userId: string) {

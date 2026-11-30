@@ -15,12 +15,14 @@ export async function verifyApprovalResource(
   let currentHash: string
   if (req.operation === 'file.delete') {
     const payload = req.payload as { path: string }
-    currentHash = (await inspectDeleteTarget(await resolveSafe(workspace, payload.path)))
-      .fingerprint
+    currentHash = (
+      await inspectDeleteTarget(await resolveSafe(workspace, payload.path), req.settings)
+    ).fingerprint
   } else if (req.operation === 'command.run') {
     currentHash = commandFingerprint(resolveCommandRequest(workspace, req.payload).command)
   } else {
-    currentHash = (await gitApprovalContext(workspace, req.operation, req.payload)).fingerprint
+    currentHash = (await gitApprovalContext(workspace, req.operation, req.payload, req.settings))
+      .fingerprint
   }
   if (currentHash !== approvalResourceHash) throw Error('APPROVAL_RESOURCE_CHANGED')
 }

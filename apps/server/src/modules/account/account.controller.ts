@@ -33,6 +33,35 @@ export class AccountController {
     private readonly channels: ApprovalChannelService,
   ) {}
 
+  /** 当前账号默认运行配置。 */
+  @Get('me/settings') async settings(@Req() req: Request) {
+    return this.account.settings((await this.id.requireUser(req)).id)
+  }
+
+  /** 替换用户默认覆盖项。 */
+  @Patch('me/settings') async saveSettings(@Req() req: Request, @Body() body: unknown) {
+    csrf(req)
+    return this.account.saveSettings((await this.id.requireUser(req)).id, body)
+  }
+
+  /** 当前账号所属工作区的运行配置。 */
+  @Get('me/workspaces/:id/settings') async workspaceSettings(
+    @Req() req: Request,
+    @Param('id') id: string,
+  ) {
+    return this.account.settings((await this.id.requireUser(req)).id, id)
+  }
+
+  /** 替换工作区覆盖项。 */
+  @Patch('me/workspaces/:id/settings') async saveWorkspaceSettings(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    csrf(req)
+    return this.account.saveSettings((await this.id.requireUser(req)).id, body, id)
+  }
+
   /** 返回当前账号可配置的审批通知渠道。 */
   @Get('me/approval-channels') async approvalChannels(@Req() req: Request) {
     const user = await this.id.requireUser(req)

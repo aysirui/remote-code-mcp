@@ -1,13 +1,14 @@
 import { z } from 'zod'
+import { DEFAULT_SETTINGS, runtimeSettingDefinitions } from './settings'
 
 /** 文件工具的 UTF-8 正文上限，单位为原始字节。 */
-export const FILE_TEXT_LIMIT_BYTES = 512 * 1024
+export const FILE_TEXT_LIMIT_BYTES = DEFAULT_SETTINGS.fileTextLimitBytes
 
 /** 单次原文件流传输上限，单位为字节。 */
-export const FILE_BINARY_LIMIT_BYTES = 64 * 1024 * 1024
+export const FILE_BINARY_LIMIT_BYTES = DEFAULT_SETTINGS.fileBinaryLimitBytes
 
 /** 媒体卡片接收的原文件或缩略图的字节上限。 */
-export const FILE_PREVIEW_LIMIT_BYTES = 512 * 1024
+export const FILE_PREVIEW_LIMIT_BYTES = DEFAULT_SETTINGS.filePreviewLimitBytes
 
 /** 大图预览缩略图的最长边，单位为像素。 */
 export const FILE_THUMBNAIL_MAX_EDGE = 768
@@ -41,16 +42,16 @@ const FileWriteFields = z.object({
     .describe('写入方式：utf8 提交文本正文，stream 获取原文件上传地址'),
   content: z
     .string()
-    .max(FILE_TEXT_LIMIT_BYTES)
+    .max(runtimeSettingDefinitions.fileTextLimitBytes.max)
     .optional()
-    .describe('UTF-8 正文，最多 512 KiB；仅 utf8 模式填写'),
+    .describe('UTF-8 正文，默认最多 512 KiB，受工作区配置限制（系统上限 2 MiB）；仅 utf8 模式填写'),
   size: z
     .number()
     .int()
     .min(0)
-    .max(FILE_BINARY_LIMIT_BYTES)
+    .max(runtimeSettingDefinitions.fileBinaryLimitBytes.max)
     .optional()
-    .describe('上传文件的精确原始字节数，最多 64 MiB；仅 stream 模式填写'),
+    .describe('上传文件的精确原始字节数，受工作区有效配置限制；仅 stream 模式填写'),
   expectedSha256: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -72,13 +73,14 @@ function validateFileWrite(
     if (
       content === undefined ||
       content.includes('\0') ||
-      new TextEncoder().encode(content).byteLength > FILE_TEXT_LIMIT_BYTES ||
+      new TextEncoder().encode(content).byteLength >
+        runtimeSettingDefinitions.fileTextLimitBytes.max ||
       size !== undefined
     )
       context.addIssue({
         code: 'custom',
         path: ['content'],
-        message: '请提供不含 NUL 且不超过 512 KiB 的 UTF-8 正文，省略 size',
+        message: '请提供不含 NUL 且不超过系统上限 2 MiB 的 UTF-8 正文，省略 size',
       })
   } else if ((!canStreamWithoutSize && size === undefined) || content !== undefined) {
     context.addIssue({
@@ -216,17 +218,17 @@ export const ToolInputs = {
       .number()
       .int()
       .min(1)
-      .max(50)
+      .max(runtimeSettingDefinitions.gitLogMaxEntries.max)
       .default(10)
-      .describe('返回的最近提交数量，范围 1 至 50，默认 10'),
+      .describe('返回的最近提交数量，默认 10，最大值由工作区配置限制'),
   }),
   'git.diff': z.object({}),
   'git.add': z.object({
     paths: z
       .array(z.string().min(1).max(500))
       .min(1)
-      .max(50)
-      .describe('待暂存文件的工作区相对路径列表，最多 50 项'),
+      .max(runtimeSettingDefinitions.gitAddMaxFiles.max)
+      .describe('待暂存文件的工作区相对路径列表，最大数量由工作区配置限制'),
   }),
   'git.commit': z.object({
     message: z

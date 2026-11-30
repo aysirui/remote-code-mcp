@@ -64,7 +64,7 @@ interface PendingApproval extends WriteApprovalInfo {
   remote?: { notice: ApprovalNotice; send: (event: ApprovalEvent) => void }
 }
 
-/** 单次审批最多等待五分钟；审批上下文只在本机内存短暂展示。 */
+/** 单次审批默认等待五分钟；审批上下文只在本机内存短暂展示。 */
 export const WRITE_APPROVAL_TIMEOUT_MS = RPC_APPROVAL_TIMEOUT_MS
 
 /** 完整审批上下文仅驻留本机；启用通知时只转发单独构造的摘要。 */
@@ -128,7 +128,7 @@ export class WriteApprovalQueue {
       // 只有审批通过后才开始消费文件流；附件以实际收到的大小为准。
       if (payload.encoding === 'stream') {
         bytes = payload.size ?? 0
-        preview = payload.size === undefined ? '保存附件（最多 64 MiB）' : '写入二进制文件'
+        preview = payload.size === undefined ? '保存附件（受工作区传输大小限制）' : '写入二进制文件'
         externalDetails =
           payload.size === undefined
             ? `路径：${payload.path}\n${preview}`
@@ -155,7 +155,7 @@ export class WriteApprovalQueue {
       assertSafeRelativePath(payload.path)
       pathLabel = payload.path
       const target = await resolveSafe(workspace, payload.path)
-      const snapshot = await inspectDeleteTarget(target)
+      const snapshot = await inspectDeleteTarget(target, req.settings)
       itemCount = snapshot.entryCount
       resourceHash = snapshot.fingerprint
       preview = payload.recursive
@@ -205,7 +205,7 @@ export class WriteApprovalQueue {
       pathLabel = 'Git 工作区 Diff'
       preview = '读取当前未暂存变更差异'
     } else if (req.operation === 'git.add' || req.operation === 'git.commit') {
-      const context = await gitApprovalContext(workspace, req.operation, req.payload)
+      const context = await gitApprovalContext(workspace, req.operation, req.payload, req.settings)
       pathLabel = context.path
       preview = context.preview
       resourceHash = context.fingerprint
@@ -233,8 +233,11 @@ export class WriteApprovalQueue {
     // 普通 RPC 与审批共享等待预算，预留一秒回传审批超时；命令 RPC 已单独预留回传时间。
     const waitMs =
       req.operation === 'command.run'
-        ? WRITE_APPROVAL_TIMEOUT_MS
-        : Math.min(WRITE_APPROVAL_TIMEOUT_MS, Math.max(0, req.deadlineAt - createdAt - 1000))
+        ? (req.settings?.approvalTimeoutMs ?? WRITE_APPROVAL_TIMEOUT_MS)
+        : Math.min(
+            req.settings?.approvalTimeoutMs ?? WRITE_APPROVAL_TIMEOUT_MS,
+            Math.max(0, req.deadlineAt - createdAt - 1000),
+          )
     const expiresAt = createdAt + waitMs
     const safeToDisplay = !/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(
       workspace.name + externalDetails,

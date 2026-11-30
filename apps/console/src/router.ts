@@ -29,6 +29,11 @@ export const router = createRouter({
       name: 'approval-channels',
       component: () => import('./views/approval-channels/index.vue'),
     },
+    {
+      path: '/console/settings',
+      name: 'settings',
+      component: () => import('./views/settings/index.vue'),
+    },
     { path: '/console/history', name: 'history', component: HistoryPage },
     { path: '/activate', name: 'activate', component: ActivatePage },
     { path: '/admin', name: 'admin-overview', component: AdminOverviewPage },

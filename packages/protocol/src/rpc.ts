@@ -1,12 +1,14 @@
 import { z } from 'zod'
+import { DEFAULT_SETTINGS, RpcRuntimeSettingsSchema } from './settings'
 import { Operations } from './operations'
 import { WorkspacePublicSchema } from './workspace'
 
 /** 控制消息上限，为 UTF-8 文本的最坏 JSON 转义及信封留出空间。 */
-export const RPC_MESSAGE_LIMIT_BYTES = 4 * 1024 * 1024
+// UTF-8 文本经 JSON 转义最坏可膨胀至 6 倍；为 2 MiB 正文及协议元数据预留空间。
+export const RPC_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024
 
 /** 普通 RPC 等待预算，也是 Runtime 本机单次审批的最长等待时间。 */
-export const RPC_APPROVAL_TIMEOUT_MS = 5 * 60_000
+export const RPC_APPROVAL_TIMEOUT_MS = DEFAULT_SETTINGS.approvalTimeoutMs
 
 /** 仅本机登记项可设置的命令执行上限；远程工具参数不接受超时配置。 */
 export const COMMAND_MAX_TIMEOUT_MS = 20 * 60_000
@@ -89,6 +91,7 @@ export const RpcPublicErrorCodes = [
   'GIT_REPOSITORY_OUTSIDE_WORKSPACE',
   'GIT_FILTERS_NOT_ALLOWED',
   'GIT_TOO_MANY_FILES',
+  'INVALID_GIT_LOG_LIMIT',
   'GIT_NOTHING_STAGED',
   'GIT_TOO_MANY_STAGED_FILES',
   'GIT_ADD_REGULAR_FILES_ONLY',
@@ -119,6 +122,8 @@ export const RpcRequestSchema = z.object({
   operation: z.enum(Operations),
   payload: z.unknown(),
   deadlineAt: z.number(),
+  /** Server 解析的本次请求有效运行配置，旧请求沿用默认值。 */
+  settings: RpcRuntimeSettingsSchema.optional(),
   /** 仅有已启用的通知渠道时，允许 Runtime 回传限长的审批详情。 */
   notifyApproval: z.literal(true).optional(),
 })

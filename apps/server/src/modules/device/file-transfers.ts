@@ -3,12 +3,7 @@ import { Readable, Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Request, Response } from 'express'
 import { UnauthorizedException } from '@nestjs/common'
-import {
-  FILE_BINARY_LIMIT_BYTES,
-  FILE_PREVIEW_LIMIT_BYTES,
-  RPC_APPROVAL_TIMEOUT_MS,
-  ToolOutputs,
-} from '@rcm/protocol'
+import { DEFAULT_SETTINGS, type RuntimeSettings, ToolOutputs } from '@rcm/protocol'
 import { DeviceRpcError } from './device-rpc-pending'
 
 /** 一次性地址绑定传输方向和签发授权，短期记录只存放在 Server 内存。 */
@@ -29,6 +24,7 @@ type TransferRequest = {
 type Ticket = TransferRequest & {
   /** 尚未消费的地址过期时间，Unix 毫秒。 */
   expiresAt: number
+  settings: RuntimeSettings
 }
 
 /** Server 根据两端消费速度中继字节，并独立校验已传输的大小和摘要。 */
@@ -37,6 +33,7 @@ interface Bridge {
   key: string
   /** 传输最多允许的原始字节数。 */
   limit: number
+  exactSize?: boolean
   /** 客户端上传来源，或下载与预览目的地。 */
   fromClient?: Readable
   toClient?: Writable
@@ -47,9 +44,6 @@ interface Bridge {
   receipt?: { size: number; sha256: string }
 }
 
-/** 下载地址保留五分钟，上传地址保留五分钟以便客户端交给实际持有文件的进程。 */
-const DOWNLOAD_TICKET_TTL_MS = 5 * 60_000
-const UPLOAD_TICKET_TTL_MS = 5 * 60_000
 const OCTET_STREAM = 'application/octet-stream'
 
 /** 管理一次性文件地址、设备凭证及受限流式中继，文件正文不落到 Server 磁盘。 */
@@ -64,15 +58,15 @@ export class FileTransfers {
   }
 
   /** 创建一次性传输凭据，调用方须先检查工作区归属和权限。 */
-  prepare(input: TransferRequest, publicUrl: string) {
+  prepare(input: TransferRequest, publicUrl: string, settings: RuntimeSettings = DEFAULT_SETTINGS) {
     const now = Date.now()
     for (const [id, ticket] of this.tickets) {
       if (ticket.expiresAt <= now) this.tickets.delete(id)
     }
     if (this.tickets.size >= 256) throw new DeviceRpcError('FILE_TRANSFER_BUSY')
     const id = randomUUID()
-    const expiresAt = now + (input.method === 'PUT' ? UPLOAD_TICKET_TTL_MS : DOWNLOAD_TICKET_TTL_MS)
-    this.tickets.set(id, { ...input, expiresAt })
+    const expiresAt = now + settings.fileTransferTtlMs
+    this.tickets.set(id, { ...input, expiresAt, settings })
     return { url: new URL('/mcp/files/' + id, publicUrl).href, method: input.method, expiresAt }
   }
 
@@ -110,8 +104,9 @@ export class FileTransfers {
         ticket.run,
         controller,
         uploading
-          ? { fromClient: req, limit: ticket.size }
-          : { toClient: res, limit: FILE_BINARY_LIMIT_BYTES },
+          ? { fromClient: req, limit: ticket.size, exactSize: true }
+          : { toClient: res, limit: ticket.settings.fileBinaryLimitBytes },
+        ticket.settings,
       )
       if (uploading) {
         const result = ToolOutputs['file.write'].parse(data)
@@ -179,6 +174,7 @@ export class FileTransfers {
     open: (signal: AbortSignal) => AsyncIterable<Uint8Array>,
     run: Ticket['run'],
     signal: AbortSignal,
+    settings: RuntimeSettings = DEFAULT_SETTINGS,
   ) {
     const controller = new AbortController()
     const cancel = () => controller.abort()
@@ -188,10 +184,16 @@ export class FileTransfers {
     // 在管道关闭设备响应之前保留上游业务错误，避免笼统的断流错误覆盖附件失败原因。
     source.once('error', (error) => controller.abort(error))
     try {
-      const { data, receipt } = await this.relay(randomUUID(), run, controller, {
-        fromClient: source,
-        limit: FILE_BINARY_LIMIT_BYTES,
-      })
+      const { data, receipt } = await this.relay(
+        randomUUID(),
+        run,
+        controller,
+        {
+          fromClient: source,
+          limit: settings.fileBinaryLimitBytes,
+        },
+        settings,
+      )
       const result = ToolOutputs['file.write'].parse(data)
       if (result.sha256 !== receipt.sha256) throw new DeviceRpcError('INVALID_TOOL_RESULT')
       return result
@@ -207,7 +209,11 @@ export class FileTransfers {
    * @param signal 当前 MCP 调用的取消信号。
    * @returns 已核对大小和摘要的媒体或缩略图字节及对应元数据。
    */
-  async readPreview(run: Ticket['run'], signal?: AbortSignal) {
+  async readPreview(
+    run: Ticket['run'],
+    signal?: AbortSignal,
+    settings: RuntimeSettings = DEFAULT_SETTINGS,
+  ) {
     const controller = new AbortController()
     const cancel = () => controller.abort()
     if (signal?.aborted) cancel()
@@ -220,10 +226,16 @@ export class FileTransfers {
       },
     })
     try {
-      const { data, receipt } = await this.relay(randomUUID(), run, controller, {
-        toClient: sink,
-        limit: FILE_PREVIEW_LIMIT_BYTES,
-      })
+      const { data, receipt } = await this.relay(
+        randomUUID(),
+        run,
+        controller,
+        {
+          toClient: sink,
+          limit: settings.filePreviewLimitBytes,
+        },
+        settings,
+      )
       const metadata = ToolOutputs['file.read'].parse(data)
       if (
         metadata.encoding !== 'stream' ||
@@ -261,8 +273,7 @@ export class FileTransfers {
       transform(chunk: Buffer, _encoding, done) {
         size += chunk.length
         if (size > bridge.limit) {
-          const code =
-            bridge.limit === FILE_BINARY_LIMIT_BYTES ? 'FILE_TOO_LARGE' : 'FILE_SIZE_MISMATCH'
+          const code = bridge.exactSize ? 'FILE_SIZE_MISMATCH' : 'FILE_TOO_LARGE'
           done(new DeviceRpcError(code))
           return
         }
@@ -290,12 +301,13 @@ export class FileTransfers {
     id: string,
     run: Ticket['run'],
     controller: AbortController,
-    endpoints: Pick<Bridge, 'limit' | 'fromClient' | 'toClient'>,
+    endpoints: Pick<Bridge, 'limit' | 'fromClient' | 'toClient' | 'exactSize'>,
+    settings: RuntimeSettings,
   ) {
     if (this.bridges.size >= 32) throw new DeviceRpcError('FILE_TRANSFER_BUSY')
     const signal = AbortSignal.any([
       controller.signal,
-      AbortSignal.timeout(RPC_APPROVAL_TIMEOUT_MS),
+      AbortSignal.timeout(Math.max(settings.rpcTimeoutMs, settings.approvalTimeoutMs)),
     ])
     const key = randomBytes(32).toString('hex')
     const bridge: Bridge = { ...endpoints, key, claimed: false, controller, signal }

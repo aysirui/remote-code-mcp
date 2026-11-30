@@ -5,9 +5,8 @@ import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import sharp from 'sharp'
 import {
-  FILE_BINARY_LIMIT_BYTES,
-  FILE_PREVIEW_LIMIT_BYTES,
-  FILE_TEXT_LIMIT_BYTES,
+  DEFAULT_SETTINGS,
+  type RuntimeSettings,
   FILE_THUMBNAIL_MAX_EDGE,
   type ToolOutput,
 } from '@rcm/protocol'
@@ -71,9 +70,10 @@ export async function readWorkspaceFile(
   transfer?: { id: string; key: string },
   context?: FileTransferContext,
   mediaPreview?: true,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ): Promise<ToolOutput<'file.read'>> {
   if (encoding === 'utf8') {
-    const bytes = await readFileBytes(w, relative, FILE_TEXT_LIMIT_BYTES)
+    const bytes = await readFileBytes(w, relative, settings.fileTextLimitBytes)
     return {
       content: decodeUtf8(bytes),
       encoding,
@@ -84,9 +84,11 @@ export async function readWorkspaceFile(
   }
   if (!transfer || !context) throw Error('INVALID_TOOL_ARGUMENTS')
   const largePreview =
-    mediaPreview && ((await statWorkspaceFile(w, relative)).size ?? 0) > FILE_PREVIEW_LIMIT_BYTES
+    mediaPreview &&
+    ((await statWorkspaceFile(w, relative)).size ?? 0) > settings.filePreviewLimitBytes
   // 小媒体限制原文件字节数，大图按原文件上限读取后再限制缩略图字节数。
-  const limit = mediaPreview && !largePreview ? FILE_PREVIEW_LIMIT_BYTES : FILE_BINARY_LIMIT_BYTES
+  const limit =
+    mediaPreview && !largePreview ? settings.filePreviewLimitBytes : settings.fileBinaryLimitBytes
   const chunks = readFileChunks(w, relative, limit)
   const hash = createHash('sha256')
   let size = 0
@@ -120,7 +122,7 @@ export async function readWorkspaceFile(
         } catch {
           throw Error('FILE_PREVIEW_UNSUPPORTED')
         }
-        if (thumbnail.length > FILE_PREVIEW_LIMIT_BYTES) throw Error('FILE_TOO_LARGE')
+        if (thumbnail.length > settings.filePreviewLimitBytes) throw Error('FILE_TOO_LARGE')
         mimeType = 'image/webp'
       }
     } finally {
@@ -179,9 +181,14 @@ export async function readWorkspaceFile(
  * @param w 已通过请求访问权限校验的本机工作区；路径与文件读取仍执行安全检查。
  * @param relative 搜索起点相对于工作区根目录的路径，可为文件或目录。
  * @param query 要匹配的原始文本，不解释为正则表达式。
- * @returns 最多 100 条匹配，每条文本最多 250 个字符；最多访问 2000 个路径，单文件限 256 KiB。
+ * @returns 匹配数量、行长度、路径数量和单文件大小由有效运行配置限制。
  */
-export async function searchChecked(w: LocalWorkspace, relative: string, query: string) {
+export async function searchChecked(
+  w: LocalWorkspace,
+  relative: string,
+  query: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
   await resolveSafe(w, relative)
   const matches: Array<{
     /** 匹配文件相对于工作区根目录的路径。 */
@@ -195,7 +202,7 @@ export async function searchChecked(w: LocalWorkspace, relative: string, query: 
   let count = 0
   /** 遍历工作区相对路径，跳过不允许读取的文件并遵守搜索数量限制。 */
   async function visit(relative: string) {
-    if (++count > 2000 || matches.length >= 100) return
+    if (++count > settings.searchMaxPaths || matches.length >= settings.searchMaxResults) return
     let current: string
     try {
       current = await resolveSafe(w, relative)
@@ -208,20 +215,24 @@ export async function searchChecked(w: LocalWorkspace, relative: string, query: 
     if (stat.isFile()) {
       let source: string
       try {
-        source = decodeUtf8(await readFileBytes(w, relative, 256 * 1024))
+        source = decodeUtf8(await readFileBytes(w, relative, settings.searchMaxFileBytes))
       } catch {
         return
       }
       for (const [i, line] of source.split('\n').entries()) {
         if (line.includes(query))
-          matches.push({ path: relative, line: i + 1, text: line.slice(0, 250) })
-        if (matches.length >= 100) break
+          matches.push({
+            path: relative,
+            line: i + 1,
+            text: line.slice(0, settings.searchMaxLineLength),
+          })
+        if (matches.length >= settings.searchMaxResults) break
       }
     } else if (stat.isDirectory()) {
       for (const child of await fs.readdir(current, { withFileTypes: true })) {
         if (isSensitive(child.name) || child.isSymbolicLink()) continue
         await visit(path.posix.join(relative, child.name))
-        if (matches.length >= 100 || count > 2000) break
+        if (matches.length >= settings.searchMaxResults || count > settings.searchMaxPaths) break
       }
     }
   }
@@ -239,11 +250,12 @@ export async function writeWorkspaceFile(
   size?: number,
   transfer?: { id: string; key: string },
   context?: FileTransferContext,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ): Promise<ToolOutput<'file.write'>> {
   if (encoding === 'utf8' && content !== undefined) {
     const bytes = Buffer.from(content, 'utf8')
     const sha256 = await writeFileStream(w, relative, [bytes], {
-      maxBytes: FILE_BINARY_LIMIT_BYTES,
+      maxBytes: settings.fileTextLimitBytes,
       size: bytes.length,
       expectedSha256,
     })
@@ -266,7 +278,7 @@ export async function writeWorkspaceFile(
     yield* Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>)
   }
   const sha256 = await writeFileStream(w, relative, source(), {
-    maxBytes: FILE_BINARY_LIMIT_BYTES,
+    maxBytes: settings.fileBinaryLimitBytes,
     size,
     expectedSha256,
     signal,
@@ -304,10 +316,13 @@ async function safeDestination(w: LocalWorkspace, requested: string) {
 }
 
 /** 删除审批阈值：递归删除超过 20 个目录项时，即使策略为 allow 也必须人工确认。 */
-export const HIGH_RISK_DELETE_THRESHOLD = 20
+export const HIGH_RISK_DELETE_THRESHOLD = DEFAULT_SETTINGS.fileDeleteApprovalThreshold
 
 /** 递归检查待删除树并生成稳定快照；快照用于审批前后校验资源未发生变化。 */
-export async function inspectDeleteTarget(target: string) {
+export async function inspectDeleteTarget(
+  target: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
   const entries: Array<{
     path: string
     type: string
@@ -321,7 +336,7 @@ export async function inspectDeleteTarget(target: string) {
   let totalBytes = 0
   async function visit(current: string, relative: string) {
     await assertNotRuntimeData(current)
-    if (entries.length >= 1000) throw Error('TOO_MANY_ENTRIES')
+    if (entries.length >= settings.fileMutationMaxEntries) throw Error('TOO_MANY_ENTRIES')
     const st = await fs.lstat(current)
     if (st.isSymbolicLink()) throw Error('SYMLINK_DENIED')
     if (st.isFile() && st.nlink > 1) throw Error('HARD_DENY_HARDLINK')
@@ -356,7 +371,7 @@ export async function inspectDeleteTarget(target: string) {
     if (!st.isFile()) throw Error('UNSUPPORTED_FILE_TYPE')
     // 内容参与快照，防止同长度改写并恢复 mtime 后复用旧审批；限制总读取量。
     totalBytes += st.size
-    if (totalBytes > 64 * 1024 * 1024) throw Error('DELETE_SNAPSHOT_TOO_LARGE')
+    if (totalBytes > settings.fileDeleteSnapshotLimitBytes) throw Error('DELETE_SNAPSHOT_TOO_LARGE')
     const fd = await fs.open(current, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
     let contentHash: string
     try {
@@ -412,9 +427,9 @@ export async function inspectDeleteTarget(target: string) {
 }
 
 /** 拒绝破坏性操作处理链接、敏感路径、以及超大目录树。 */
-async function verifyTree(target: string, budget = { count: 0 }) {
+async function verifyTree(target: string, maxEntries: number, budget = { count: 0 }) {
   await assertNotRuntimeData(target)
-  if (++budget.count > 1000) throw Error('TOO_MANY_ENTRIES')
+  if (++budget.count > maxEntries) throw Error('TOO_MANY_ENTRIES')
   const st = await fs.lstat(target)
   if (st.isSymbolicLink()) throw Error('SYMLINK_DENIED')
   if (st.isFile() && st.nlink > 1) throw Error('HARD_DENY_HARDLINK')
@@ -424,7 +439,7 @@ async function verifyTree(target: string, budget = { count: 0 }) {
   }
   for (const child of await fs.readdir(target)) {
     if (isSensitive(child)) throw Error('SENSITIVE_PATH_DENIED')
-    await verifyTree(path.join(target, child), budget)
+    await verifyTree(path.join(target, child), maxEntries, budget)
   }
 }
 
@@ -469,14 +484,19 @@ function assertMutationSource(requested: string) {
 }
 
 /** 同工作区移动文件或目录，不覆盖目标、不支持跨设备拷贝或目录合并。 */
-export async function moveChecked(w: LocalWorkspace, from: string, to: string) {
+export async function moveChecked(
+  w: LocalWorkspace,
+  from: string,
+  to: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
+) {
   assertMutationSource(from)
   if (to === '.' || from === to) throw Error('INVALID_MOVE')
   const source = await resolveSafe(w, from)
   if (source === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const target = await safeDestination(w, to)
   if (target === source || target.startsWith(source + path.sep)) throw Error('INVALID_MOVE')
-  await verifyTree(source)
+  await verifyTree(source, settings.fileMutationMaxEntries)
   try {
     await fs.lstat(target)
     throw Error('DESTINATION_EXISTS')
@@ -489,7 +509,7 @@ export async function moveChecked(w: LocalWorkspace, from: string, to: string) {
 
 /**
  * 删除文件必须提供内容 SHA-256；删除目录默认仅允许空目录。
- * 递归删除有 1000 项上限；超过 20 个目录项时由 Runtime 风险层强制逐次审批。
+ * 递归删除检查预算取有效配置；强制审批阈值默认 20 且只可收紧。
  */
 export async function deleteChecked(
   w: LocalWorkspace,
@@ -497,12 +517,18 @@ export async function deleteChecked(
   recursive: boolean,
   expectedSha256?: string,
   expectedResourceHash?: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
   assertMutationSource(requested)
   const target = await resolveSafe(w, requested)
   if (target === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
-  const snapshot = await inspectDeleteTarget(target)
-  if (recursive && snapshot.entryCount > HIGH_RISK_DELETE_THRESHOLD && !expectedResourceHash)
+  const snapshot = await inspectDeleteTarget(target, settings)
+  if (
+    recursive &&
+    snapshot.entryCount >
+      Math.min(HIGH_RISK_DELETE_THRESHOLD, settings.fileDeleteApprovalThreshold) &&
+    !expectedResourceHash
+  )
     throw Error('HIGH_RISK_DELETE_REQUIRES_APPROVAL')
   if (expectedResourceHash && snapshot.fingerprint !== expectedResourceHash)
     throw Error('DELETE_TARGET_CHANGED_DURING_APPROVAL')
@@ -512,16 +538,16 @@ export async function deleteChecked(
     if (!expectedSha256) throw Error('EXPECTED_SHA256_REQUIRED')
     // 删除比较原始字节的 SHA-256；复用快照的流式校验，支持 PNG 等二进制文件。
     if (snapshot.contentHash !== expectedSha256) throw Error('FILE_CONFLICT')
-    const latest = await inspectDeleteTarget(target)
+    const latest = await inspectDeleteTarget(target, settings)
     if (latest.fingerprint !== snapshot.fingerprint)
       throw Error('DELETE_TARGET_CHANGED_DURING_APPROVAL')
     await fs.unlink(target)
   } else if (st.isDirectory()) {
     if (expectedSha256) throw Error('INVALID_FILE_HASH')
     if (recursive) {
-      await verifyTree(target)
+      await verifyTree(target, settings.fileMutationMaxEntries)
       await resolveSafe(w, requested)
-      const latest = await inspectDeleteTarget(target)
+      const latest = await inspectDeleteTarget(target, settings)
       if (latest.fingerprint !== snapshot.fingerprint)
         throw Error('DELETE_TARGET_CHANGED_DURING_APPROVAL')
       await fs.rm(target, { recursive: true, force: false })

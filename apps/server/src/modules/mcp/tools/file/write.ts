@@ -1,4 +1,4 @@
-import { FILE_BINARY_LIMIT_BYTES, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 import { env } from '../../../../config/env'
 import { DeviceRpcError } from '../../../device/device-rpc-pending'
 import type { McpToolDefinition } from '../register'
@@ -26,7 +26,12 @@ function resolveAttachmentUrl(url: URL): URL {
  * @param signal 设备传输的中断信号。
  * @returns 上游附件的原始字节流。
  */
-async function* readAttachment(initialUrl: URL, mimeType: string | undefined, signal: AbortSignal) {
+async function* readAttachment(
+  initialUrl: URL,
+  mimeType: string | undefined,
+  signal: AbortSignal,
+  maxBytes: number,
+) {
   let url = initialUrl
   try {
     for (let redirects = 0; ; redirects++) {
@@ -56,7 +61,7 @@ async function* readAttachment(initialUrl: URL, mimeType: string | undefined, si
         throw new DeviceRpcError('FILE_ATTACHMENT_DOWNLOAD_FAILED')
       }
       const length = response.headers.get('content-length')
-      if (length !== null && Number(length) > FILE_BINARY_LIMIT_BYTES) {
+      if (length !== null && Number(length) > maxBytes) {
         await response.body.cancel()
         throw new DeviceRpcError('FILE_TOO_LARGE')
       }
@@ -74,7 +79,7 @@ async function* readAttachment(initialUrl: URL, mimeType: string | undefined, si
 export const fileWrite = {
   name: 'file_write',
   description:
-    '将实际内容写入工作区。attachment 从服务端信任的附件地址取回并写入；utf8 写入文本；stream 签发五分钟内有效的一次性地址，直接 PUT 完整原始字节，无需 OAuth 请求头。覆盖须提供基于原版本的 expectedSha256；written=true 表示文件落盘',
+    '将实际内容写入工作区。attachment 从服务端信任的附件地址取回并写入；utf8 写入文本；stream 签发按工作区配置限时有效的一次性地址，直接 PUT 完整原始字节，无需 OAuth 请求头。覆盖须提供基于原版本的 expectedSha256；written=true 表示文件落盘',
   inputSchema: McpToolInputs['file.write'],
   outputSchema: McpToolOutputs['file.write'],
   readOnly: false,
@@ -89,16 +94,26 @@ export const fileWrite = {
       // 附件地址留在 Server，Runtime 只接收写入参数和设备传输凭据。
       const { download_url, mime_type } = file!
       const url = resolveAttachmentUrl(new URL(download_url))
+      const settings = await hub.runtimeSettings(userId, workspaceId, 'file.write')
       return hub.files.writeFromSource(
-        (transferSignal) => readAttachment(url, mime_type, transferSignal),
+        (transferSignal) =>
+          readAttachment(url, mime_type, transferSignal, settings.fileBinaryLimitBytes),
         (transfer) =>
-          hub.execute(userId, clientId, workspaceId, 'file.write', {
-            path: payload.path,
-            encoding: 'stream',
-            expectedSha256: payload.expectedSha256,
-            transfer,
-          }),
+          hub.execute(
+            userId,
+            clientId,
+            workspaceId,
+            'file.write',
+            {
+              path: payload.path,
+              encoding: 'stream',
+              expectedSha256: payload.expectedSha256,
+              transfer,
+            },
+            settings,
+          ),
         signal,
+        settings,
       )
     }
     if (payload.encoding === 'stream') {

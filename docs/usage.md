@@ -74,7 +74,7 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 
 ## 处理审批
 
-当 AI 工具触发需要审批的操作时，打开 Runtime 的审批页面，核对目标工作区、操作及详情，再选择批准或拒绝。批准不代表放开其他操作权限，待审批请求五分钟后过期。
+当 AI 工具触发需要审批的操作时，打开 Runtime 的审批页面，核对目标工作区、操作及详情，再选择批准或拒绝。批准不代表放开其他操作权限，待审批请求默认五分钟后过期，可在 [Console 运行配置](./console.md#运行配置) 调整。
 
 如果配置了 Console 审批通知渠道，也可以通过机器人卡片处理审批；第一个有效决定生效。参见 [Console 审批通知](./console.md#审批通知渠道)。
 
@@ -86,7 +86,7 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 
 ## 文件读写
 
-`file_read` 和 `file_write` 使用工作区相对路径。默认的 `encoding: "utf8"` 用于 UTF-8 文本，单文件最多 512 KiB。`file_search` 逐行搜索 UTF-8 文本，单文件最多 256 KiB。
+`file_read` 和 `file_write` 使用工作区相对路径。默认的 `encoding: "utf8"` 用于 UTF-8 文本，单文件默认最多 512 KiB。`file_search` 逐行搜索 UTF-8 文本，单文件默认最多 256 KiB。
 
 大小未知时，先用 `file_stat` 获取目标类型和文件字节数。它只查询属性。文本格式错误返回 `INVALID_UTF8`，读取超限返回 `FILE_TOO_LARGE`，卡片无法预览的格式返回 `FILE_PREVIEW_UNSUPPORTED`。
 
@@ -98,13 +98,13 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 { "workspaceId": "工作区 ID", "path": "public/logo.png", "encoding": "stream" }
 ```
 
-工具返回 `url`、`method` 和 `expiresAt`。在 5 分钟内直接向该地址发出 GET 请求，无需 Bearer Token。地址本身是单文件、单次下载凭据，请勿共享。Server 在领取时复查签发下载地址的 OAuth 授权和工作区权限，Runtime 按原文件策略执行读取和审批。有 HTTP 下载能力的客户端可领取原始字节，用户也可在浏览器打开地址。HTTP/1.1 中继可在响应末尾提供 `X-Content-SHA256`。如果连接中断或地址已被领取，重新调用工具获取地址。
+工具返回 `url`、`method` 和 `expiresAt`。在 expiresAt 标明的期限内（默认 5 分钟）直接向该地址发出 GET 请求，无需 Bearer Token。地址本身是单文件、单次下载凭据，请勿共享。Server 在领取时复查签发下载地址的 OAuth 授权和工作区权限，Runtime 按原文件策略执行读取和审批。有 HTTP 下载能力的客户端可领取原始字节，用户也可在浏览器打开地址。HTTP/1.1 中继可在响应末尾提供 `X-Content-SHA256`。如果连接中断或地址已被领取，重新调用工具获取地址。
 
-写入时调用 `file_write`，指定 `encoding: "stream"` 和原文件准确的字节数 `size`。在 5 分钟内向返回的地址直接 PUT 原始文件字节，`Content-Type` 可使用文件类型（例如 `image/png`）或 `application/octet-stream`。上传地址本身是单次凭据，无需 OAuth 请求头，请勿共享。Server 在领取时复查签发授权和工作区权限。Runtime 确认权限和审批后才消费上传流。以 HTTP 200 返回的 `written: true` 和 SHA-256 确认写入。新建时省略 `expectedSha256`，覆盖时提供当前文件的原始字节 SHA-256。
+写入时调用 `file_write`，指定 `encoding: "stream"` 和原文件准确的字节数 `size`。在 expiresAt 标明的期限内（默认 5 分钟）向返回的地址直接 PUT 原始文件字节，`Content-Type` 可使用文件类型（例如 `image/png`）或 `application/octet-stream`。上传地址本身是单次凭据，无需 OAuth 请求头，请勿共享。Server 在领取时复查签发授权和工作区权限。Runtime 确认权限和审批后才消费上传流。以 HTTP 200 返回的 `written: true` 和 SHA-256 确认写入。新建时省略 `expectedSha256`，覆盖时提供当前文件的原始字节 SHA-256。
 
 客户端可用 `file_write` 的 `attachment` 模式保存附件或编辑产物，传入来源分配的附件标识 `file.file_id` 和可获取原文件字节的临时地址 `file.download_url`。Server 按地址下载，`file_id` 用于标识附件。初始地址和各跳转目标都必须属于已配置的可信 HTTPS 源，否则返回 `FILE_ATTACHMENT_URL_DENIED`。链接过期、上游拒绝访问或声明为图片的链接返回网页时，返回 `FILE_ATTACHMENT_DOWNLOAD_FAILED`。新建时指定目的路径，覆盖时还须提供编辑前原文件的 `expectedSha256`。以 `written: true` 确认写入完成。附件源配置见 [私有化部署](./deployment.md)。
 
-在支持 MCP Apps 的客户端中，用 `file_preview` 查看图片、音频和视频。媒体字节提供给预览卡片，模型侧收到预览元数据。最多 512 KiB 的媒体直接展示，具体编码由客户端浏览器解码。超过 512 KiB 的图片由 Runtime 生成最长边 768 像素的 WebP 缩略图，原图限 64 MiB 和 4000 万解码像素，卡片支持按需下载原图。缩略图结果的 `size` 和 `sha256` 属于缩略图，`originalSize` 标明原图字节数。大音视频、PDF 和 Office 文件可使用 `file_read stream` 获取原始内容。
+在支持 MCP Apps 的客户端中，用 `file_preview` 查看图片、音频和视频。媒体字节提供给预览卡片，模型侧收到预览元数据。默认最多 512 KiB 的媒体直接展示，具体编码由客户端浏览器解码。超过有效预览上限的图片由 Runtime 生成最长边 768 像素的 WebP 缩略图，原图默认限 64 MiB，系统始终限制 4000 万解码像素，卡片支持按需下载原图。缩略图结果的 `size` 和 `sha256` 属于缩略图，`originalSize` 标明原图字节数。大音视频、PDF 和 Office 文件可使用 `file_read stream` 获取原始内容。
 
 自动编辑需要宿主的编辑工具能接收完整原图，并将编辑结果作为文件引用交给 `file_write`。读取时使用 `file_read`，然后编辑并保存实际产物。能否在同一条聊天指令里自动完成文件交接，取决于所用宿主。
 
@@ -130,13 +130,13 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 
 审批展示完整程序、参数、工作目录及风险。命令以 Runtime 账号权限执行，没有文件系统、网络或 CPU / 内存隔离；审批不能保证项目脚本和依赖内容不变。Git 操作使用独立工具，不通过 `command_run` 执行。
 
-普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test` 各 10 分钟，`format` 为 2 分钟。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 最多等待 25 分钟 15 秒；其他工具仍为 5 分钟。
+普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test` 各 10 分钟，`format` 为 2 分钟。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
 
-Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
+Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
 
 ### Runtime 终端日志
 
-命令执行日志记录实际的可执行程序、参数数组、绝对工作目录和执行时限。结束时记录退出码、耗时、超时状态及已收集的合并输出（沿用 48 KiB 上限和截断标记）。启动失败也会记录尝试执行的程序和参数；工具请求失败时会在本地 RPC 日志中保留原始入参。上述诊断字段不写入 Server 或 Console 审计；MCP 调用方仍按原工具契约接收命令执行结果。
+命令执行日志记录实际的可执行程序、参数数组、绝对工作目录和执行时限。结束时记录退出码、耗时、超时状态及已收集的合并输出（沿用有效配置的输出上限（默认 48 KiB）和截断标记）。启动失败也会记录尝试执行的程序和参数；工具请求失败时会在本地 RPC 日志中保留原始入参。上述诊断字段不写入 Server 或 Console 审计；MCP 调用方仍按原工具契约接收命令执行结果。
 
 Runtime 通过项目内的 `logger.debug()`、`logger.info()`、`logger.error()` 统一输出，业务代码不直接依赖 Pino。调试和运行信息写入标准输出，故障写入标准错误。
 

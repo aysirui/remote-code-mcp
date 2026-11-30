@@ -6,7 +6,8 @@ import { commandExecutionProvider } from './command-provider'
 import {
   CommandRunInputSchema,
   COMMAND_MAX_TIMEOUT_MS,
-  COMMAND_OUTPUT_LIMIT_BYTES,
+  DEFAULT_SETTINGS,
+  type RuntimeSettings,
   sanitizeCommandAudit,
   type CommandAudit,
   type CommandResultErrorCode,
@@ -23,28 +24,28 @@ const builtins: Record<string, LocalCommand> = {
     name: '类型检查',
     executable: 'pnpm',
     args: ['run', 'typecheck'],
-    timeoutMs: 600_000,
+    timeoutMs: DEFAULT_SETTINGS.typecheckTimeoutMs,
   },
   test: {
     id: 'test',
     name: '运行测试',
     executable: 'pnpm',
     args: ['run', 'test'],
-    timeoutMs: 600_000,
+    timeoutMs: DEFAULT_SETTINGS.testTimeoutMs,
   },
   build: {
     id: 'build',
     name: '项目构建',
     executable: 'pnpm',
     args: ['run', 'build'],
-    timeoutMs: 600_000,
+    timeoutMs: DEFAULT_SETTINGS.buildTimeoutMs,
   },
   format: {
     id: 'format',
     name: '格式化代码',
     executable: 'pnpm',
     args: ['run', 'format'],
-    timeoutMs: 120_000,
+    timeoutMs: DEFAULT_SETTINGS.formatTimeoutMs,
   },
 }
 
@@ -141,7 +142,7 @@ export function commandFingerprint(command: LocalCommand): string {
 }
 
 /** 未设置独立超时的登记项及临时命令默认执行 60 秒。 */
-export const COMMAND_TIMEOUT_MS = 60_000
+export const COMMAND_TIMEOUT_MS = DEFAULT_SETTINGS.commandTimeoutMs
 
 /** 已启动命令失败，保留限长结果以回复发起调用的客户端；Server 不持久化结果。 */
 export class CommandResultError extends Error {
@@ -172,13 +173,25 @@ export async function runCheckedCommand(
   timeoutMs?: number,
   onExecution?: (command: CommandAudit) => void,
   requestId?: string,
+  settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
   if (!w.enabled || !w.permissions.read || !w.permissions.write) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
   const { command: selected } = resolveCommandRequest(w, input)
   if (commandRequiresApproval(w, input) && approvalResourceHash !== commandFingerprint(selected))
     throw Error('COMMAND_APPROVAL_REQUIRED')
-  const effectiveTimeoutMs = timeoutMs ?? selected.timeoutMs ?? COMMAND_TIMEOUT_MS
+  // 内置命令使用 Console 配置，自定义登记命令仍优先尊重本机显式超时。
+  const builtinTimeouts: Record<string, number> = {
+    typecheck: settings.typecheckTimeoutMs,
+    test: settings.testTimeoutMs,
+    build: settings.buildTimeoutMs,
+    format: settings.formatTimeoutMs,
+  }
+  const configuredTimeout =
+    'command' in input && Object.hasOwn(builtins, input.command)
+      ? builtinTimeouts[input.command]
+      : (selected.timeoutMs ?? settings.commandTimeoutMs)
+  const effectiveTimeoutMs = timeoutMs ?? configuredTimeout
   if (
     !Number.isSafeInteger(effectiveTimeoutMs) ||
     effectiveTimeoutMs <= 0 ||
@@ -221,7 +234,7 @@ export async function runCheckedCommand(
       cwd: root,
       env,
       timeoutMs: effectiveTimeoutMs,
-      outputLimitBytes: COMMAND_OUTPUT_LIMIT_BYTES,
+      outputLimitBytes: settings.commandOutputLimitBytes,
     })
     .catch((cause: unknown) => {
       logger.error('command.start_failed', {

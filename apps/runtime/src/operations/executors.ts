@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import {
+  DEFAULT_SETTINGS,
   ToolInputs,
   ToolOutputs,
   type ToolOutput,
@@ -70,6 +71,14 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
     }
     case 'file.write': {
       const p = ToolInputs['file.write'].parse(req.payload)
+      if (
+        p.encoding === 'utf8' &&
+        Buffer.byteLength(p.content ?? '', 'utf8') >
+          (req.settings ?? DEFAULT_SETTINGS).fileTextLimitBytes
+      )
+        throw Error('FILE_TOO_LARGE')
+      if (p.size !== undefined && p.size > (req.settings ?? DEFAULT_SETTINGS).fileBinaryLimitBytes)
+        throw Error('FILE_TOO_LARGE')
       if (p.encoding === 'stream' && !p.transfer) throw Error('INVALID_TOOL_ARGUMENTS')
       await resolveSafe(w, p.path, true)
       return
@@ -116,12 +125,12 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
       return
     case 'git.add': {
       const p = ToolInputs['git.add'].parse(req.payload)
-      await gitApprovalContext(w, req.operation, p)
+      await gitApprovalContext(w, req.operation, p, req.settings)
       return
     }
     case 'git.commit': {
       const p = ToolInputs['git.commit'].parse(req.payload)
-      await gitApprovalContext(w, req.operation, p)
+      await gitApprovalContext(w, req.operation, p, req.settings)
       return
     }
     case 'command.list':
@@ -153,6 +162,7 @@ export async function execute(
 ): Promise<ToolOutput> {
   assertRequestAccess(w, req)
   await validateOperationSafety(w, req)
+  const settings = req.settings ?? DEFAULT_SETTINGS
   let data: unknown
   switch (req.operation) {
     case 'file.list': {
@@ -162,7 +172,7 @@ export async function execute(
       if (!stat.isDirectory()) throw Error('NOT_DIRECTORY')
       data = (await fs.readdir(filename, { withFileTypes: true }))
         .filter((e) => !isSensitive(e.name) && !e.isSymbolicLink())
-        .slice(0, 500)
+        .slice(0, settings.fileListMaxEntries)
         .map((e) => ({ name: e.name, type: e.isDirectory() ? 'directory' : 'file' }))
       break
     }
@@ -180,12 +190,13 @@ export async function execute(
         payload.transfer,
         fileTransfer,
         payload.mediaPreview,
+        settings,
       )
       break
     }
     case 'file.search': {
       const payload = ToolInputs['file.search'].parse(req.payload)
-      data = await searchChecked(w, payload.path, payload.query)
+      data = await searchChecked(w, payload.path, payload.query, settings)
       break
     }
     case 'file.write': {
@@ -199,6 +210,7 @@ export async function execute(
         payload.size,
         payload.transfer,
         fileTransfer,
+        settings,
       )
       break
     }
@@ -209,7 +221,7 @@ export async function execute(
     }
     case 'file.move': {
       const payload = ToolInputs['file.move'].parse(req.payload)
-      data = await moveChecked(w, payload.from, payload.to)
+      data = await moveChecked(w, payload.from, payload.to, settings)
       break
     }
     case 'file.delete': {
@@ -220,30 +232,31 @@ export async function execute(
         payload.recursive,
         payload.expectedSha256,
         approvalResourceHash,
+        settings,
       )
       break
     }
     case 'git.status':
       ToolInputs['git.status'].parse(req.payload)
-      data = await gitStatus(w)
+      data = await gitStatus(w, settings)
       break
     case 'git.log': {
       const payload = ToolInputs['git.log'].parse(req.payload)
-      data = await gitLog(w, payload.limit)
+      data = await gitLog(w, payload.limit, settings)
       break
     }
     case 'git.diff':
       ToolInputs['git.diff'].parse(req.payload)
-      data = await gitDiff(w)
+      data = await gitDiff(w, settings)
       break
     case 'git.add': {
       const payload = ToolInputs['git.add'].parse(req.payload)
-      data = await gitAdd(w, payload.paths, approvalResourceHash)
+      data = await gitAdd(w, payload.paths, approvalResourceHash, settings)
       break
     }
     case 'git.commit': {
       const payload = ToolInputs['git.commit'].parse(req.payload)
-      data = await gitCommit(w, payload.message, approvalResourceHash)
+      data = await gitCommit(w, payload.message, approvalResourceHash, settings)
       break
     }
     case 'command.list':
@@ -260,6 +273,7 @@ export async function execute(
         undefined,
         onCommandExecution,
         req.id,
+        settings,
       )
       // 只向调用方返回已校验的业务字段；超时优先于进程给出的退出码。
       const commandResult = ToolOutputs['command.run'].safeParse(result)

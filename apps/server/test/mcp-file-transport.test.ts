@@ -15,7 +15,13 @@ import { McpController } from '../src/modules/mcp/mcp.controller'
 import { OAuthService } from '../src/modules/oauth/oauth.service'
 
 test('凭一次性地址分块传输原始字节，上传和下载领取时复查签发授权', async () => {
-  const workspace = { id: randomUUID(), deviceId: 'device', localRead: true, localWrite: true }
+  const workspace = {
+    id: randomUUID(),
+    deviceId: 'device',
+    localRead: true,
+    localWrite: true,
+    settings: { fileBinaryLimitBytes: 8 * 1024 * 1024 },
+  }
   const device = { id: workspace.deviceId, userId: 'owner', status: 'active' }
   const query = {
     from: jest.fn().mockReturnThis(),
@@ -26,7 +32,14 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
   const store = {
     db: { select: () => query },
     one: jest
-      .fn(async (): Promise<unknown> => (accessQuery++ % 2 ? device : workspace))
+      .fn(
+        async (): Promise<unknown> =>
+          [
+            workspace,
+            device,
+            { settings: { fileTransferTtlMs: 600_000, fileBinaryLimitBytes: 16 * 1024 * 1024 } },
+          ][accessQuery++ % 3],
+      )
       .mockResolvedValueOnce({ deviceId: device.id, revokedAt: null })
       .mockResolvedValueOnce(device)
       .mockResolvedValueOnce({ status: 'active' }),
@@ -107,6 +120,10 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
     runtime.on('message', (message) => {
       const request = JSON.parse(message.toString()) as RpcRequest
       controlSizes.push(message.toString().length)
+      expect(request.settings).toMatchObject({
+        fileBinaryLimitBytes: 8 * 1024 * 1024,
+        fileTransferTtlMs: 600_000,
+      })
       void (async () => {
         const payload = request.payload as {
           transfer: { id: string; key: string }
@@ -173,11 +190,19 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
     })
     await client.connect(new StreamableHTTPClientTransport(mcpUrl, { requestInit: { headers } }))
     const args = { workspaceId: workspace.id, path, encoding: 'stream' }
+    const oversized = await client.callTool({
+      name: 'file_write',
+      arguments: { ...args, size: 9 * 1024 * 1024 },
+    })
+    expect(oversized).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'FILE_TOO_LARGE' }],
+    })
     const write = await client.callTool({ name: 'file_write', arguments: { ...args, size } })
     const uploadTicket = McpToolOutputs['file.write'].parse(write.structuredContent)
     const uploadUrl = String(uploadTicket.url)
     expect(write.structuredContent).toMatchObject({ method: 'PUT', path })
-    expect(Number(uploadTicket.expiresAt) - Date.now()).toBeGreaterThan(2 * 60_000)
+    expect(Number(uploadTicket.expiresAt) - Date.now()).toBeGreaterThan(9 * 60_000)
     const wrongMethod = await fetch(uploadUrl, { method: 'POST', headers })
     expect(wrongMethod.status).toBe(404)
     await wrongMethod.body?.cancel()
@@ -270,7 +295,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
     expect(card.structuredContent).not.toHaveProperty('content')
     expect(card.content).not.toContainEqual(expect.objectContaining({ type: 'image' }))
     expect(controlSizes).toHaveLength(3)
-    expect(Math.max(...controlSizes)).toBeLessThan(1024)
+    expect(Math.max(...controlSizes)).toBeLessThan(4096)
     expect(store.logOperation).toHaveBeenCalledTimes(3)
 
     // 宿主文件引用替身没有 Content-Length，MCP 调用完成时应已精确写入字节。
@@ -339,7 +364,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
       redirect: 'manual',
     })
     expect(controlSizes).toHaveLength(5)
-    expect(Math.max(...controlSizes)).toBeLessThan(1024)
+    expect(Math.max(...controlSizes)).toBeLessThan(4096)
 
     downloadAttachment.mockResolvedValueOnce(new Response(null, { status: 410 }))
     const expired = await client.callTool({ name: 'file_write', arguments: attachmentArgs })

@@ -13,6 +13,7 @@ import { LocalEvents } from '../src/local/local-events'
 import { logger } from '../src/logger'
 import { commandExecutionProvider } from '../src/operations/command/command-provider'
 import {
+  DEFAULT_SETTINGS,
   COMMAND_MAX_TIMEOUT_MS,
   COMMAND_RPC_TIMEOUT_MS,
   FILE_BINARY_LIMIT_BYTES,
@@ -254,14 +255,14 @@ test('文本模式拒绝无效 UTF-8，原字节仍可下载', async () => {
   expect(downloads.get(transfer.id)).toEqual(bytes)
 })
 
-test('文件流限制为 64 MiB 原始字节', async () => {
+test('文件流默认限制为 64 MiB 原始字节', async () => {
   const target = { path: 'large.bin', encoding: 'stream', transfer: transferRef() }
   expect(
     await handleGatewayMessage(
       rpc('file.write', { ...target, size: FILE_BINARY_LIMIT_BYTES + 1 }),
       context,
     ),
-  ).toMatchObject({ success: false, error: { code: 'INVALID_TOOL_ARGUMENTS' } })
+  ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
   await expect(readFile(path.join(dir, target.path))).rejects.toMatchObject({ code: 'ENOENT' })
   await writeFile(path.join(dir, target.path), '')
   await truncate(path.join(dir, target.path), FILE_BINARY_LIMIT_BYTES + 1)
@@ -725,4 +726,59 @@ test('接近审批期限批准后，本机登记命令仍有完整的二十分�
     provider.mockRestore()
     jest.useRealTimers()
   }
+})
+
+/** 通过真实请求验证工作区配置只作用于本次调用，默认值不被修改。 */
+test('工作区配置限制文本和搜索结果，下一次无覆盖请求仍使用默认值', async () => {
+  const settings = { ...DEFAULT_SETTINGS, fileTextLimitBytes: 64 * 1024, searchMaxResults: 10 }
+  const large = 'a'.repeat(64 * 1024 + 1)
+  await writeFile(path.join(dir, 'large.txt'), large)
+  const configured = (operation: string, payload: unknown) =>
+    JSON.stringify({ ...JSON.parse(rpc(operation, payload)), settings })
+  expect(
+    await handleGatewayMessage(configured('file.read', { path: 'large.txt' }), context),
+  ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
+  expect(
+    await handleGatewayMessage(
+      configured('file.write', { path: 'new.txt', content: large }),
+      context,
+    ),
+  ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
+  expect(
+    await handleGatewayMessage(rpc('file.read', { path: 'large.txt' }), context),
+  ).toMatchObject({ success: true, data: { size: large.length } })
+  await writeFile(path.join(dir, 'search.txt'), 'needle\n'.repeat(20))
+  const result = await handleGatewayMessage(
+    configured('file.search', { path: 'search.txt', query: 'needle' }),
+    context,
+  )
+  expect(result?.data).toHaveLength(10)
+  expect(
+    (
+      await handleGatewayMessage(
+        rpc('file.search', { path: 'search.txt', query: 'needle' }),
+        context,
+      )
+    )?.data,
+  ).toHaveLength(20)
+})
+
+test('提高文本配置后支持超过默认限制的完整 UTF-8 读写', async () => {
+  const content = '中'.repeat(400_000)
+  const size = Buffer.byteLength(content)
+  const settings = { ...DEFAULT_SETTINGS, fileTextLimitBytes: 2 * 1024 * 1024 }
+  const configured = (operation: string, payload: unknown) =>
+    JSON.stringify({ ...JSON.parse(rpc(operation, payload)), settings })
+  expect(
+    await handleGatewayMessage(rpc('file.write', { path: 'large.txt', content }), context),
+  ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
+  expect(
+    await handleGatewayMessage(configured('file.write', { path: 'large.txt', content }), context),
+  ).toMatchObject({ success: true, data: { written: true } })
+  expect(
+    await handleGatewayMessage(configured('file.read', { path: 'large.txt' }), context),
+  ).toMatchObject({ success: true, data: { size, sha256: shaText(content) } })
+  expect(
+    await handleGatewayMessage(rpc('file.read', { path: 'large.txt' }), context),
+  ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
 })

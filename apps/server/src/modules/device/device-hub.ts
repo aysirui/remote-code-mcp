@@ -10,8 +10,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import type { Server as HttpServer, IncomingMessage } from 'node:http'
 import { URL } from 'node:url'
 import {
-  COMMAND_RPC_TIMEOUT_MS,
-  RPC_APPROVAL_TIMEOUT_MS,
+  COMMAND_MAX_TIMEOUT_MS,
+  type RuntimeSettings,
   RPC_MESSAGE_LIMIT_BYTES,
   ApprovalNoticeSchema,
   ApprovalClosedSchema,
@@ -85,6 +85,16 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     return this.sockets.get(id)?.readyState === WebSocket.OPEN
   }
 
+  /** 查询当前已授权工作区的有效运行配置。 */
+  async runtimeSettings(userId: string, workspaceId: string, operation: RpcRequest['operation']) {
+    try {
+      return (await authorizeDeviceRpc(this.store, userId, workspaceId, operation)).settings
+    } catch (error) {
+      if (error instanceof HttpException) throw new DeviceRpcError(error.message)
+      throw error
+    }
+  }
+
   /** 核对归属后签发一次性地址；领取时复查原 OAuth 授权，执行时再核对工作区权限。 */
   async prepareFileTransfer(
     userId: string,
@@ -95,20 +105,25 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     publicUrl: string,
     authorizeTransfer: () => Promise<void>,
   ) {
+    let settings: RuntimeSettings
     try {
       const device = await authorizeDeviceRpc(this.store, userId, workspaceId, operation)
+      settings = device.settings
       if (!this.isOnline(device.id)) throw new DeviceRpcError('DEVICE_OFFLINE')
     } catch (error) {
       if (error instanceof HttpException) throw new DeviceRpcError(error.message)
       throw error
     }
+    if (operation === 'file.write' && Number(payload.size) > settings.fileBinaryLimitBytes)
+      throw new DeviceRpcError('FILE_TOO_LARGE')
     const run = (transfer: { id: string; key: string }) =>
-      this.execute(userId, clientId, workspaceId, operation, { ...payload, transfer })
+      this.execute(userId, clientId, workspaceId, operation, { ...payload, transfer }, settings)
     return this.files.prepare(
       operation === 'file.read'
         ? { method: 'GET', authorizeTransfer, run }
         : { method: 'PUT', authorizeTransfer, size: Number(payload.size), run },
       publicUrl,
+      settings,
     )
   }
 
@@ -308,6 +323,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     workspaceId: string,
     operation: RpcRequest['operation'],
     payload: unknown,
+    settingsSnapshot?: RuntimeSettings,
   ) {
     const operationId = uid()
     const startedAt = Date.now()
@@ -321,8 +337,22 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       const socket = this.sockets.get(deviceId)
       if (!socket || socket.readyState !== WebSocket.OPEN)
         throw new DeviceRpcError('DEVICE_OFFLINE')
+      const settings = settingsSnapshot ?? device.settings
+      // 文本写入在发送设备消息前按当前工作区限制校验原始 UTF-8 字节数。
+      if (
+        operation === 'file.write' &&
+        payload &&
+        typeof payload === 'object' &&
+        'content' in payload &&
+        typeof payload.content === 'string' &&
+        Buffer.byteLength(payload.content, 'utf8') > settings.fileTextLimitBytes
+      )
+        throw new DeviceRpcError('FILE_TOO_LARGE')
+      // Server 不接受 MCP 参数覆盖配置；命令需为本机登记项保留完整执行预算。
       const timeoutMs =
-        operation === 'command.run' ? COMMAND_RPC_TIMEOUT_MS : RPC_APPROVAL_TIMEOUT_MS
+        operation === 'command.run'
+          ? settings.approvalTimeoutMs + COMMAND_MAX_TIMEOUT_MS + 15_000
+          : Math.max(settings.rpcTimeoutMs, settings.approvalTimeoutMs)
       const recipients =
         (await this.channels?.recipients(userId).catch(() => {
           console.warn('审批渠道绑定查询失败')
@@ -338,6 +368,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         operation,
         payload,
         deadlineAt: Date.now() + timeoutMs,
+        settings,
         ...(recipients.length ? { notifyApproval: true } : {}),
       }
       if (recipients.length)

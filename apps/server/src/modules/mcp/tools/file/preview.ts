@@ -34,15 +34,24 @@ async function previewFile(
   { hub, userId, clientId }: McpToolContext,
   signal: AbortSignal,
 ) {
+  const settings = await hub.runtimeSettings(userId, workspaceId, 'file.read')
   const preview = await hub.files.readPreview(
     (transfer) =>
-      hub.execute(userId, clientId, workspaceId, 'file.read', {
-        path: relative,
-        encoding: 'stream',
-        mediaPreview: true,
-        transfer,
-      }),
+      hub.execute(
+        userId,
+        clientId,
+        workspaceId,
+        'file.read',
+        {
+          path: relative,
+          encoding: 'stream',
+          mediaPreview: true,
+          transfer,
+        },
+        settings,
+      ),
     signal,
+    settings,
   )
   return {
     bytes: preview.bytes,

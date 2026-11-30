@@ -1,4 +1,9 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common'
+import {
+  resolveRuntimeSettings,
+  RuntimeSettingsOverrideSchema,
+  runtimeSettingDefinitions,
+} from '@rcm/protocol'
 import { Store } from '../../infrastructure/database/store'
 import { DeviceHub } from '../device/device-hub'
 import { AccountRepository } from './account.repository'
@@ -11,6 +16,35 @@ export class AccountService {
     private readonly hub: DeviceHub,
     private readonly repository: AccountRepository,
   ) {}
+
+  /** 返回覆盖项、有效配置及统一的字段定义。 */
+  async settings(userId: string, workspaceId?: string) {
+    const stored = await this.repository.settings(userId, workspaceId)
+    if (!stored) throw new NotFoundException()
+    return {
+      overrides: (workspaceId ? stored.workspace : stored.user) ?? {},
+      inherited: resolveRuntimeSettings(workspaceId ? stored.user : undefined),
+      effective: resolveRuntimeSettings(stored.user, stored.workspace),
+      definitions: runtimeSettingDefinitions,
+    }
+  }
+
+  /** 校验并替换当前用户有权管理的运行配置。 */
+  async saveSettings(userId: string, raw: unknown, workspaceId?: string) {
+    const parsed = RuntimeSettingsOverrideSchema.safeParse(raw)
+    if (!parsed.success) throw new BadRequestException('运行配置无效')
+    await this.settings(userId, workspaceId)
+    await this.repository.saveSettings(userId, parsed.data, workspaceId)
+    await this.store.securityAudit({
+      actorType: 'user',
+      actorId: userId,
+      eventType: 'settings.update',
+      resourceType: workspaceId ? 'workspace' : 'user',
+      resourceId: workspaceId ?? userId,
+      result: 'success',
+    })
+    return this.settings(userId, workspaceId)
+  }
 
   /** 只返回用户自己的设备，在线状态取自实时连接管理器。 */
   async devices(userId: string) {

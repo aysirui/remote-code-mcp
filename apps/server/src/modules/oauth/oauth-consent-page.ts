@@ -1,30 +1,25 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
+import type { Resource } from '../../infrastructure/resource/resource'
 import { esc } from './oauth-utils'
 import type { OAuthRedirectType } from './oauth-redirect'
 
-// src 与 dist 的模块层级一致，资源随 Server 应用部署，无需额外前端构建或外部请求。
-const assets = path.resolve(__dirname, '../../../assets/oauth')
-const template = readFileSync(path.join(assets, 'consent.html'), 'utf8')
-const logo =
-  'data:image/svg+xml;base64,' + readFileSync(path.join(assets, 'logo.svg')).toString('base64')
-const favicon =
-  'data:image/svg+xml;base64,' + readFileSync(path.join(assets, 'favicon.svg')).toString('base64')
-
 /** 服务端渲染授权模板：动态文本统一转义，隐藏字段由 Controller 生成并签名。 */
-export function renderOAuthConsent(data: {
-  clientName: string
-  email: string
-  target: string
-  type: OAuthRedirectType
-  fields: string
-  csrf: string
-  issuedAt: string
-  signature: string
-}): string {
+export function renderOAuthConsent(
+  resource: Resource,
+  data: {
+    clientName: string
+    email: string
+    target: string
+    type: OAuthRedirectType
+    fields: string
+    csrf: string
+    issuedAt: string
+    signature: string
+  },
+): string {
+  const template = resource.text('oauth/consent.html')
   const values: Record<string, string> = {
-    logo,
-    favicon,
+    logo: resource.dataUrl('oauth/logo.svg', 'image/svg+xml'),
+    favicon: resource.dataUrl('oauth/favicon.svg', 'image/svg+xml'),
     clientName: esc(data.clientName),
     email: esc(data.email),
     target: esc(data.target),

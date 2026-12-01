@@ -1,3 +1,4 @@
+import type { Resource } from '../../infrastructure/resource/resource'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { DeviceHub } from '../device/device-hub'
 import type { Store } from '../../infrastructure/database/store'
@@ -29,11 +30,12 @@ export function registerMcpTools(
   userId: string,
   clientId: string,
   authorizeTransfer: () => Promise<void>,
+  resource: Resource,
 ) {
   const context = { hub, store, userId, clientId, authorizeTransfer }
-  const { name, uri, mimeType, description, text } = filePreviewResource
+  const { name, uri, mimeType, description, path } = filePreviewResource
   server.registerResource(name, uri, { mimeType, description }, async () => ({
-    contents: [{ uri, mimeType, text }],
+    contents: [{ uri, mimeType, text: resource.text(path) }],
   }))
 
   register(server, deviceList, context)

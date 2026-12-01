@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { McpToolInputs, ToolOutputs } from '@rcm/protocol'
 import { z } from 'zod'
@@ -10,10 +9,8 @@ export const filePreviewResource = {
   uri: 'ui://rcm/file-preview-v3.html',
   mimeType: 'text/html;profile=mcp-app',
   description: '在 MCP Apps 客户端显示已授权的图片、音频和视频',
-  text: readFileSync(
-    path.resolve(__dirname, '../../../../../assets/mcp/file-preview.html'),
-    'utf8',
-  ),
+  // 相对于 Server 内置资源根目录的组件路径。
+  path: 'mcp/file-preview.html',
 }
 
 const inputSchema = McpToolInputs['file.read'].pick({ workspaceId: true, path: true })

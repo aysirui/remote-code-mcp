@@ -1,3 +1,4 @@
+import { Resource } from '../src/infrastructure/resource/resource'
 import { OAuthController } from '../src/modules/oauth/oauth.controller'
 import { getTableConfig } from 'drizzle-orm/mysql-core'
 import * as S from '../src/infrastructure/database/schema'
@@ -35,6 +36,7 @@ describe('OAuth Token 端点真实 HTTP 状态码', () => {
   @Module({
     controllers: [OAuthController],
     providers: [
+      Resource,
       { provide: Identity, useValue: {} },
       { provide: OAuthService, useValue: oauth },
     ],
@@ -139,7 +141,7 @@ describe('公共客户端刷新请求兼容性', () => {
       })),
     }
     const service = new OAuthService(repository as never)
-    const controller = new OAuthController({} as never, service)
+    const controller = new OAuthController({} as never, service, new Resource())
     const response = refreshResponse()
     await controller.token(new EventEmitter() as never, response as never, {
       grant_type: 'refresh_token',
@@ -166,7 +168,7 @@ describe('公共客户端刷新请求兼容性', () => {
     { grant_type: 'refresh_token', refresh_token: 'old-refresh', client_id: '' },
   ])('缺少令牌或显式提供空 client_id 时拒绝刷新', async (body) => {
     const service = { rotateRefreshToken: jest.fn() }
-    const controller = new OAuthController({} as never, service as never)
+    const controller = new OAuthController({} as never, service as never, new Resource())
     const response = refreshResponse()
     await controller.token(new EventEmitter() as never, response as never, body)
     expect(response.status).toHaveBeenCalledWith(400)
@@ -234,7 +236,7 @@ describe('刷新响应诊断', () => {
       cause: Object.assign(new Error('secret-driver-message'), { code: 'ER_LOCK_DEADLOCK' }),
     })
     const service = { rotateRefreshToken: jest.fn().mockRejectedValue(error) }
-    const controller = new OAuthController({} as never, service as never)
+    const controller = new OAuthController({} as never, service as never, new Resource())
     const res = refreshResponse()
     await expect(
       controller.token(new EventEmitter() as never, res as never, {
@@ -278,7 +280,7 @@ describe('OAuth refresh token contracts', () => {
   })
 
   test('unsupported grant type returns OAuth error without leaking request parameters', async () => {
-    const controller = new OAuthController({} as never, {} as never)
+    const controller = new OAuthController({} as never, {} as never, new Resource())
     const response = {
       set: jest.fn().mockReturnThis(),
       status: jest.fn().mockReturnThis(),

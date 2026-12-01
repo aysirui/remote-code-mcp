@@ -1,3 +1,4 @@
+import { Resource } from '../src/infrastructure/resource/resource'
 import { OAuthController } from '../src/modules/oauth/oauth.controller'
 import { hash } from '../src/common/security'
 import {
@@ -15,7 +16,7 @@ function setup() {
     createConsent: jest.fn(async () => undefined),
     confirmConsent: jest.fn(async () => ({ code: 'issued-code', clientId: 'client-1' })),
   }
-  const controller = new OAuthController(auth as never, oauth as never)
+  const controller = new OAuthController(auth as never, oauth as never, new Resource())
   const response = {
     set: jest.fn().mockReturnThis(),
     status: jest.fn().mockReturnThis(),
@@ -120,7 +121,7 @@ describe('OAuth 未登录及首次改密回跳', () => {
         createConsent: jest.fn(),
       }
       const response = { redirect: jest.fn() }
-      const controller = new OAuthController(auth as never, oauth as never)
+      const controller = new OAuthController(auth as never, oauth as never, new Resource())
       await controller.authorize({} as never, response as never, query)
       const destination = new URL(response.redirect.mock.calls[0][0])
       expect(destination.origin).toBe(new URL(frontend()).origin)

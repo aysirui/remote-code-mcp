@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { ResourceModule } from './infrastructure/resource/resource.module'
 import { DatabaseModule } from './infrastructure/database/database.module'
 import { CoreModule } from './modules/core/core.module'
 import { AuthModule } from './modules/auth/auth.module'
@@ -12,6 +13,7 @@ import { McpModule } from './modules/mcp/mcp.module'
 @Module({
   imports: [
     DatabaseModule,
+    ResourceModule,
     CoreModule,
     AuthModule,
     DeviceModule,

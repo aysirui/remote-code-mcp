@@ -1,3 +1,4 @@
+import { Resource } from '../../infrastructure/resource/resource'
 import { Controller, Get, Post, Req, Res, Body, Query, HttpCode } from '@nestjs/common'
 import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
@@ -28,6 +29,7 @@ export class OAuthController {
   constructor(
     private auth: Identity,
     private oauth: OAuthService,
+    private readonly resources: Resource,
   ) {}
   /** 发布 MCP Protected Resource 元数据。 */
   @Get('.well-known/oauth-protected-resource') resource(@Res() res: Response) {
@@ -130,7 +132,7 @@ export class OAuthController {
     res.set('Cache-Control', 'no-store')
     res.set('Referrer-Policy', 'no-referrer')
     res.type('html').send(
-      renderOAuthConsent({
+      renderOAuthConsent(this.resources, {
         clientName: client.clientName || 'MCP Client',
         email: current.email,
         target: redirect.displayTarget,

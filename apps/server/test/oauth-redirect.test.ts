@@ -1,3 +1,4 @@
+import { Resource } from '../src/infrastructure/resource/resource'
 import { parseOAuthRedirect } from '../src/modules/oauth/oauth-redirect'
 import { Env } from '../src/config/env'
 import { renderOAuthConsent } from '../src/modules/oauth/oauth-consent-page'
@@ -56,7 +57,7 @@ describe('OAuth 回调地址策略', () => {
   })
 
   test('深链页面展示真实目标并转义客户端名称', () => {
-    const html = renderOAuthConsent({
+    const html = renderOAuthConsent(new Resource(), {
       clientName: '<script>test</script>',
       email: 'user@example.com',
       target: 'workbuddy://workbuddy/mcp/test',

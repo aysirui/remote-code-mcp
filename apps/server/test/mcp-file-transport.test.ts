@@ -1,3 +1,4 @@
+import { Resource } from '../src/infrastructure/resource/resource'
 import 'reflect-metadata'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -56,6 +57,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
       module: class TestModule {},
       controllers: [McpController],
       providers: [
+        Resource,
         { provide: Store, useValue: store },
         { provide: DeviceHub, useValue: hub },
         {

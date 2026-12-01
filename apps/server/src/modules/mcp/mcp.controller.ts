@@ -1,3 +1,4 @@
+import { Resource } from '../../infrastructure/resource/resource'
 import { All, Controller, Get, Delete, Param, Post, Put, Req, Res } from '@nestjs/common'
 import type { Request, Response } from 'express'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -15,6 +16,7 @@ export class McpController {
     private readonly oauth: OAuthService,
     private readonly hub: DeviceHub,
     private readonly store: Store,
+    private readonly resource: Resource,
   ) {}
 
   /** 当前采用无会话 HTTP 传输，GET 与 DELETE 不支持。 */
@@ -78,9 +80,17 @@ export class McpController {
     if (!user) return
     const server = new McpServer({ name: 'remote-code-mcp', version: '0.1.0' })
     const { id, clientId, tokenHash } = user
-    registerMcpTools(server, this.hub, this.store, id, clientId, async () => {
-      await this.oauth.tokenByHash(tokenHash)
-    })
+    registerMcpTools(
+      server,
+      this.hub,
+      this.store,
+      id,
+      clientId,
+      async () => {
+        await this.oauth.tokenByHash(tokenHash)
+      },
+      this.resource,
+    )
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     // 监听必须在处理请求前注册：同步结束的响应也要释放本次 MCP 资源。
     // close 事件同时覆盖客户端中断连接，且清理只执行一次。

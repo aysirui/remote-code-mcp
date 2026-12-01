@@ -1,3 +1,4 @@
+import { Resource } from '../src/infrastructure/resource/resource'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -77,7 +78,7 @@ describe('MCP 输出契约', () => {
     const store = {
       db: { select: () => ({ from: () => ({ where }) }) },
     } as unknown as Store
-    registerMcpTools(server, hub, store, 'user-1', 'client-1', async () => {})
+    registerMcpTools(server, hub, store, 'user-1', 'client-1', async () => {}, new Resource())
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)

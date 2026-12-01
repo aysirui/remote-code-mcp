@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef } from 'vue'
-import type { ConsoleContext } from '../../../composables/use-console'
-import { usePagedList } from '../../../composables/use-paged-list'
+
+import { Lock } from '@element-plus/icons-vue'
+
+import type { SecurityAudit } from '../../../api'
 import DataListPanel from '../../../components/data-list/DataListPanel.vue'
 import RecordDetails from '../../../components/data-list/RecordDetails.vue'
-import { shortId, dateParts, fullDate, resourceLabel, eventLabel } from '../../../utils/list-format'
-import type { SecurityAudit } from '../../../api'
-import { Lock } from '@element-plus/icons-vue'
+import type { ConsoleContext } from '../../../composables/use-console'
+import { usePagedList } from '../../../composables/use-paged-list'
+import { dateParts, eventLabel, fullDate, resourceLabel, shortId } from '../../../utils/list-format'
+
 const { listRevision } = inject<ConsoleContext>('console')!
 const {
   items: records,

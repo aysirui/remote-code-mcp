@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs, ToolInputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** command_run 的工具契约，区分登记命令和临时程序。 */

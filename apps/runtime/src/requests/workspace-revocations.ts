@@ -1,12 +1,13 @@
-import {
-  applyWorkspaceRevocations,
-  save,
-  type Config,
-  type ServerProfile,
-} from '../workspace/state'
-import type { WriteApprovalQueue } from './write-approvals'
 import type { LocalEvents } from '../local/local-events'
 import { logger } from '../logger'
+import {
+  applyWorkspaceRevocations,
+  type Config,
+  save,
+  type ServerProfile,
+} from '../workspace/state'
+
+import type { WriteApprovalQueue } from './write-approvals'
 
 /** Server 撤销授权时只更新对应服务器的授权，保留本地目录定义。 */
 export async function handleWorkspaceRevocations(

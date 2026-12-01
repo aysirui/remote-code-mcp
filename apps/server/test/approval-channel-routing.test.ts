@@ -1,13 +1,16 @@
-import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+
 import { WebSocket } from 'ws'
+
 import type { ApprovalNotice } from '@rcm/protocol'
+
 import { env } from '../src/config/env'
-import { DeviceHub } from '../src/modules/device/device-hub'
 import {
   ApprovalChannelService,
   type ApprovalRecipient,
 } from '../src/modules/device/approval-channel.service'
+import { DeviceHub } from '../src/modules/device/device-hub'
 
 test.each([
   ['feishu', 'updated'],

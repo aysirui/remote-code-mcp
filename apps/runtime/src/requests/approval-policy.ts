@@ -1,8 +1,9 @@
 import { DEFAULT_SETTINGS, operationRequiresLocalApproval, type RpcRequest } from '@rcm/protocol'
+
 import { commandRequiresApproval } from '../operations/command/command-operations'
-import { inspectDeleteTarget, HIGH_RISK_DELETE_THRESHOLD } from '../operations/file/file-operations'
+import { HIGH_RISK_DELETE_THRESHOLD, inspectDeleteTarget } from '../operations/file/file-operations'
 import { resolveSafe } from '../workspace/path-safety'
-import { policyForOperation, type LocalWorkspace } from '../workspace/state'
+import { type LocalWorkspace, policyForOperation } from '../workspace/state'
 
 /**
  * 统一决定一次请求是否需要本机审批。

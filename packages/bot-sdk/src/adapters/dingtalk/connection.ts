@@ -1,6 +1,9 @@
-import type { DingtalkCardOptions } from './cards.js'
 import { DWClient, type DWClientDownStream } from 'dingtalk-stream'
-import { BotPlatformError, type BotAdapter } from '../../core/index.js'
+
+import { type BotAdapter, BotPlatformError } from '../../core/index.js'
+
+import type { DingtalkCardOptions } from './cards.js'
+
 /** 钉钉企业内部应用连接配置。 */
 export interface DingtalkOptions {
   /** 在 BotManager 内使用的名字，默认 dingtalk。 */

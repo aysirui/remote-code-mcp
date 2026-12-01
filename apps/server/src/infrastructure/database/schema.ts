@@ -1,16 +1,18 @@
 import {
-  mysqlTable,
+  boolean,
+  index,
+  int,
   json,
-  varchar,
+  mysqlTable,
+  primaryKey,
   text,
   timestamp,
-  boolean,
-  int,
-  index,
   uniqueIndex,
-  primaryKey,
+  varchar,
 } from 'drizzle-orm/mysql-core'
+
 import type { RuntimeSettings } from '@rcm/protocol'
+
 const id = () => varchar('id', { length: 48 }).primaryKey()
 /** 平台用户、角色与强制改密状态；密码只保存 bcrypt Hash。 */
 export const users = mysqlTable('users', {

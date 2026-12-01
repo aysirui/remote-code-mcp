@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef } from 'vue'
-import type { ConsoleContext } from '../../../composables/use-console'
-import { usePagedList } from '../../../composables/use-paged-list'
+
+import { Monitor } from '@element-plus/icons-vue'
+
+import type { Device } from '../../../api'
 import DataListPanel from '../../../components/data-list/DataListPanel.vue'
 import RecordDetails from '../../../components/data-list/RecordDetails.vue'
-import { shortId, dateParts, fullDate } from '../../../utils/list-format'
-import type { Device } from '../../../api'
-import { Monitor } from '@element-plus/icons-vue'
+import type { ConsoleContext } from '../../../composables/use-console'
+import { usePagedList } from '../../../composables/use-paged-list'
+import { dateParts, fullDate, shortId } from '../../../utils/list-format'
+
 const { listRevision, adminRevoke } = inject<ConsoleContext>('console')!
 const {
   items: records,

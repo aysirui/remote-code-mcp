@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
+
 import { TOPIC_CARD } from 'dingtalk-stream'
+
+import type { Card, CardAdapter, CardOptions } from '../../core/capabilities/cards/index.js'
 import { BotConfigurationError, BotPlatformError } from '../../core/index.js'
-import type { CardAdapter, Card, CardOptions } from '../../core/capabilities/cards/index.js'
+
 import { decode, DingtalkApiError, type DingtalkConnection } from './connection.js'
 
 /** 投递和更新仅公开已知卡片错误码及所需权限，省略平台返回的正文。 */

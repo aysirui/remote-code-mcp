@@ -1,6 +1,7 @@
+import type { Operation, RpcRequest } from '@rcm/protocol'
+
 import { requiresApproval } from '../src/requests/approval-policy'
 import type { LocalWorkspace } from '../src/workspace/state'
-import type { RpcRequest, Operation } from '@rcm/protocol'
 
 const workspace = (policies: LocalWorkspace['policies']): LocalWorkspace => ({
   id: 'workspace',

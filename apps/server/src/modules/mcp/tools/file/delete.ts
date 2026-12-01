@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 删除已授权工作区内的文件或目录；递归删除需设置 recursive，并遵循本机审批策略。 */

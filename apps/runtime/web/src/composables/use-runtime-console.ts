@@ -1,16 +1,19 @@
-import { useApprovalNotifications } from './use-approval-notifications'
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
+
 import { LocalAuthorizationError } from '../local-auth'
-import { useWriteApprovals } from './use-write-approvals'
+import type {
+  PairingRequest,
+  RuntimeStatus,
+  WorkspaceView,
+  WriteApprovalView,
+} from '../types/runtime'
+
+import { useApprovalNotifications } from './use-approval-notifications'
 import { useServers } from './use-servers'
 import { useWorkspaces } from './use-workspaces'
-import type {
-  WriteApprovalView,
-  RuntimeStatus,
-  PairingRequest,
-  WorkspaceView,
-} from '../types/runtime'
+import { useWriteApprovals } from './use-write-approvals'
 
 /** 取消弹窗属于正常交互；其他错误向用户显示，避免默默失败。 */
 const reportError = (error: unknown) => {
@@ -21,6 +24,7 @@ const reportError = (error: unknown) => {
 
 import { requestLocal } from '../api/http'
 import type { LocalEventName } from '../api/local-events'
+
 import { useRuntimeEvents } from './use-runtime-events'
 
 /** Runtime 本地管理视图的数据模型。 */

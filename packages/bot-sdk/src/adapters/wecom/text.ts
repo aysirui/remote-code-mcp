@@ -1,7 +1,9 @@
 import type { WSClientEventMap } from '@wecom/aibot-node-sdk'
-import { BotPlatformError } from '../../core/index.js'
-import { describeFailure, type WecomConnection } from './connection.js'
+
 import type { TextAdapter } from '../../core/capabilities/text/index.js'
+import { BotPlatformError } from '../../core/index.js'
+
+import { describeFailure, type WecomConnection } from './connection.js'
 
 /** 为该连接创建独立的文本实现。 */
 export function createTextAdapter(connection: WecomConnection): TextAdapter {

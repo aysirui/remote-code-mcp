@@ -1,11 +1,12 @@
-import { MySqlDialect } from 'drizzle-orm/mysql-core'
-import type { SQL } from 'drizzle-orm'
-import { hash } from '../src/common/security'
 import * as bcrypt from 'bcryptjs'
+import type { SQL } from 'drizzle-orm'
+import { MySqlDialect } from 'drizzle-orm/mysql-core'
+
+import { hash } from '../src/common/security'
 import * as S from '../src/infrastructure/database/schema'
 import type { Store } from '../src/infrastructure/database/store'
-import { Identity } from '../src/modules/core/identity'
 import { AuthService } from '../src/modules/auth/auth.service'
+import { Identity } from '../src/modules/core/identity'
 import type { MailService } from '../src/modules/mail/mail.service'
 
 /** 用内存记录执行真实查询条件，并串行模拟用户行锁保护的事务。 */

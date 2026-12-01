@@ -1,6 +1,8 @@
-import { env } from '../config/env'
-import type { Request, Response } from 'express'
 import { ForbiddenException } from '@nestjs/common'
+
+import type { Request, Response } from 'express'
+
+import { env } from '../config/env'
 
 /** Server 的公网地址，用于安全 Cookie 与 Origin 校验。 */
 export const base = () => env.publicUrl

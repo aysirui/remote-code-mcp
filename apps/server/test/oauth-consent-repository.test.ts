@@ -1,5 +1,5 @@
-import { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import type { Store } from '../src/infrastructure/database/store'
+import { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
 /** 模拟一次性确认记录的行锁与事务写入；真实数据库并发另行集成验证。 */

@@ -1,11 +1,11 @@
+import { hash } from '../src/common/security'
 import { Resource } from '../src/infrastructure/resource/resource'
 import { OAuthController } from '../src/modules/oauth/oauth.controller'
-import { hash } from '../src/common/security'
 import {
   canonicalResource,
   frontend,
-  origin,
   oauthConsentSignature,
+  origin,
 } from '../src/modules/oauth/oauth-utils'
 
 /** 授权确认入口安全回归：拒绝请求不得创建授权码或重定向到客户端。 */

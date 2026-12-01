@@ -1,12 +1,15 @@
-import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
-import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { once } from 'node:events'
+import fs from 'node:fs/promises'
+import { createServer } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+
+import { type WebSocket, WebSocketServer } from 'ws'
+
 import type { RpcResponse } from '@rcm/protocol'
+
 import type { WriteApprovalInfo } from '../src/requests/write-approvals'
 
 /** 启动真正的 Runtime，用临时 Server 与本机审批 API 验证完整执行路径。 */

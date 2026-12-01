@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { inject, ref } from 'vue'
+
+import { CopyDocument, Link, Refresh } from '@element-plus/icons-vue'
+
+import ListFooter from '../../components/data-list/ListFooter.vue'
 import type { ConsoleContext } from '../../composables/use-console'
 import { useLocalPage } from '../../composables/use-local-page'
-import ListFooter from '../../components/data-list/ListFooter.vue'
-import { CopyDocument, Link, Refresh } from '@element-plus/icons-vue'
+
 const { mcpUrl, grants, revokeGrant, copyUrl, refresh } = inject<ConsoleContext>('console')!
 const refreshing = ref(false)
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone

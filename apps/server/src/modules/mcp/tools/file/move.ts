@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 移动或重命名已授权工作区内的文件或目录。 */

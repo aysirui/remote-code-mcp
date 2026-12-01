@@ -1,14 +1,14 @@
+import { CardCapability } from './capabilities/cards/capability.js'
+import type { ActionEvent, Card, CardRef } from './capabilities/cards/contracts.js'
+import { TextCapability } from './capabilities/text/capability.js'
+import type { TextEvent } from './capabilities/text/contracts.js'
 import type {
   BotAdapter,
   Capability,
   CapabilityContext,
-  Recipient,
   Conversation,
+  Recipient,
 } from './contracts.js'
-import { TextCapability } from './capabilities/text/capability.js'
-import type { TextEvent } from './capabilities/text/contracts.js'
-import { CardCapability } from './capabilities/cards/capability.js'
-import type { Card, CardRef, ActionEvent } from './capabilities/cards/contracts.js'
 
 /** 统一更新的结果：accepted 表示已交付平台回调，最终回执错误由 onError 报告。 */
 export type CardUpdateResult = 'updated' | 'accepted' | 'unavailable'

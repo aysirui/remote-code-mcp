@@ -1,4 +1,5 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, type Ref, ref, watch } from 'vue'
+
 /** 已完整加载的资源列表采用本地分页；数据减少时自动回到最后有效页。 */
 export function useLocalPage<T>(source: Ref<T[]>) {
   const page = ref(1)

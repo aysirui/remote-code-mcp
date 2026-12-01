@@ -1,9 +1,11 @@
-import type { Router, Response } from 'express'
-import { save, addServer, selectServer, type Config, type ServerProfile } from '../workspace/state'
+import type { Response, Router } from 'express'
+
 import { postGateway } from '../connection/gateway-client'
-import { registerPairingRoutes, type Pairing } from './pairing-routes'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
+import { addServer, type Config, save, selectServer, type ServerProfile } from '../workspace/state'
+
 import type { LocalEvents } from './local-events'
+import { type Pairing, registerPairingRoutes } from './pairing-routes'
 
 /** 服务器配置、设备配对与解除绑定共用的本地依赖。 */
 export interface ServerRoutesContext {

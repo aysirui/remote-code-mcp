@@ -1,6 +1,9 @@
-import type { WecomCardOptions } from './cards.js'
 import { WSClient } from '@wecom/aibot-node-sdk'
+
 import type { BotAdapter } from '../../core/index.js'
+
+import type { WecomCardOptions } from './cards.js'
+
 /** 企业微信智能机器人长连接配置，不是自建应用凭证。 */
 export interface WecomOptions {
   /** 在 BotManager 内使用的名字，默认 wecom。 */

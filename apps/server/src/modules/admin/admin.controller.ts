@@ -1,9 +1,12 @@
-import { Controller, Get, Patch, Post, Req, Param, Body } from '@nestjs/common'
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common'
+
 import type { Request } from 'express'
-import { Identity } from '../core/identity'
-import { AdminService } from './admin.service'
+
 import { csrf } from '../../common/http-security'
 import { parsePagination } from '../../common/pagination'
+import { Identity } from '../core/identity'
+
+import { AdminService } from './admin.service'
 
 /** 管理员用户、设备和安全审计接口；业务处理前必须验证管理员角色。 */
 @Controller('api')

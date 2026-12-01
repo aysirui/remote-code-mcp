@@ -1,9 +1,10 @@
-import { Module, HttpException, type INestApplication } from '@nestjs/common'
+import { HttpException, type INestApplication, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
+
+import { env } from '../src/config/env'
+import { configureHttp } from '../src/http-bootstrap'
 import { AuthController } from '../src/modules/auth/auth.controller'
 import { AuthService } from '../src/modules/auth/auth.service'
-import { configureHttp } from '../src/http-bootstrap'
-import { env } from '../src/config/env'
 
 const auth = {
   activateEmail: jest.fn().mockResolvedValue({ ok: true }),

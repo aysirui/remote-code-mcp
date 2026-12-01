@@ -1,12 +1,15 @@
-import { Resource } from '../../infrastructure/resource/resource'
-import { All, Controller, Get, Delete, Param, Post, Put, Req, Res } from '@nestjs/common'
-import type { Request, Response } from 'express'
+import { All, Controller, Delete, Get, Param, Post, Put, Req, Res } from '@nestjs/common'
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { Request, Response } from 'express'
+
 import { env } from '../../config/env'
-import { DeviceHub } from '../device/device-hub'
 import { Store } from '../../infrastructure/database/store'
+import { Resource } from '../../infrastructure/resource/resource'
+import { DeviceHub } from '../device/device-hub'
 import { OAuthService } from '../oauth/oauth.service'
+
 import { registerMcpTools } from './mcp-tools'
 
 /** MCP HTTP 入口：/mcp 处理协议请求，/mcp/files 下处理原文件流；代理须保留原始路径。 */

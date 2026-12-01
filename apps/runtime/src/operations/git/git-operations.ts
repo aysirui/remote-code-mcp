@@ -1,12 +1,14 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+
 import { DEFAULT_SETTINGS, type RuntimeSettings } from '@rcm/protocol'
-import type { LocalWorkspace } from '../../workspace/state'
+
 import { measureFile } from '../../workspace/io'
-import { assertSafeRelativePath, resolveSafe, isSensitive } from '../../workspace/path-safety'
+import { assertSafeRelativePath, isSensitive, resolveSafe } from '../../workspace/path-safety'
+import type { LocalWorkspace } from '../../workspace/state'
 
 const exec = promisify(execFile)
 const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null'

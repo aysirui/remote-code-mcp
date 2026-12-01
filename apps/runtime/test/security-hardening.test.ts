@@ -1,22 +1,24 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import http from 'node:http'
-import { execFileSync } from 'node:child_process'
+
+import type { RpcRequest } from '@rcm/protocol'
+
+import { LocalEvents } from '../src/local/local-events'
+import { startLocalServer } from '../src/local/local-server'
+import { logger } from '../src/logger'
 import { execute } from '../src/operations/executors'
-import { readFileBytes } from '../src/workspace/io'
 import {
   inspectDeleteTarget,
-  moveChecked,
   mkdirChecked,
+  moveChecked,
 } from '../src/operations/file/file-operations'
 import { gitAdd, gitDiff, gitStatus } from '../src/operations/git/git-operations'
-import { startLocalServer } from '../src/local/local-server'
-import { LocalEvents } from '../src/local/local-events'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
+import { readFileBytes } from '../src/workspace/io'
 import type { LocalWorkspace } from '../src/workspace/state'
-import type { RpcRequest } from '@rcm/protocol'
-import { logger } from '../src/logger'
 
 let base: string
 let root: string

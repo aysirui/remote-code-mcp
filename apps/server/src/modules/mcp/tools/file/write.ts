@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import { env } from '../../../../config/env'
 import { DeviceRpcError } from '../../../device/device-rpc-pending'
 import type { McpToolDefinition } from '../register'

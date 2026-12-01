@@ -1,6 +1,8 @@
-import { TOPIC_ROBOT, EventAck } from 'dingtalk-stream'
-import { decode, type DingtalkConnection } from './connection.js'
+import { EventAck, TOPIC_ROBOT } from 'dingtalk-stream'
+
 import type { TextAdapter } from '../../core/capabilities/text/index.js'
+
+import { decode, type DingtalkConnection } from './connection.js'
 
 /** 创建文本能力适配器；可接收固定调试提示，不输出原始回调。 */
 export function createTextAdapter(

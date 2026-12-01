@@ -1,12 +1,15 @@
+import { isUtf8 } from 'node:buffer'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { constants } from 'node:fs'
-import { createHash, randomUUID } from 'node:crypto'
-import { isUtf8 } from 'node:buffer'
+
 import { filetypemime } from 'magic-bytes.js'
-import type { LocalWorkspace } from './state'
-import { resolveSafe } from './path-safety'
+
 import { logger, summarizeError } from '../logger'
+
+import { resolveSafe } from './path-safety'
+import type { LocalWorkspace } from './state'
 
 /** 同一目标在本机 Runtime 内按顺序写入，避免并发请求通过同一个旧版本校验。 */
 const pendingWrites = new Map<string, Promise<void>>()

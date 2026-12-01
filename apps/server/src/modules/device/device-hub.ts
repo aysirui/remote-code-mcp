@@ -1,34 +1,39 @@
+import type { IncomingMessage, Server as HttpServer } from 'node:http'
+import { URL } from 'node:url'
+
 import {
-  Injectable,
   HttpException,
-  Optional,
+  Injectable,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  Optional,
 } from '@nestjs/common'
 import { HttpAdapterHost } from '@nestjs/core'
-import { WebSocketServer, WebSocket } from 'ws'
-import type { Server as HttpServer, IncomingMessage } from 'node:http'
-import { URL } from 'node:url'
-import {
-  COMMAND_MAX_TIMEOUT_MS,
-  type RuntimeSettings,
-  RPC_MESSAGE_LIMIT_BYTES,
-  ApprovalNoticeSchema,
-  ApprovalClosedSchema,
-  type RpcRequest,
-  type CommandAudit,
-} from '@rcm/protocol'
-import { Store } from '../../infrastructure/database/store'
-import { uid } from '../../common/security'
-import { authenticateDevice } from './device-auth'
-import { authorizeDeviceRpc } from './device-rpc-authorization'
-import { synchronizeDeviceHello, StaleDeviceConnectionError } from './device-workspace-sync'
-import { DeviceRpcError, DeviceRpcPending } from './device-rpc-pending'
-import { FileTransfers } from './file-transfers'
-import { recordDeviceOperation } from './device-operation-audit'
-import { ApprovalChannelService, type ApprovalRecipient } from './approval-channel.service'
+
+import { WebSocket, WebSocketServer } from 'ws'
+
 import type { CardRef } from '@rcm/bot-sdk/cards'
-import type { ApprovalNotice, ApprovalEvent } from '@rcm/protocol'
+import type { ApprovalEvent, ApprovalNotice } from '@rcm/protocol'
+import {
+  ApprovalClosedSchema,
+  ApprovalNoticeSchema,
+  COMMAND_MAX_TIMEOUT_MS,
+  type CommandAudit,
+  RPC_MESSAGE_LIMIT_BYTES,
+  type RpcRequest,
+  type RuntimeSettings,
+} from '@rcm/protocol'
+
+import { uid } from '../../common/security'
+import { Store } from '../../infrastructure/database/store'
+
+import { ApprovalChannelService, type ApprovalRecipient } from './approval-channel.service'
+import { authenticateDevice } from './device-auth'
+import { recordDeviceOperation } from './device-operation-audit'
+import { authorizeDeviceRpc } from './device-rpc-authorization'
+import { DeviceRpcError, DeviceRpcPending } from './device-rpc-pending'
+import { StaleDeviceConnectionError, synchronizeDeviceHello } from './device-workspace-sync'
+import { FileTransfers } from './file-transfers'
 
 /** 连接身份和卡片关联均仅在当前 RPC 内存中有效。 */
 interface ApprovalRoute {

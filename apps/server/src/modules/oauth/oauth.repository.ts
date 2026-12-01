@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common'
+
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { Store } from '../../infrastructure/database/store'
+
+import { hash, secret, uid } from '../../common/security'
 import * as S from '../../infrastructure/database/schema'
-import { uid, hash, secret } from '../../common/security'
-import { canonicalResource } from './oauth-utils'
+import { Store } from '../../infrastructure/database/store'
+
 import { oauthLog } from './oauth-telemetry'
+import { canonicalResource } from './oauth-utils'
 
 /** OAuth 持久化仓储：封装凭据查询、事务行锁和原子状态变更。 */
 @Injectable()

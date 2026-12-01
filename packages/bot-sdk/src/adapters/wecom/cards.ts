@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { TemplateCardType, type TemplateCard, type WSClientEventMap } from '@wecom/aibot-node-sdk'
-import { BotPlatformError, BotConfigurationError } from '../../core/index.js'
-import { describeFailure } from './connection.js'
+
+import { type TemplateCard, TemplateCardType, type WSClientEventMap } from '@wecom/aibot-node-sdk'
+
+import type { Card, CardAdapter, CardOptions } from '../../core/capabilities/cards/index.js'
+import { BotConfigurationError, BotPlatformError } from '../../core/index.js'
+
 import type { WecomConnection } from './connection.js'
-import type { CardAdapter, Card, CardOptions } from '../../core/capabilities/cards/index.js'
+import { describeFailure } from './connection.js'
 
 /** 企业微信无按钮通知卡使用的发卡选项。 */
 export interface WecomCardOptions extends CardOptions {

@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, type Ref } from 'vue'
+
+import { type LocalEventName, subscribeLocalEvents } from '../api/local-events'
 import { LocalAuthorizationError } from '../local-auth'
-import { subscribeLocalEvents, type LocalEventName } from '../api/local-events'
 
 /** 维护 Runtime 本地 SSE 生命周期，避免过期会话事件覆盖新会话状态。 */
 export function useRuntimeEvents(

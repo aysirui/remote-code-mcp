@@ -1,21 +1,25 @@
-import { Resource } from '../../infrastructure/resource/resource'
-import { Controller, Get, Post, Req, Res, Body, Query, HttpCode } from '@nestjs/common'
-import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
-import { Identity } from '../core/identity'
+
+import { Body, Controller, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common'
+
+import type { Request, Response } from 'express'
+
 import { hash, secret } from '../../common/security'
+import { Resource } from '../../infrastructure/resource/resource'
+import { Identity } from '../core/identity'
+
 import { OAuthService } from './oauth.service'
-import { parseOAuthRedirect } from './oauth-redirect'
 import { renderOAuthConsent } from './oauth-consent-page'
+import { parseOAuthRedirect } from './oauth-redirect'
+import { oauthError, oauthLog, trackOAuthRefresh } from './oauth-telemetry'
 import {
-  origin,
-  frontend,
-  esc,
   canonicalResource,
-  oauthConsentSignature,
   equals,
+  esc,
+  frontend,
+  oauthConsentSignature,
+  origin,
 } from './oauth-utils'
-import { oauthLog, oauthError, trackOAuthRefresh } from './oauth-telemetry'
 
 /** 保留统一导出入口，供 MCP 和 NestJS Provider 引用。 */
 export { OAuthService } from './oauth.service'

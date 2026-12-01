@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { logger } from '../src/logger'
 
 test.each([

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, ref, onMounted, onUnmounted } from 'vue'
+import { inject, onMounted, onUnmounted, ref } from 'vue'
+
 import type { RuntimeContext } from '../../composables/use-runtime-console'
 
 const { status, writeApprovals, answerWriteApproval } = inject<RuntimeContext>('runtime')!

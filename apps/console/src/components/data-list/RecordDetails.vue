@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CopyDocument } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+
 export interface DetailField {
   label: string
   value: string | number | null | undefined

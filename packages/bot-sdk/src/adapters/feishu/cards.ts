@@ -1,6 +1,7 @@
+import type { Card, CardAdapter } from '../../core/capabilities/cards/index.js'
 import { BotConfigurationError } from '../../core/index.js'
+
 import type { FeishuConnection } from './connection.js'
-import type { CardAdapter, Card } from '../../core/capabilities/cards/index.js'
 
 /** 把统一卡片转换为飞书原生卡片，正文按纯文本渲染。 */
 function renderCard(card: Card) {

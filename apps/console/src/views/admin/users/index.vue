@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef } from 'vue'
-import type { ConsoleContext } from '../../../composables/use-console'
-import { usePagedList } from '../../../composables/use-paged-list'
+
+import type { User } from '../../../api'
 import DataListPanel from '../../../components/data-list/DataListPanel.vue'
 import RecordDetails from '../../../components/data-list/RecordDetails.vue'
-import { shortId, roleLabel } from '../../../utils/list-format'
-import type { User } from '../../../api'
+import type { ConsoleContext } from '../../../composables/use-console'
+import { usePagedList } from '../../../composables/use-paged-list'
+import { roleLabel, shortId } from '../../../utils/list-format'
+
 const { listRevision, me, setUserStatus } = inject<ConsoleContext>('console')!
 const {
   items: users,

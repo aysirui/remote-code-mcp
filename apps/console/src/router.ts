@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+
 const OverviewPage = () => import('./views/overview/index.vue')
 const DevicesPage = () => import('./views/devices/index.vue')
 const ActivatePage = () => import('./views/activate/index.vue')

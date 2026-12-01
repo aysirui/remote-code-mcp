@@ -1,15 +1,16 @@
 import fs from 'node:fs/promises'
+
 import {
   activeServer,
   addServer,
   authorizeWorkspace,
+  type Config,
   load,
   migrateConfig,
   normalizeGateway,
   selectServer,
   serverWorkspaces,
   workspaceViews,
-  type Config,
 } from '../src/workspace/state'
 
 let config: Config

@@ -1,5 +1,6 @@
-import { BotPlatformError, createBot, type BotAdapter, type Conversation } from '../core/index.js'
-import { defaultCard, type Card } from '../core/capabilities/cards/index.js'
+import { type Card, defaultCard } from '../core/capabilities/cards/index.js'
+import { type BotAdapter, BotPlatformError, type Conversation, createBot } from '../core/index.js'
+
 import { demoSelection } from './selection.js'
 
 /** 读取必填环境变量；错误只包含变量名。 */

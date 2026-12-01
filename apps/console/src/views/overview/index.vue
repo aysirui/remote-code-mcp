@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { inject } from 'vue'
-import type { ConsoleContext } from '../../composables/use-console'
+
 import { Monitor } from '@element-plus/icons-vue'
+
+import type { ConsoleContext } from '../../composables/use-console'
+
 const { devices, workspaces, navigate } = inject<ConsoleContext>('console')!
 </script>
 <template>

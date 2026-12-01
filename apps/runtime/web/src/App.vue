@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { provide } from 'vue'
-import { FolderOpened, Connection, Refresh, DocumentChecked } from '@element-plus/icons-vue'
+
+import { Connection, DocumentChecked, FolderOpened, Refresh } from '@element-plus/icons-vue'
+
 import { useRuntimeConsole } from './composables/use-runtime-console'
 import { LOCAL_AUTH_RECOVERY } from './local-auth'
+
 const ctx = useRuntimeConsole()
 provide('runtime', ctx)
 const { token, authorizationExpired, status, writeApprovals, refresh } = ctx

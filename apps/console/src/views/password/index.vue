@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { inject } from 'vue'
-import type { ConsoleContext } from '../../composables/use-console'
+
 import AuthShell from '../../components/layout/AuthShell.vue'
+import type { ConsoleContext } from '../../composables/use-console'
 
 const { me, currentPassword, newPassword, newPasswordConfirm, changePassword, logout } =
   inject<ConsoleContext>('console')!

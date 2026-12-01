@@ -1,7 +1,9 @@
-import type { RpcRequest } from '@rcm/protocol'
 import { types } from 'node:util'
+
 import pino from 'pino'
 import pretty from 'pino-pretty'
+
+import type { RpcRequest } from '@rcm/protocol'
 
 /** 本地运行诊断，可附带请求参数、命令结果和异常；不记录 HTTP 响应正文。 */
 interface LogDetails {

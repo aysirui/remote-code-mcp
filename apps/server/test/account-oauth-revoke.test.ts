@@ -1,7 +1,8 @@
 import { NotFoundException } from '@nestjs/common'
+
+import type { Store } from '../src/infrastructure/database/store'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { Store } from '../src/infrastructure/database/store'
 import type { DeviceHub } from '../src/modules/device/device-hub'
 
 /** OAuth 授权撤销：锁定归属授权，所有凭据在一个事务中失效。 */

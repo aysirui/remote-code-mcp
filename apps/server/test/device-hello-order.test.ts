@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events'
+
 import { WebSocket } from 'ws'
-import { DeviceHub } from '../src/modules/device/device-hub'
-import type { Store } from '../src/infrastructure/database/store'
+
 import * as S from '../src/infrastructure/database/schema'
+import type { Store } from '../src/infrastructure/database/store'
+import { DeviceHub } from '../src/modules/device/device-hub'
 
 /** 模拟连接消息与事务等待，不依赖真实设备或持久数据库。 */
 function setup() {

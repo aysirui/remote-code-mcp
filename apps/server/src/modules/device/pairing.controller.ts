@@ -1,8 +1,11 @@
-import { Controller, Post, Req, Body } from '@nestjs/common'
+import { Body, Controller, Post, Req } from '@nestjs/common'
+
 import type { Request } from 'express'
+
+import { checkOrigin, csrf } from '../../common/http-security'
 import { Identity } from '../core/identity'
+
 import { PairingService } from './pairing.service'
-import { csrf, checkOrigin } from '../../common/http-security'
 
 /** 设备配对流程；创建一次性配对码，通过事务与行锁保护批准及凭据领取。 */
 @Controller('api')

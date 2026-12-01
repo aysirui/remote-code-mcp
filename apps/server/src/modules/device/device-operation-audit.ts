@@ -1,4 +1,5 @@
-import type { RpcRequest, CommandAudit } from '@rcm/protocol'
+import type { CommandAudit, RpcRequest } from '@rcm/protocol'
+
 import { Store } from '../../infrastructure/database/store'
 
 /** 仅保存执行元数据与 Runtime 提供的脱敏命令审计，不记录工具参数或结果正文。 */

@@ -1,21 +1,24 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { LocalCommand, LocalWorkspace } from '../../workspace/state'
-import { commandExecutionProvider } from './command-provider'
+
 import {
-  CommandRunInputSchema,
   COMMAND_MAX_TIMEOUT_MS,
-  DEFAULT_SETTINGS,
-  type RuntimeSettings,
-  sanitizeCommandAudit,
   type CommandAudit,
   type CommandResultErrorCode,
   type CommandRunInput,
+  CommandRunInputSchema,
+  DEFAULT_SETTINGS,
+  type RuntimeSettings,
+  sanitizeCommandAudit,
   type ToolOutput,
 } from '@rcm/protocol'
-import { policyForOperation } from '../../workspace/state'
+
 import { logger, summarizeError } from '../../logger'
+import type { LocalCommand, LocalWorkspace } from '../../workspace/state'
+import { policyForOperation } from '../../workspace/state'
+
+import { commandExecutionProvider } from './command-provider'
 
 /** 内置命令只保留项目任务；所有 Git 操作必须通过独立 Git 工具域执行。 */
 const builtins: Record<string, LocalCommand> = {

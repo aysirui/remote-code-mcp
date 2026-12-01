@@ -1,6 +1,6 @@
-import { OAuthService } from '../src/modules/oauth/oauth.service'
-import type { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import { hash } from '../src/common/security'
+import type { OAuthRepository } from '../src/modules/oauth/oauth.repository'
+import { OAuthService } from '../src/modules/oauth/oauth.service'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
 /** 授权码签发服务测试：只允许已注册客户端的精确回调与 S256 请求。 */

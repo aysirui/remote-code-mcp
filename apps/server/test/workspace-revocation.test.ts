@@ -1,8 +1,9 @@
 import { NotFoundException } from '@nestjs/common'
+
 import type { Store } from '../src/infrastructure/database/store'
-import type { DeviceHub } from '../src/modules/device/device-hub'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
+import type { DeviceHub } from '../src/modules/device/device-hub'
 
 /** 工作区撤销墓碑与原授权删除必须位于同一事务。 */
 function setup(found: boolean, failInsert = false) {

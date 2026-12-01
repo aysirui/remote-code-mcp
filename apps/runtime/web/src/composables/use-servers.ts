@@ -1,6 +1,8 @@
-import { ref, type Ref } from 'vue'
+import { type Ref, ref } from 'vue'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { RuntimeStatus, ServerView, PairingRequest } from '../types/runtime'
+
+import type { PairingRequest, RuntimeStatus, ServerView } from '../types/runtime'
 
 /** 当前服务器的配置、连接状态和设备配对操作。 */
 export function useServers(

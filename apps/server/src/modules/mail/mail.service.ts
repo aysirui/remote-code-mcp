@@ -1,5 +1,7 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common'
+
 import nodemailer from 'nodemailer'
+
 import { env } from '../../config/env'
 
 /** 复用 SMTP 发送器，不记录密码、邮件正文或激活链接。 */

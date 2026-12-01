@@ -1,15 +1,17 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common'
+
 import {
   DEFAULT_SETTINGS,
   McpToolInputs,
-  RPC_MESSAGE_LIMIT_BYTES,
   resolveRuntimeSettings,
-  RuntimeSettingsOverrideSchema,
+  RPC_MESSAGE_LIMIT_BYTES,
   RpcRuntimeSettingsSchema,
+  RuntimeSettingsOverrideSchema,
 } from '@rcm/protocol'
-import { AccountService } from '../src/modules/account/account.service'
-import type { AccountRepository } from '../src/modules/account/account.repository'
+
 import type { Store } from '../src/infrastructure/database/store'
+import type { AccountRepository } from '../src/modules/account/account.repository'
+import { AccountService } from '../src/modules/account/account.service'
 import type { DeviceHub } from '../src/modules/device/device-hub'
 
 test('配置继承按系统、用户、工作区逐项覆盖，且不修改系统默认值', () => {

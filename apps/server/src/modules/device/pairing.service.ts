@@ -1,9 +1,12 @@
-import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common'
-import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common'
+
+import { consoleUrl } from '../../common/http-security'
+import { hash, secret, uid } from '../../common/security'
 import { env } from '../../config/env'
 import { DeviceHub } from '../device/device-hub'
-import { hash, secret, uid } from '../../common/security'
-import { consoleUrl } from '../../common/http-security'
+
 import { PairingRepository } from './pairing.repository'
 
 /** 设备配对业务服务：原始私有凭据仅在创建时返回给 Runtime。 */

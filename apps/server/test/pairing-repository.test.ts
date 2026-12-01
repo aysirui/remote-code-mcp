@@ -1,4 +1,5 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common'
+
 import type { Store } from '../src/infrastructure/database/store'
 import { PairingRepository } from '../src/modules/device/pairing.repository'
 

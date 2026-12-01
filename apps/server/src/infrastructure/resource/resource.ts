@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+
+import { Injectable } from '@nestjs/common'
 
 /** 统一加载随 Server 部署的可信内置资源，不用于用户上传或工作区文件。 */
 @Injectable()

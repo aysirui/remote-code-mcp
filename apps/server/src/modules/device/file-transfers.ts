@@ -1,9 +1,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Readable, Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { Request, Response } from 'express'
+
 import { UnauthorizedException } from '@nestjs/common'
+
+import type { Request, Response } from 'express'
+
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolOutputs } from '@rcm/protocol'
+
 import { DeviceRpcError } from './device-rpc-pending'
 
 /** 一次性地址绑定传输方向和签发授权，短期记录只存放在 Server 内存。 */

@@ -1,16 +1,18 @@
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { constants } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
+
 import sharp from 'sharp'
+
 import {
   DEFAULT_SETTINGS,
-  type RuntimeSettings,
   FILE_THUMBNAIL_MAX_EDGE,
+  type RuntimeSettings,
   type ToolOutput,
 } from '@rcm/protocol'
-import type { LocalWorkspace } from '../../workspace/state'
+
 import {
   decodeUtf8,
   detectFileMimeType,
@@ -20,11 +22,12 @@ import {
   writeFileStream,
 } from '../../workspace/io'
 import {
-  resolveSafe,
-  isSensitive,
-  assertSafeRelativePath,
   assertNotRuntimeData,
+  assertSafeRelativePath,
+  isSensitive,
+  resolveSafe,
 } from '../../workspace/path-safety'
+import type { LocalWorkspace } from '../../workspace/state'
 
 /** 设备传输仅回连已配对 Server，并在网络或授权失效时终止。 */
 export interface FileTransferContext {

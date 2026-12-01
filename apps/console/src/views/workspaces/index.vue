@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
+
+import ListFooter from '../../components/data-list/ListFooter.vue'
 import type { ConsoleContext } from '../../composables/use-console'
 import { useLocalPage } from '../../composables/use-local-page'
-import ListFooter from '../../components/data-list/ListFooter.vue'
 
 const { workspaces, devices } = inject<ConsoleContext>('console')!
 const deviceNames = computed(() => new Map(devices.value.map((device) => [device.id, device.name])))

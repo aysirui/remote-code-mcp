@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, createHash } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 /** 生成用于实体主键的一次性 UUID，不从客户端接收主键。 */
 export const uid = () => randomUUID()

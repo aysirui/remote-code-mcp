@@ -1,8 +1,10 @@
-import { Resource } from '../src/infrastructure/resource/resource'
 import { EventEmitter } from 'node:events'
+
 import type { Request, Response } from 'express'
-import { McpController } from '../src/modules/mcp/mcp.controller'
+
 import { env } from '../src/config/env'
+import { Resource } from '../src/infrastructure/resource/resource'
+import { McpController } from '../src/modules/mcp/mcp.controller'
 
 const connect = jest.fn().mockResolvedValue(undefined)
 const closeServer = jest.fn().mockResolvedValue(undefined)

@@ -1,6 +1,7 @@
-import type { Router, Response } from 'express'
-import { save, type Config, type ServerProfile } from '../workspace/state'
+import type { Response, Router } from 'express'
+
 import { postGateway } from '../connection/gateway-client'
+import { type Config, save, type ServerProfile } from '../workspace/state'
 
 /** 配对路由依赖由服务器管理模块注入；配对状态只在 Runtime 内存中保存。 */
 export interface PairingRoutesContext {

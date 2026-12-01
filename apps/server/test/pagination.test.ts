@@ -1,14 +1,15 @@
 import type { Request } from 'express'
-import type { Identity } from '../src/modules/core/identity'
-import type { Store } from '../src/infrastructure/database/store'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+
 import { parsePagination } from '../src/common/pagination'
+import type { Store } from '../src/infrastructure/database/store'
 import { AccountController } from '../src/modules/account/account.controller'
-import { AccountService } from '../src/modules/account/account.service'
 import { AccountRepository } from '../src/modules/account/account.repository'
+import { AccountService } from '../src/modules/account/account.service'
 import { AdminController } from '../src/modules/admin/admin.controller'
-import { AdminService } from '../src/modules/admin/admin.service'
 import { AdminRepository } from '../src/modules/admin/admin.repository'
+import { AdminService } from '../src/modules/admin/admin.service'
+import type { Identity } from '../src/modules/core/identity'
+import type { DeviceHub } from '../src/modules/device/device-hub'
 
 test('分页参数保持旧客户端兼容并限制查询大小', () => {
   expect(parsePagination({})).toBeUndefined()

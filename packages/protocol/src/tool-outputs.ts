@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { DEFAULT_SETTINGS } from './settings'
+
 import type { Operation } from './operations'
+import { DEFAULT_SETTINGS } from './settings'
 import { FileReadModeSchema } from './tool-inputs'
 
 /** 命令合并输出的 UTF-8 字节上限，不包含响应的其他字段。 */

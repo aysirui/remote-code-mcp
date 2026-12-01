@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs'
+import fs, { readFileSync } from 'node:fs'
 import path from 'node:path'
+
 import { Resource } from '../src/infrastructure/resource/resource'
 
 describe('Server 内置资源', () => {
@@ -30,7 +31,6 @@ describe('Server 内置资源', () => {
   })
 
   test('同一资源只读取一次，清理缓存后重新读取', () => {
-    const fs = require('node:fs') as typeof import('node:fs')
     const resource = new Resource()
     const spy = jest.spyOn(fs, 'readFileSync')
     try {

@@ -1,5 +1,6 @@
 import { ElMessageBox } from 'element-plus'
-import { request, type Device, type User as Account } from '../api'
+
+import { type Device, request, type User as Account } from '../api'
 
 /** 管理端设备与用户状态操作；权限判断始终由服务端执行。 */
 export function useAdminActions(

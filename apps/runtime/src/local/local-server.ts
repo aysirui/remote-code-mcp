@@ -1,13 +1,16 @@
-import express, { type ErrorRequestHandler } from 'express'
-import { registerWorkspaceRoutes } from './workspace-routes'
-import { registerServerRoutes } from './server-routes'
-import { registerEventsRoutes } from './events-routes'
 import path from 'node:path'
 import { styleText } from 'node:util'
-import type { Config } from '../workspace/state'
-import type { WriteApprovalQueue } from '../requests/write-approvals'
-import type { LocalEvents } from './local-events'
+
+import express, { type ErrorRequestHandler } from 'express'
+
 import { logger, summarizeError } from '../logger'
+import type { WriteApprovalQueue } from '../requests/write-approvals'
+import type { Config } from '../workspace/state'
+
+import { registerEventsRoutes } from './events-routes'
+import type { LocalEvents } from './local-events'
+import { registerServerRoutes } from './server-routes'
+import { registerWorkspaceRoutes } from './workspace-routes'
 
 /** 本地管理 HTTP Server 的外部依赖，由 Runtime 主入口注入以避免全局状态耦合。 */
 export interface LocalServerOptions {

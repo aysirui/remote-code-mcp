@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { inject } from 'vue'
+
+import { Monitor, Plus } from '@element-plus/icons-vue'
+
+import ListFooter from '../../components/data-list/ListFooter.vue'
 import type { ConsoleContext } from '../../composables/use-console'
 import { useLocalPage } from '../../composables/use-local-page'
-import ListFooter from '../../components/data-list/ListFooter.vue'
-import { Monitor, Plus } from '@element-plus/icons-vue'
+
 const { devices, rename, revoke, navigate } = inject<ConsoleContext>('console')!
 const { rows, page, pageSize, total, resize } = useLocalPage(devices)
 </script>

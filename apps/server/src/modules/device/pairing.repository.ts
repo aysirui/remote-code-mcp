@@ -1,8 +1,10 @@
-import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common'
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common'
+
 import { eq } from 'drizzle-orm'
-import { Store } from '../../infrastructure/database/store'
-import * as S from '../../infrastructure/database/schema'
+
 import { uid } from '../../common/security'
+import * as S from '../../infrastructure/database/schema'
+import { Store } from '../../infrastructure/database/store'
 
 /** 设备配对持久化层；凭据撤销必须在事务内同步更新设备状态。 */
 @Injectable()

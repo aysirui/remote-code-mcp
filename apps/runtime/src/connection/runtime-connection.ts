@@ -1,11 +1,13 @@
 import { WebSocket } from 'ws'
+
 import { RPC_MESSAGE_LIMIT_BYTES } from '@rcm/protocol'
-import { runtimeVersion } from '../version'
-import { publicWs, activeServer, serverWorkspaces, type Config } from '../workspace/state'
-import { WriteApprovalQueue } from '../requests/write-approvals'
+
 import { LocalEvents } from '../local/local-events'
-import { handleGatewayMessage } from '../requests/request-handler'
 import { logger, summarizeError } from '../logger'
+import { handleGatewayMessage } from '../requests/request-handler'
+import { WriteApprovalQueue } from '../requests/write-approvals'
+import { runtimeVersion } from '../version'
+import { activeServer, type Config, publicWs, serverWorkspaces } from '../workspace/state'
 
 /** 管理 Runtime 到当前 Server 的唯一连接、重连和工作区同步。 */
 export class RuntimeConnection {

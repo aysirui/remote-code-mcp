@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import { resolveOAuthReturn } from '../src/composables/oauth-return.ts'
 
 const publicUrl = 'https://rcm.example.com'

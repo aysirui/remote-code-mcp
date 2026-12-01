@@ -1,14 +1,17 @@
 import { computed, onMounted, ref } from 'vue'
-import { useDevices } from './use-devices'
-import { useAuth } from './use-auth'
-import { useConsoleData } from './use-console-data'
-import { useOAuthGrants } from './use-oauth-grants'
+import { useRoute, useRouter } from 'vue-router'
+
+import { ElMessage } from 'element-plus'
+
+import { request, type User as Account } from '../api'
+import { pagePaths } from '../page-paths'
+
 import { useAdminActions } from './use-admin-actions'
 import { useApprovalChannels } from './use-approval-channels'
-import { useRoute, useRouter } from 'vue-router'
-import { pagePaths } from '../page-paths'
-import { ElMessage } from 'element-plus'
-import { request, type User as Account } from '../api'
+import { useAuth } from './use-auth'
+import { useConsoleData } from './use-console-data'
+import { useDevices } from './use-devices'
+import { useOAuthGrants } from './use-oauth-grants'
 
 /** 区分用户主动取消弹窗和真正的接口失败，避免悄悄吞掉错误。 */
 const reportError = (error: unknown) => {

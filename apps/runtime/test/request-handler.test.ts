@@ -1,26 +1,29 @@
-import { mkdtemp, readFile, readdir, realpath, rm, truncate, writeFile } from 'node:fs/promises'
-import os from 'node:os'
-import { createServer, type Server } from 'node:http'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { randomUUID, createHash } from 'node:crypto'
+import os from 'node:os'
 import path from 'node:path'
+
 import sharp from 'sharp'
-import { handleGatewayMessage, type RequestContext } from '../src/requests/request-handler'
-import { activeServer, migrateConfig } from '../src/workspace/state'
-import { WriteApprovalQueue } from '../src/requests/write-approvals'
-import { LocalEvents } from '../src/local/local-events'
-import { logger } from '../src/logger'
-import { commandExecutionProvider } from '../src/operations/command/command-provider'
+
 import {
-  DEFAULT_SETTINGS,
   COMMAND_MAX_TIMEOUT_MS,
   COMMAND_RPC_TIMEOUT_MS,
+  DEFAULT_SETTINGS,
   FILE_BINARY_LIMIT_BYTES,
   FILE_PREVIEW_LIMIT_BYTES,
   FILE_THUMBNAIL_MAX_EDGE,
   RPC_APPROVAL_TIMEOUT_MS,
 } from '@rcm/protocol'
+
+import { LocalEvents } from '../src/local/local-events'
+import { logger } from '../src/logger'
+import { commandExecutionProvider } from '../src/operations/command/command-provider'
+import { handleGatewayMessage, type RequestContext } from '../src/requests/request-handler'
+import { WriteApprovalQueue } from '../src/requests/write-approvals'
+import { activeServer, migrateConfig } from '../src/workspace/state'
 
 let dir: string
 let workspaceId: string

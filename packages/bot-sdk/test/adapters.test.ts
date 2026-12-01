@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { LarkChannel, type EventMap } from '@larksuite/channel'
-import { WSClient, type WsFrame, type TemplateCard } from '@wecom/aibot-node-sdk'
-import { DWClient, TOPIC_CARD, TOPIC_ROBOT, type DWClientDownStream } from 'dingtalk-stream'
-import { createAdapter as createFeishuAdapter } from '../src/adapters/feishu/index.js'
-import { createAdapter as createWecomAdapter } from '../src/adapters/wecom/index.js'
+
+import { type EventMap, LarkChannel } from '@larksuite/channel'
+import { type TemplateCard, WSClient, type WsFrame } from '@wecom/aibot-node-sdk'
+import { DWClient, type DWClientDownStream, TOPIC_CARD, TOPIC_ROBOT } from 'dingtalk-stream'
+
 import {
   createAdapter as createDingtalkAdapter,
   type DingtalkCardOptions,
 } from '../src/adapters/dingtalk/index.js'
-import { BotConfigurationError, createBot } from '../src/core/index.js'
+import { createAdapter as createFeishuAdapter } from '../src/adapters/feishu/index.js'
+import { createAdapter as createWecomAdapter } from '../src/adapters/wecom/index.js'
 import {
-  CardCapability,
   type ActionEvent,
   type Card,
+  CardCapability,
 } from '../src/core/capabilities/cards/index.js'
 import { TextCapability, type TextEvent } from '../src/core/capabilities/text/index.js'
+import { BotConfigurationError, createBot } from '../src/core/index.js'
 
 const card: Card = { title: '模拟', body: '详情', buttons: [{ id: 'approve', label: '批准' }] }
 const done: Card = { title: '模拟', body: '处理完成', buttons: [] }

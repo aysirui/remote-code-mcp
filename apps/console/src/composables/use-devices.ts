@@ -1,6 +1,8 @@
 import { ref } from 'vue'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { request, type Device } from '../api'
+
+import { type Device, request } from '../api'
 
 /** 当前用户的设备管理及一次性配对操作，独立于 Console 根状态。 */
 export function useDevices(refresh: () => Promise<void>, reportError: (error: unknown) => void) {

@@ -1,4 +1,5 @@
-import { ref, watch, type Ref } from 'vue'
+import { type Ref, ref, watch } from 'vue'
+
 import { request, type User } from '../api'
 
 /** 已配置通知渠道及当前账号的绑定状态。 */

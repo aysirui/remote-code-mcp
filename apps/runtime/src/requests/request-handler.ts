@@ -1,20 +1,23 @@
+import { ZodError } from 'zod'
+
 import {
-  RpcRequestSchema,
   ApprovalAnswerSchema,
-  rpcPublicErrorCode,
   type ApprovalEvent,
   type CommandAudit,
+  rpcPublicErrorCode,
+  RpcRequestSchema,
 } from '@rcm/protocol'
-import { ZodError } from 'zod'
-import { serverWorkspaces, type Config, type ServerProfile } from '../workspace/state'
-import { execute, validateOperationSafety, assertRequestAccess } from '../operations/executors'
-import { requiresApproval } from './approval-policy'
-import { WriteApprovalQueue } from './write-approvals'
+
 import { LocalEvents } from '../local/local-events'
-import { handleWorkspaceRevocations } from './workspace-revocations'
-import { verifyApprovalResource } from './approval-verification'
-import { CommandResultError } from '../operations/command/command-operations'
 import { logger, summarizeError } from '../logger'
+import { CommandResultError } from '../operations/command/command-operations'
+import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
+import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
+
+import { requiresApproval } from './approval-policy'
+import { verifyApprovalResource } from './approval-verification'
+import { handleWorkspaceRevocations } from './workspace-revocations'
+import { WriteApprovalQueue } from './write-approvals'
 
 /** RPC 业务处理与 WebSocket 生命周期分离；依赖均由连接层提供。 */
 export interface RequestContext {

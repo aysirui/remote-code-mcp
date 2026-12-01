@@ -1,5 +1,7 @@
 import js from '@eslint/js'
+import stylistic from '@stylistic/eslint-plugin'
 import eslintConfigPrettier from 'eslint-config-prettier'
+import simpleImportSort from 'eslint-plugin-simple-import-sort'
 import pluginVue from 'eslint-plugin-vue'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
@@ -93,6 +95,55 @@ export default tseslint.config(
     },
   },
 
-  // 6. Prettier 兼容配置，必须放在最后
+  // 6. 导入顺序：副作用、系统库、框架、第三方、项目公共包、别名、相对路径、样式。
+  {
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx,vue}'],
+    plugins: {
+      'simple-import-sort': simpleImportSort,
+    },
+    rules: {
+      'simple-import-sort/imports': [
+        'error',
+        {
+          groups: [
+            // 副作用导入保留原始相对顺序，包括全局样式的级联顺序。
+            ['^\\u0000'],
+            ['^node:'],
+            [
+              '^@nestjs/',
+              '^vue(?:/|$|\\u0000)',
+              '^vue-router(?:/|$|\\u0000)',
+              '^pinia(?:/|$|\\u0000)',
+            ],
+            ['^@?\\w'],
+            ['^@rcm/'],
+            ['^@/'],
+            ['^'],
+            ['^\\.\\.(?:/|$)'],
+            ['^\\.(?:/|$)'],
+            // 有绑定的样式模块放在最后；无绑定的样式仍留在副作用组。
+            ['^(?!\\u0000).+\\.(?:css|scss|sass|less)(?:\\u0000)?$'],
+          ],
+        },
+      ],
+    },
+  },
+
+  // 7. Prettier 兼容配置，关闭冲突的格式规则。
   eslintConfigPrettier,
+
+  // 8. 导入结束后留空行；在 Prettier 兼容配置之后显式启用。
+  {
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx,vue}'],
+    plugins: {
+      '@stylistic': stylistic,
+    },
+    rules: {
+      '@stylistic/padding-line-between-statements': [
+        'error',
+        { blankLine: 'always', prev: 'import', next: '*' },
+        { blankLine: 'any', prev: 'import', next: 'import' },
+      ],
+    },
+  },
 )

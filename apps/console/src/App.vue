@@ -1,24 +1,27 @@
 <script setup lang="ts">
 import { computed, provide, watch } from 'vue'
 import { useRouter } from 'vue-router'
+
 import {
-  Monitor,
-  FolderOpened,
+  Bell,
   Connection,
   DataAnalysis,
+  FolderOpened,
+  Lock,
+  Monitor,
+  Reading,
+  Refresh,
+  Setting,
+  SwitchButton,
   User,
   Warning,
-  Refresh,
-  Lock,
-  SwitchButton,
-  Reading,
-  Bell,
-  Setting,
 } from '@element-plus/icons-vue'
+
 import { useConsole } from './composables/use-console'
 import { pagePaths } from './router'
 import AuthPage from './views/auth/index.vue'
 import PasswordPage from './views/password/index.vue'
+
 const ctx = useConsole()
 provide('console', ctx)
 const { me, loading, page, isAdmin, title, refresh, refreshing, logout } = ctx

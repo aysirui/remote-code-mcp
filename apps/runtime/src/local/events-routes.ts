@@ -1,7 +1,9 @@
 import type { Router } from 'express'
-import { workspaceViews, type Config } from '../workspace/state'
+
 import type { WriteApprovalQueue } from '../requests/write-approvals'
-import type { LocalEvents, LocalEventName } from './local-events'
+import { type Config, workspaceViews } from '../workspace/state'
+
+import type { LocalEventName, LocalEvents } from './local-events'
 
 /** 注册本地状态订阅接口；由外层 Router 统一校验 Bearer Token。 */
 export function registerEventsRoutes(

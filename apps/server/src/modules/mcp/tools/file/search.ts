@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 在已授权工作区内搜索包含指定文本的行，返回相对路径、行号和匹配文本。 */

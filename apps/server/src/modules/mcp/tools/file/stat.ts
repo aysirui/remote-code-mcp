@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 查询路径类型及文件原始字节数，可用于核对读取上限。 */

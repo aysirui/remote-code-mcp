@@ -1,19 +1,21 @@
 import {
-  Injectable,
   BadRequestException,
   ForbiddenException,
-  UnauthorizedException,
   HttpException,
+  Injectable,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common'
-import { and, eq, gt } from 'drizzle-orm'
+
 import * as bcrypt from 'bcryptjs'
-import * as S from '../../infrastructure/database/schema'
-import { hash, secret } from '../../common/security'
-import { MailService } from '../mail/mail.service'
-import { env } from '../../config/env'
+import { and, eq, gt } from 'drizzle-orm'
 import type { Request } from 'express'
+
+import { hash, secret } from '../../common/security'
+import { env } from '../../config/env'
+import * as S from '../../infrastructure/database/schema'
 import { Identity } from '../core/identity'
+import { MailService } from '../mail/mail.service'
 
 /** 认证业务服务：封装注册、登录、改密和会话生命周期；HTTP Cookie/CSRF 留在 Controller。 */
 @Injectable()

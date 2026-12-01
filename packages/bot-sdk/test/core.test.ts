@@ -1,28 +1,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout } from 'node:timers/promises'
+
 import {
-  createBot,
-  BotManager,
-  UnsupportedCapabilityError,
-  type Capability,
-  type CapabilityContext,
-} from '../src/core/index.js'
-import {
-  CardCapability,
-  cardAdapter as cardKey,
-  type CardConnection,
   type Card,
   type CardAdapter,
+  cardAdapter as cardKey,
   type CardAdapterEvents,
+  CardCapability,
+  type CardConnection,
 } from '../src/core/capabilities/cards/index.js'
 import {
+  type TextAdapter,
   textAdapter as textKey,
+  type TextAdapterEvents,
   TextCapability,
   type TextConnection,
-  type TextAdapter,
-  type TextAdapterEvents,
 } from '../src/core/capabilities/text/index.js'
+import {
+  BotManager,
+  type Capability,
+  type CapabilityContext,
+  createBot,
+  UnsupportedCapabilityError,
+} from '../src/core/index.js'
 
 const card: Card = { title: '测试', body: '正文', buttons: [{ id: 'ok', label: '确定' }] }
 

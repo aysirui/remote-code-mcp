@@ -1,17 +1,19 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+
 import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
+
 import {
+  COMMAND_TIMEOUT_MS,
   commandRequiresApproval,
   resolveCommandRequest,
-  validateLocalCommand,
   runCheckedCommand,
-  COMMAND_TIMEOUT_MS,
+  validateLocalCommand,
 } from '../src/operations/command/command-operations'
 import { execute } from '../src/operations/executors'
+import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
-import { WriteApprovalQueue, WRITE_APPROVAL_TIMEOUT_MS } from '../src/requests/write-approvals'
 
 let root: string
 const registered = {

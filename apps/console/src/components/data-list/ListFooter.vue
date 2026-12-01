@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+
 const props = defineProps<{ page: number; pageSize: number; total: number; busy: boolean }>()
 defineEmits<{ page: [value: number]; size: [value: number] }>()
 const start = computed(() => (props.total ? (props.page - 1) * props.pageSize + 1 : 0))

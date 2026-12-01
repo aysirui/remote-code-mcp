@@ -1,5 +1,7 @@
-import { McpToolInputs, McpToolOutputs, ToolOutputs } from '@rcm/protocol'
 import type { z } from 'zod'
+
+import { McpToolInputs, McpToolOutputs, ToolOutputs } from '@rcm/protocol'
+
 import { env } from '../../../../config/env'
 import { DeviceRpcError } from '../../../device/device-rpc-pending'
 import type { McpToolContext } from '../register'

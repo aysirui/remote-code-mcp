@@ -1,4 +1,5 @@
 import { defineConfig } from 'drizzle-kit'
+
 import { env } from './src/config/env'
 
 // generate 只比较 Schema 与迁移快照，无需数据库连接。

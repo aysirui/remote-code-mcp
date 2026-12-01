@@ -1,9 +1,11 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common'
-import { hash, uid, secret } from '../../common/security'
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common'
+
+import { hash, secret, uid } from '../../common/security'
+
+import { OAuthRepository } from './oauth.repository'
 import { parseOAuthRedirect } from './oauth-redirect'
 import { oauthLog } from './oauth-telemetry'
 import { canonicalResource } from './oauth-utils'
-import { OAuthRepository } from './oauth.repository'
 
 /** OAuth 凭据校验服务：校验 Token 摘要、到期时间、受众和 Scope。 */
 @Injectable()

@@ -1,11 +1,13 @@
 // 引入 VitePress 客户端的静态资源类型，使编辑器能够识别 CSS 样式导入。
 /// <reference types="vitepress/client" />
 
+import './style.css'
+
 import { defineComponent, h } from 'vue'
+
+import type { Theme } from 'vitepress'
 import { useData } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
-import type { Theme } from 'vitepress'
-import './style.css'
 
 /** 保留默认文档主题，并在桌面和窄屏导航中使用部署配置的控制台入口。 */
 export default {

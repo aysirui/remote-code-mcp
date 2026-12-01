@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+
 import { demoSelection } from '../src/demo/selection.js'
 
 const click = { botId: 'bot', actorId: 'user', cardId: 'card', actionId: 'button1' }

@@ -1,6 +1,7 @@
+import type { ApprovalEvent, RpcRequest } from '@rcm/protocol'
+
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
-import type { ApprovalEvent, RpcRequest } from '@rcm/protocol'
 
 const workspace = (id: string): LocalWorkspace => ({
   id,

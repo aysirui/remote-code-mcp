@@ -1,7 +1,7 @@
-import { Resource } from '../src/infrastructure/resource/resource'
-import { parseOAuthRedirect } from '../src/modules/oauth/oauth-redirect'
 import { Env } from '../src/config/env'
+import { Resource } from '../src/infrastructure/resource/resource'
 import { renderOAuthConsent } from '../src/modules/oauth/oauth-consent-page'
+import { parseOAuthRedirect } from '../src/modules/oauth/oauth-redirect'
 
 describe('OAuth 回调地址策略', () => {
   test.each([

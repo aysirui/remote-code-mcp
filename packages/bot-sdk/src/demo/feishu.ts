@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createAdapter } from '../adapters/feishu/index.js'
+
 import { required, runDemo } from './demo.js'
 
 const adapter = createAdapter({

@@ -1,22 +1,26 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+
 import {
   ConflictException,
   Injectable,
   Logger,
-  ServiceUnavailableException,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  ServiceUnavailableException,
 } from '@nestjs/common'
+
 import { and, eq, gt, isNull, ne } from 'drizzle-orm'
-import { randomBytes, randomUUID } from 'node:crypto'
+
 import type { CardRef } from '@rcm/bot-sdk/cards'
 import type { CardActionEvent } from '@rcm/bot-sdk/core'
 import type { Bot, BotAdapter, BotManager } from '@rcm/bot-sdk/core'
 import type { ApprovalNotice } from '@rcm/protocol'
-import { env } from '../../config/env'
+
 import { hash } from '../../common/security'
+import { env } from '../../config/env'
 import {
-  approvalChannelChallenges as challenges,
   approvalChannelBindings as bindings,
+  approvalChannelChallenges as challenges,
   users,
 } from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'

@@ -1,5 +1,7 @@
 import { createServer } from 'node:http'
+
 import { WebSocket } from 'ws'
+
 import { DeviceHub } from '../src/modules/device/device-hub'
 
 jest.mock('../src/modules/device/device-auth', () => ({

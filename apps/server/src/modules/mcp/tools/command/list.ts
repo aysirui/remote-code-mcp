@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 列出已授权工作区内可用的登记命令，仅返回命令 ID 和名称。 */

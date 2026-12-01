@@ -1,20 +1,23 @@
-import type { Router, Response } from 'express'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+
+import type { Response, Router } from 'express'
+
+import { validateLocalCommand } from '../operations/command/command-operations'
+import type { WriteApprovalQueue } from '../requests/write-approvals'
+import { resolveSafe } from '../workspace/path-safety'
 import {
   activeServer,
   authorizeWorkspace,
-  save,
-  workspaceViews,
   type Config,
+  save,
   type ServerProfile,
+  workspaceViews,
 } from '../workspace/state'
-import type { WriteApprovalQueue } from '../requests/write-approvals'
+
 import type { LocalEvents } from './local-events'
-import { validateLocalCommand } from '../operations/command/command-operations'
-import { resolveSafe } from '../workspace/path-safety'
 
 /** 本地工作区路由只接收授权状态与配置能力，不管理 HTTP Server 生命周期。 */
 export interface WorkspaceRoutesContext {

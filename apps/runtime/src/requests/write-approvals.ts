@@ -1,20 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import {
-  RPC_APPROVAL_TIMEOUT_MS,
-  ToolInputs,
   type ApprovalEvent,
   type ApprovalNotice,
+  RPC_APPROVAL_TIMEOUT_MS,
   type RpcRequest,
+  ToolInputs,
 } from '@rcm/protocol'
-import type { LocalWorkspace } from '../workspace/state'
+
 import {
-  resolveCommandRequest,
   commandFingerprint,
   formatApprovalCommand,
+  resolveCommandRequest,
 } from '../operations/command/command-operations'
-import { gitApprovalContext } from '../operations/git/git-operations'
 import { inspectDeleteTarget } from '../operations/file/file-operations'
-import { resolveSafe, assertSafeRelativePath } from '../workspace/path-safety'
+import { gitApprovalContext } from '../operations/git/git-operations'
+import { assertSafeRelativePath, resolveSafe } from '../workspace/path-safety'
+import type { LocalWorkspace } from '../workspace/state'
 
 /** 本地审批页面可展示的完整任务；不会把此对象上传或落库。 */
 export interface WriteApprovalInfo {

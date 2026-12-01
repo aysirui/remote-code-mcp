@@ -1,18 +1,23 @@
 import 'reflect-metadata'
+
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { WebSocket } from 'ws'
-import type { Request } from 'express'
-import { COMMAND_RPC_TIMEOUT_MS, RPC_APPROVAL_TIMEOUT_MS, type RpcRequest } from '@rcm/protocol'
+
 import { NestFactory } from '@nestjs/core'
-import { AccountController } from '../src/modules/account/account.controller'
-import { ApprovalChannelService } from '../src/modules/device/approval-channel.service'
-import { AccountService } from '../src/modules/account/account.service'
-import { AccountRepository } from '../src/modules/account/account.repository'
-import { DeviceHub } from '../src/modules/device/device-hub'
-import { Identity } from '../src/modules/core/identity'
+
+import type { Request } from 'express'
+import { WebSocket } from 'ws'
+
+import { COMMAND_RPC_TIMEOUT_MS, RPC_APPROVAL_TIMEOUT_MS, type RpcRequest } from '@rcm/protocol'
+
 import { Store } from '../src/infrastructure/database/store'
+import { AccountController } from '../src/modules/account/account.controller'
+import { AccountRepository } from '../src/modules/account/account.repository'
+import { AccountService } from '../src/modules/account/account.service'
+import { Identity } from '../src/modules/core/identity'
+import { ApprovalChannelService } from '../src/modules/device/approval-channel.service'
+import { DeviceHub } from '../src/modules/device/device-hub'
 
 const workspace = {
   id: '7ea14392-437e-40db-a10d-9261d7814f87',

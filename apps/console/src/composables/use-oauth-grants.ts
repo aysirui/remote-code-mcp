@@ -1,5 +1,6 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { request, type OAuthGrant } from '../api'
+
+import { type OAuthGrant, request } from '../api'
 
 /** AI 客户端授权管理：仅撤销用户明确选择的客户端授权。 */
 export function useOAuthGrants(

@@ -1,16 +1,17 @@
 import {
-  defaultWorkspacePolicies,
-  policyForOperation,
-  type LocalWorkspace,
-} from '../src/workspace/state'
-import { WriteApprovalQueue, WRITE_APPROVAL_TIMEOUT_MS } from '../src/requests/write-approvals'
-import { validateLocalCommand } from '../src/operations/command/command-operations'
-import { assertSafeRelativePath } from '../src/workspace/path-safety'
-import {
-  operationRequiresWrite,
   operationRequiresLocalApproval,
+  operationRequiresWrite,
   type RpcRequest,
 } from '@rcm/protocol'
+
+import { validateLocalCommand } from '../src/operations/command/command-operations'
+import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
+import { assertSafeRelativePath } from '../src/workspace/path-safety'
+import {
+  defaultWorkspacePolicies,
+  type LocalWorkspace,
+  policyForOperation,
+} from '../src/workspace/state'
 
 /** 构造有写入权限的工作区，用于验证旧配置与独立策略。 */
 const workspace = (

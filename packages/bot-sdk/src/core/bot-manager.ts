@@ -1,6 +1,6 @@
-import type { Bot, MessagesApi, CardsApi } from './bot.js'
-import type { Capability, Conversation } from './contracts.js'
+import type { Bot, CardsApi, MessagesApi } from './bot.js'
 import type { Card, CardRef } from './capabilities/cards/contracts.js'
+import type { Capability, Conversation } from './contracts.js'
 
 /** 管理器统一文字入口；发送目标必须指定 botId，避免同名用户跨平台误投。 */
 export interface ManagedMessagesApi extends Omit<MessagesApi, 'send'> {

@@ -1,5 +1,6 @@
-import { env } from '../../config/env'
 import { createHmac, timingSafeEqual } from 'node:crypto'
+
+import { env } from '../../config/env'
 
 /** OAuth 授权服务与客户端交互时共享的验证工具。 */
 export const origin = () => env.publicUrl

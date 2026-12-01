@@ -1,6 +1,6 @@
-import { subscribeLocalEvents } from '../web/src/api/local-events'
-import { LocalAuthorizationError, LOCAL_AUTH_RECOVERY } from '../web/src/local-auth'
 import { requestLocal } from '../web/src/api/http'
+import { subscribeLocalEvents } from '../web/src/api/local-events'
+import { LOCAL_AUTH_RECOVERY, LocalAuthorizationError } from '../web/src/local-auth'
 
 const mockRequest = jest.fn()
 jest.mock('axios', () => ({

@@ -1,9 +1,10 @@
-import {
-  SpawnCommandExecutionProvider,
-  commandExecutionProvider,
-} from '../src/operations/command/command-provider'
-import type { CommandExecutionRequest } from '../src/operations/command/command-provider'
 import { execPath } from 'node:process'
+
+import type { CommandExecutionRequest } from '../src/operations/command/command-provider'
+import {
+  commandExecutionProvider,
+  SpawnCommandExecutionProvider,
+} from '../src/operations/command/command-provider'
 
 const provider = new SpawnCommandExecutionProvider()
 const request = (

@@ -1,9 +1,11 @@
-import fs from 'node:fs/promises'
-import path from 'node:path'
-import os from 'node:os'
 import { randomUUID } from 'node:crypto'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import type { AccessPolicy, WorkspacePolicies, WorkspacePublic } from '@rcm/protocol'
+
 import { logger } from '../logger'
-import type { WorkspacePublic, WorkspacePolicies, AccessPolicy } from '@rcm/protocol'
 
 /** 仅由本地用户配置的固定可执行命令，不同步给云端设备元数据。 */
 export interface LocalCommand {

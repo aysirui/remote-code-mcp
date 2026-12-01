@@ -1,6 +1,8 @@
-import { ref, type Ref } from 'vue'
+import { type Ref, ref } from 'vue'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { RuntimeStatus, WorkspaceView, CommandView, DirectoryBrowser } from '../types/runtime'
+
+import type { CommandView, DirectoryBrowser, RuntimeStatus, WorkspaceView } from '../types/runtime'
 
 /** 工作区、权限策略和固定命令登记仅通过 Runtime 本地 API 管理。 */
 export function useWorkspaces(

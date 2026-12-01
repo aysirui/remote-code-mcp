@@ -1,6 +1,9 @@
 import path from 'node:path'
-import { McpToolInputs, ToolOutputs } from '@rcm/protocol'
+
 import { z } from 'zod'
+
+import { McpToolInputs, ToolOutputs } from '@rcm/protocol'
+
 import type { McpToolContext } from '../register'
 
 /** 组件资源随 Server 分发，URI 同时用于宿主缓存。 */

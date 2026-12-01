@@ -1,7 +1,10 @@
-import { ref, watch, onUnmounted, type Ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { ApiError, request, type User as Account } from '../api'
+import { onUnmounted, type Ref, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+
+import { ElMessage } from 'element-plus'
+
+import { ApiError, request, type User as Account } from '../api'
+
 import { resolveOAuthReturn } from './oauth-return'
 
 /** 认证表单及会话操作；登录成功后由 Console 刷新业务数据。 */

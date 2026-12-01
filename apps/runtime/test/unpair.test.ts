@@ -1,9 +1,11 @@
 import http from 'node:http'
+
 import axios from 'axios'
-import { startLocalServer } from '../src/local/local-server'
+
 import { LocalEvents } from '../src/local/local-events'
+import { startLocalServer } from '../src/local/local-server'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
-import { save, type Config } from '../src/workspace/state'
+import { type Config, save } from '../src/workspace/state'
 
 jest.mock('../src/workspace/state', () => ({
   ...jest.requireActual('../src/workspace/state'),

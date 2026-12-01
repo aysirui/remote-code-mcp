@@ -1,23 +1,25 @@
-import { execute } from '../src/operations/executors'
-import { resolveSafe } from '../src/workspace/path-safety'
-import { mkdtemp, realpath, rm, symlink, writeFile, mkdir, stat, utimes } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
-import {
-  gitAdd,
-  gitCommit,
-  gitApprovalContext,
-  gitStatus,
-} from '../src/operations/git/git-operations'
+
+import type { RpcRequest } from '@rcm/protocol'
+
 import { runCheckedCommand } from '../src/operations/command/command-operations'
+import { execute } from '../src/operations/executors'
 import {
-  inspectDeleteTarget,
   deleteChecked,
   HIGH_RISK_DELETE_THRESHOLD,
+  inspectDeleteTarget,
 } from '../src/operations/file/file-operations'
-import { createHash } from 'node:crypto'
-import type { RpcRequest } from '@rcm/protocol'
+import {
+  gitAdd,
+  gitApprovalContext,
+  gitCommit,
+  gitStatus,
+} from '../src/operations/git/git-operations'
+import { resolveSafe } from '../src/workspace/path-safety'
 
 let workspaceRoot: string
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')

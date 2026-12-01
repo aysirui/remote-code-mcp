@@ -1,13 +1,14 @@
 import { WebSocket } from 'ws'
+
 import {
-  RpcResponseSchema,
-  rpcPublicErrorCode,
   COMMAND_OUTPUT_LIMIT_BYTES,
-  CommandResultErrorCodeSchema,
-  ToolOutputs,
   type CommandAudit,
+  CommandResultErrorCodeSchema,
+  rpcPublicErrorCode,
   type RpcRequest,
+  RpcResponseSchema,
   type ToolOutput,
+  ToolOutputs,
 } from '@rcm/protocol'
 
 /** 安全的 Server 工具执行错误；可附带仅供原 MCP 调用读取的命令结果。 */

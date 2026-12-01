@@ -1,5 +1,6 @@
-import dotenv from 'dotenv'
 import path from 'node:path'
+
+import dotenv from 'dotenv'
 
 // src 与 dist 位于同一级，源码和构建产物均不依赖启动时的工作目录。
 const envFiles = [

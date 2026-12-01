@@ -1,6 +1,7 @@
 import type { Conversation } from '../../contracts.js'
 import { BotCapability } from '../bot-capability.js'
-import { textAdapter, type TextConnection, type TextAdapter, type TextEvent } from './contracts.js'
+
+import { type TextAdapter, textAdapter, type TextConnection, type TextEvent } from './contracts.js'
 
 /** 可独立安装的私聊与群聊文本能力。 */
 export class TextCapability extends BotCapability<TextAdapter> {

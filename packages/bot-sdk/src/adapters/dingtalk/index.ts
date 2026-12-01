@@ -1,5 +1,6 @@
 import { cardAdapter } from '../../core/capabilities/cards/contracts.js'
 import { textAdapter } from '../../core/capabilities/text/contracts.js'
+
 import { createCardAdapter } from './cards.js'
 import { DingtalkConnection, type DingtalkOptions } from './connection.js'
 import { createTextAdapter } from './text.js'

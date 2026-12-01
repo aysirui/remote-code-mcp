@@ -1,9 +1,13 @@
 import 'reflect-metadata'
-import { env } from './config/env'
+
 import { NestFactory } from '@nestjs/core'
-import { AppModule } from './app.module'
+
 import type { Request, Response } from 'express'
+
+import { AppModule } from './app.module'
+import { env } from './config/env'
 import { configureHttp } from './http-bootstrap'
+
 async function main() {
   env.validateServer()
   const app = await NestFactory.create(AppModule, { bodyParser: false })

@@ -1,8 +1,9 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
+
 import type { Store } from '../src/infrastructure/database/store'
-import type { DeviceHub } from '../src/modules/device/device-hub'
-import { AdminService } from '../src/modules/admin/admin.service'
 import type { AdminRepository } from '../src/modules/admin/admin.repository'
+import { AdminService } from '../src/modules/admin/admin.service'
+import type { DeviceHub } from '../src/modules/device/device-hub'
 
 /** 验证管理员禁用用户时的事务边界与网络副作用顺序。 */
 function setup() {

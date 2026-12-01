@@ -1,16 +1,21 @@
-import { Resource } from '../src/infrastructure/resource/resource'
 import 'reflect-metadata'
+
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { Readable } from 'node:stream'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
 import { UnauthorizedException } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
-import { McpToolOutputs, RPC_MESSAGE_LIMIT_BYTES, type RpcRequest } from '@rcm/protocol'
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { WebSocket } from 'ws'
+
+import { McpToolOutputs, RPC_MESSAGE_LIMIT_BYTES, type RpcRequest } from '@rcm/protocol'
+
 import { configureHttp } from '../src/http-bootstrap'
 import { Store } from '../src/infrastructure/database/store'
+import { Resource } from '../src/infrastructure/resource/resource'
 import { DeviceHub } from '../src/modules/device/device-hub'
 import { McpController } from '../src/modules/mcp/mcp.controller'
 import { OAuthService } from '../src/modules/oauth/oauth.service'

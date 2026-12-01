@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises'
+
 import { defineConfig } from 'astro/config'
 
 // 仅使用部署时配置的官网源地址，避免把示例域名写入索引。

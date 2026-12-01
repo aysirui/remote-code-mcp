@@ -1,6 +1,7 @@
 import type { Resource } from '../../infrastructure/resource/resource'
-import { esc } from './oauth-utils'
+
 import type { OAuthRedirectType } from './oauth-redirect'
+import { esc } from './oauth-utils'
 
 /** 服务端渲染授权模板：动态文本统一转义，隐藏字段由 Controller 生成并签名。 */
 export function renderOAuthConsent(

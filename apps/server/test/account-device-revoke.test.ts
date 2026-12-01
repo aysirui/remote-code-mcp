@@ -1,7 +1,8 @@
 import { NotFoundException } from '@nestjs/common'
+
+import type { Store } from '../src/infrastructure/database/store'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { Store } from '../src/infrastructure/database/store'
 import type { DeviceHub } from '../src/modules/device/device-hub'
 
 /** 设备撤销在事务内复查用户归属，避免预查询后的权限竞态。 */

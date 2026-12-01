@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer'
-import { MailService } from '../src/modules/mail/mail.service'
+
 import { Env } from '../src/config/env'
+import { MailService } from '../src/modules/mail/mail.service'
 
 jest.mock('nodemailer', () => ({ __esModule: true, default: { createTransport: jest.fn() } }))
 

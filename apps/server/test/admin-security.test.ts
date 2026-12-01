@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common'
-import { Identity } from '../src/modules/core/identity'
+
 import type { Store } from '../src/infrastructure/database/store'
+import { Identity } from '../src/modules/core/identity'
 
 describe('administrator initialization boundary', () => {
   const originalAdminEmail = process.env.ADMIN_EMAIL

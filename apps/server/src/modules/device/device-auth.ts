@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm'
+
+import { hash } from '../../common/security'
 import * as S from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
-import { hash } from '../../common/security'
 
 /** 校验设备握手令牌、设备状态和所属账号状态；不记录原始凭据。 */
 export async function authenticateDevice(store: Store, authorization: string): Promise<string> {

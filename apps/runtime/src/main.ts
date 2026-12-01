@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto'
-import { load } from './workspace/state'
-import { WriteApprovalQueue } from './requests/write-approvals'
-import { startLocalServer } from './local/local-server'
-import { LocalEvents } from './local/local-events'
+
 import { RuntimeConnection } from './connection/runtime-connection'
-import { runtimeVersion } from './version'
+import { LocalEvents } from './local/local-events'
+import { startLocalServer } from './local/local-server'
 import { logger, summarizeError } from './logger'
+import { WriteApprovalQueue } from './requests/write-approvals'
+import { runtimeVersion } from './version'
+import { load } from './workspace/state'
 
 /** 记录无法继续运行的异常后以非零状态退出，不让进程带着未知状态继续执行。 */
 function exitOnFailure(code: string, error: unknown): never {

@@ -1,5 +1,6 @@
-import type { FeishuConnection } from './connection.js'
 import type { TextAdapter } from '../../core/capabilities/text/index.js'
+
+import type { FeishuConnection } from './connection.js'
 
 /** 为该连接创建独立的文本实现。 */
 export function createTextAdapter(connection: FeishuConnection): TextAdapter {

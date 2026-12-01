@@ -1,4 +1,5 @@
 import { z } from 'zod'
+
 import { DEFAULT_SETTINGS, runtimeSettingDefinitions } from './settings'
 
 /** 文件工具的 UTF-8 正文上限，单位为原始字节。 */

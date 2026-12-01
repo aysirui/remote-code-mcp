@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { inject } from 'vue'
+
 import type { ConsoleContext } from '../../../composables/use-console'
+
 const { stats } = inject<ConsoleContext>('console')!
 </script>
 <template>

@@ -1,4 +1,5 @@
 import { createLarkChannel, type PolicyConfig } from '@larksuite/channel'
+
 import type { BotAdapter, Conversation } from '../../core/index.js'
 
 /** 国内飞书应用机器人配置。 */

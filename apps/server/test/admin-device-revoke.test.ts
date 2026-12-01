@@ -1,7 +1,7 @@
 import type { Store } from '../src/infrastructure/database/store'
-import type { DeviceHub } from '../src/modules/device/device-hub'
 import { AdminRepository } from '../src/modules/admin/admin.repository'
 import { AdminService } from '../src/modules/admin/admin.service'
+import type { DeviceHub } from '../src/modules/device/device-hub'
 
 /** 管理员撤销设备时，设备状态和令牌必须处于同一数据库事务。 */
 test('撤销设备：两次更新共用一个事务，先撤销凭据再更新设备状态', async () => {

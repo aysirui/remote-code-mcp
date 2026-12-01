@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { inject } from 'vue'
+
 import type { ConsoleContext } from '../../composables/use-console'
+
 const { pairingCode, approve } = inject<ConsoleContext>('console')!
 </script>
 <template>

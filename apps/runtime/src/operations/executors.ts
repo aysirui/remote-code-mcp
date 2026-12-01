@@ -1,38 +1,41 @@
 import fs from 'node:fs/promises'
+
 import {
+  type CommandAudit,
   DEFAULT_SETTINGS,
-  ToolInputs,
-  ToolOutputs,
-  type ToolOutput,
   operationRequiresWrite,
   type RpcRequest,
-  type CommandAudit,
+  ToolInputs,
+  type ToolOutput,
+  ToolOutputs,
 } from '@rcm/protocol'
-import { policyForOperation, type LocalWorkspace } from '../workspace/state'
-import { resolveSafe, isSensitive, assertSafeRelativePath } from '../workspace/path-safety'
+
+import { assertSafeRelativePath, isSensitive, resolveSafe } from '../workspace/path-safety'
+import { type LocalWorkspace, policyForOperation } from '../workspace/state'
+
 import {
-  readWorkspaceFile,
-  statWorkspaceFile,
-  searchChecked,
-  writeWorkspaceFile,
-  mkdirChecked,
-  moveChecked,
-  deleteChecked,
-  type FileTransferContext,
-} from './file/file-operations'
-import {
-  runCheckedCommand,
   CommandResultError,
   listCommands,
   resolveCommandRequest,
+  runCheckedCommand,
 } from './command/command-operations'
 import {
-  gitStatus,
-  gitLog,
-  gitDiff,
+  deleteChecked,
+  type FileTransferContext,
+  mkdirChecked,
+  moveChecked,
+  readWorkspaceFile,
+  searchChecked,
+  statWorkspaceFile,
+  writeWorkspaceFile,
+} from './file/file-operations'
+import {
   gitAdd,
-  gitCommit,
   gitApprovalContext,
+  gitCommit,
+  gitDiff,
+  gitLog,
+  gitStatus,
 } from './git/git-operations'
 
 /** 工作区访问权限的唯一校验入口，供请求处理和执行器复用。 */

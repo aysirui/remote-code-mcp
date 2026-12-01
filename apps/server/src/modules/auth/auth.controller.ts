@@ -1,8 +1,11 @@
-import { Controller, Get, Post, Req, Res, Body } from '@nestjs/common'
+import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common'
+
 import type { Request, Response } from 'express'
-import { AuthService } from './auth.service'
-import { secret } from '../../common/security'
+
 import { base, csrf, setCookie } from '../../common/http-security'
+import { secret } from '../../common/security'
+
+import { AuthService } from './auth.service'
 
 /** 平台用户注册、登录、会话及修改密码接口；不得通过公开注册授予管理员角色。 */
 @Controller('api')

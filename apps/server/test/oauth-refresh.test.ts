@@ -1,16 +1,19 @@
-import { Resource } from '../src/infrastructure/resource/resource'
-import { OAuthController } from '../src/modules/oauth/oauth.controller'
-import { getTableConfig } from 'drizzle-orm/mysql-core'
-import * as S from '../src/infrastructure/database/schema'
-import { oauthError, trackOAuthRefresh } from '../src/modules/oauth/oauth-telemetry'
-import { OAuthService } from '../src/modules/oauth/oauth.service'
-import { hash } from '../src/common/security'
-import { EventEmitter } from 'node:events'
-import { Module, type INestApplication } from '@nestjs/common'
-import { NestFactory } from '@nestjs/core'
-import { Identity } from '../src/modules/core/identity'
-import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+
+import { type INestApplication, Module } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core'
+
+import { getTableConfig } from 'drizzle-orm/mysql-core'
+
+import { hash } from '../src/common/security'
+import * as S from '../src/infrastructure/database/schema'
+import { Resource } from '../src/infrastructure/resource/resource'
+import { Identity } from '../src/modules/core/identity'
+import { OAuthController } from '../src/modules/oauth/oauth.controller'
+import { OAuthService } from '../src/modules/oauth/oauth.service'
+import { oauthError, trackOAuthRefresh } from '../src/modules/oauth/oauth-telemetry'
+import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
 describe('OAuth Token 端点真实 HTTP 状态码', () => {
   const verifier = 'v'.repeat(43)

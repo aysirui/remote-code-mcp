@@ -1,5 +1,7 @@
 import { type Ref } from 'vue'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
+
 import type { WriteApprovalView } from '../types/runtime'
 
 /** 本机审批交互仅处理单次请求，敏感详情不进入服务器持久化日志。 */

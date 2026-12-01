@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
+
 import { Bell, CopyDocument } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { toDataURL } from 'qrcode'
+
 import { request } from '../../api'
 import {
-  approvalChannelsEndpoint,
   type ApprovalChannel,
+  approvalChannelsEndpoint,
 } from '../../composables/use-approval-channels'
 import type { ConsoleContext } from '../../composables/use-console'
 

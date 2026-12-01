@@ -1,21 +1,24 @@
 import {
-  Header,
   BadRequestException,
+  Body,
   Controller,
-  Get,
-  Patch,
   Delete,
+  Get,
+  Header,
+  Param,
+  Patch,
   Post,
   Req,
-  Param,
-  Body,
 } from '@nestjs/common'
+
 import type { Request } from 'express'
-import { Identity } from '../core/identity'
-import { AccountService } from './account.service'
+
 import { csrf } from '../../common/http-security'
 import { parsePagination } from '../../common/pagination'
+import { Identity } from '../core/identity'
 import { ApprovalChannelService } from '../device/approval-channel.service'
+
+import { AccountService } from './account.service'
 
 /** 拒绝未知渠道，避免把外部输入作为适配器或数据库标识。 */
 function approvalChannel(value: string) {

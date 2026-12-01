@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+
 import { dataDir, type LocalWorkspace } from './state'
 
 /** 远程文件与 Git 工具共用的敏感名称规则，避免不同读取入口出现过滤差异。 */

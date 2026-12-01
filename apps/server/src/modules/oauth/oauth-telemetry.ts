@@ -1,5 +1,6 @@
-import type { Request, Response } from 'express'
 import { randomUUID } from 'node:crypto'
+
+import type { Request, Response } from 'express'
 
 /**
  * OAuth 结构化安全事件。绝不输出请求体、Cookie、code、token、PKCE verifier 或 CSRF。

@@ -1,4 +1,5 @@
 import { effectScope, nextTick, ref } from 'vue'
+
 import { useApprovalNotifications as createNotifications } from '../web/src/composables/use-approval-notifications'
 import type { WriteApprovalView } from '../web/src/types/runtime'
 

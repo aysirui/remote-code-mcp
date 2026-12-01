@@ -1,7 +1,10 @@
 import type { INestApplication } from '@nestjs/common'
+
 import cookieParser from 'cookie-parser'
-import { Router, json, urlencoded, type Request, type Response, type NextFunction } from 'express'
+import { json, type NextFunction, type Request, type Response, Router, urlencoded } from 'express'
+
 import { RPC_MESSAGE_LIMIT_BYTES } from '@rcm/protocol'
+
 import { env } from './config/env'
 
 /** 集中装配全局 HTTP 安全头、请求体限制、Cookie、CORS 与认证入口限流。 */

@@ -1,10 +1,12 @@
-import { env } from './config/env'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { RowDataPacket } from 'mysql2/promise'
-import { createDatabaseConnection } from './infrastructure/database/database'
-import { drizzle } from 'drizzle-orm/mysql2'
-import { eq } from 'drizzle-orm'
+
 import * as bcrypt from 'bcryptjs'
+import { eq } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/mysql2'
+import type { RowDataPacket } from 'mysql2/promise'
+
+import { env } from './config/env'
+import { createDatabaseConnection } from './infrastructure/database/database'
 import * as S from './infrastructure/database/schema'
 
 /**

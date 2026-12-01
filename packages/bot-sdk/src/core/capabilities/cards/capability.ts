@@ -1,17 +1,18 @@
 import type { Conversation } from '../../contracts.js'
 import { BotPlatformError, UnsupportedCapabilityError } from '../../errors.js'
 import { BotCapability } from '../bot-capability.js'
+
 import type {
   ActionEvent,
   ActionResponse,
   Card,
   CardAdapter,
-  CardOptions,
-  CardConnection,
   CardClient,
+  CardConnection,
+  CardOptions,
   CardRef,
-  CardSettleOptions,
   CardSettlement,
+  CardSettleOptions,
 } from './contracts.js'
 import { cardAdapter } from './contracts.js'
 

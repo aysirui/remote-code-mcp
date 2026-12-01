@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+
 import {
-  RefreshRight,
+  Connection,
   FolderOpened,
+  Monitor,
+  RefreshRight,
   Search,
   Timer,
-  Monitor,
-  Connection,
 } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+
 import { request } from '../../api'
 import type { ConsoleContext } from '../../composables/use-console'
 

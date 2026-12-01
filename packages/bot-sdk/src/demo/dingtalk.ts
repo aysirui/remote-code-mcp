@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { randomBytes } from 'node:crypto'
+
 import {
   createAdapter,
   DingtalkApiError,
   type DingtalkCardOptions,
 } from '../adapters/dingtalk/index.js'
-import { createBot, type BotAdapter } from '../core/index.js'
+import { type BotAdapter, createBot } from '../core/index.js'
+
 import { required, runDemo } from './demo.js'
 
 /** 等待用户私聊发送一次性口令，从该组织的机器人回调读取员工 ID。 */

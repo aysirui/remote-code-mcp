@@ -1,13 +1,15 @@
-import { Resource } from '../src/infrastructure/resource/resource'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+
 import { DEFAULT_SETTINGS, McpToolInputs, McpToolOutputs, type RpcRequest } from '@rcm/protocol'
+
 import type { Store } from '../src/infrastructure/database/store'
+import { Resource } from '../src/infrastructure/resource/resource'
 import type { DeviceHub } from '../src/modules/device/device-hub'
-import { register } from '../src/modules/mcp/tools/register'
-import { registerMcpTools } from '../src/modules/mcp/mcp-tools'
 import { DeviceRpcError } from '../src/modules/device/device-rpc-pending'
+import { registerMcpTools } from '../src/modules/mcp/mcp-tools'
+import { register } from '../src/modules/mcp/tools/register'
 
 describe('MCP 工具结果包装', () => {
   test.each(['文件正文\n', '正文中已有\n\nSHA-256: 文件原文\n', ''])(

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+
 import {
   ArrowRight,
   CircleCheck,
@@ -10,6 +11,7 @@ import {
   RefreshRight,
   Warning,
 } from '@element-plus/icons-vue'
+
 import { ApiError, request } from '../../api'
 
 /** 邮箱验证的展示阶段；网络失败允许重试，失效链接需要重新获取。 */

@@ -1,4 +1,5 @@
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+
 import type { McpToolDefinition } from '../register'
 
 /** 查看已授权工作区的最近 Git 提交，返回提交哈希、日期、作者和标题。 */

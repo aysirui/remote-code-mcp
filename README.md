@@ -1,134 +1,228 @@
-# Remote Code MCP
+<div align="center">
+  <img src="apps/website/public/logo-square.png" alt="Remote Code MCP Logo" width="96" />
 
-Remote Code MCP（RCM）是面向 AI 客户端的通用在线 MCP Server 服务，支持远程编码、本地工作区管理及私有化部署。支持远程 MCP 的客户端可以在已授权的工作区读写文件、查看 Git 差异和运行开发命令。各客户端的配置入口与验证方法见 [AI 工具接入指南](docs/connect-clients.md)。
+  <h1>Remote Code MCP</h1>
 
-[项目官网](https://rcm.aysirui.com/) · [官方控制台](https://rcmconsole.aysirui.com/) · [在线文档](https://rcm.aysirui.com/docs/)
+  <p><strong>让 AI 工具连接你的本地代码</strong></p>
+  <p>开源通用 AI MCP 远程编码工具 · 本地执行 · 显式授权 · 支持私有化部署</p>
 
-项目采用 TypeScript monorepo，包含云端 Server、产品官网、在线文档、Web Console、本机 Runtime 和共享协议。Runtime 主动建立出站 WebSocket 连接，无需将本机工作区的服务端口暴露到公网。
+  <p>
+    <a href="https://github.com/aysirui/remote-code-mcp/releases"><img src="https://img.shields.io/github/v/release/aysirui/remote-code-mcp" alt="Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--only-blue" alt="License" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933" alt="Node.js 22+" /></a>
+    <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-6366f1" alt="MCP Streamable HTTP" /></a>
+  </p>
 
-**项目处于早期开发阶段。** 首次接入请使用测试工作区验证客户端兼容性，并了解 [安全边界与已知限制](SECURITY.md)。
+  <p>
+    <a href="https://rcm.aysirui.com/">项目官网</a> ·
+    <a href="https://rcmconsole.aysirui.com/">官方控制台</a> ·
+    <a href="https://rcm.aysirui.com/docs/">在线文档</a> ·
+    <a href="https://github.com/aysirui/remote-code-mcp/issues">问题反馈</a>
+  </p>
+</div>
 
-## 能做什么
+## 项目介绍
 
-- **远程访问代码**：浏览、读取、搜索和修改已授权的工作区文件。
-- **Git 协作**：查看状态、历史和差异，以及经本机审批执行暂存和提交。
-- **命令执行**：运行内置或本机登记命令；临时程序和参数必须经过本机单次审批。
-- **本机管理授权**：为各服务器独立设置工作区读写权限及 File / Git / Command 策略，处理待审批操作。
-- **多用户管理**：账号注册与邮箱激活、设备配对、OAuth 客户端授权及脱敏操作记录。
+**Remote Code MCP（RCM）** 是面向 AI 客户端的通用远程 MCP Server 服务。通过 Model Context Protocol（MCP），让支持远程 MCP 的 AI 工具访问其他设备上的已授权代码工作区，读取和修改文件、查看 Git 差异、运行本机开发命令。
 
-命令以 Runtime 进程账号权限执行，可能访问工作区外的文件和网络。审批、超时和进程树清理不构成 OS 沙箱。使用前请阅读 [安全说明](SECURITY.md)。
+离开开发电脑后，你仍可通过具备相应能力的 AI 客户端讨论代码、修改项目、运行测试和检查实际结果，无需使用远程桌面，也无需将整个仓库上传到云端。
 
-## 架构
+RCM 不提供自己的 AI 模型，也不接管其他本地 AI 编码助手的会话。模型、对话和用量由所选客户端管理；实际开发操作由代码所在设备上的 Runtime 执行。
 
-```text
-MCP 客户端
-    │ HTTPS / MCP Streamable HTTP / OAuth 2.0
-    ▼
-Server（NestJS） ── MySQL（Drizzle）
-    ▲          ▲
-    │ WSS      │ HTTPS
-    │          Console（Vue Web 管理台）
-Runtime（本机 Node.js 服务）
-    ├── 本地管理 API + Vue UI（127.0.0.1）
-    └── 已授权 Workspace → File / Git / Command
-```
+> 项目处于早期开发阶段。首次使用请选择不含私密信息的测试工作区，并阅读 [安全说明](SECURITY.md)。不同 AI 客户端的账号权限及工具能力可能存在差异。
 
-Server 验证用户、设备及工作区归属，Runtime 再按本机授权核验请求。工作区绝对路径保留在本机；文件内容和操作参数经 Server 转发，不作为 Server / Console 的持久化业务数据。操作审计仅保存允许的脱敏元数据。Server 能接触转发内容，请只连接你信任的服务器。
+## 核心特性
 
-| 目录                | 职责                                                     |
-| ------------------- | -------------------------------------------------------- |
-| `apps/server`       | NestJS 服务端、账号与 OAuth、设备连接、MCP 工具及数据库  |
-| `apps/console`      | Vue 管理台：账号、设备、工作区快照、客户端授权及管理功能 |
-| `apps/website`      | Astro 静态官网：产品介绍、功能展示和公共入口             |
-| `docs`              | VitePress 在线文档，独立构建发布                         |
-| `apps/runtime`      | 本机连接、目录授权、操作执行、本地 API 和内置 Web UI     |
-| `packages/protocol` | RPC、操作定义、Zod Schema 和共享类型                     |
-| `docker`            | Server / Console / Website / Docs 镜像与启动配置         |
+- **跨设备远程编码**：通过兼容的 AI 客户端浏览、搜索、读取和修改本地项目文件。
+- **原生开发环境**：复用现有 Git 仓库、依赖和开发工具，在原设备上运行测试、类型检查和构建。
+- **Git 协作**：查看状态、历史与未暂存差异，经过审批执行暂存和提交。
+- **文件与媒体**：支持文本读写、二进制文件流传输、可信附件写入，以及 MCP Apps 图片、音频和视频预览。
+- **工作区授权**：按服务器和工作区管理读写权限、File / Git / Command 策略与敏感操作审批。
+- **多设备管理**：通过 Web Console 管理设备、工作区、OAuth 授权、运行配置及脱敏操作记录。
+- **审批通知**：服务端配置相应渠道后，可通过飞书、企业微信或钉钉机器人处理待审批请求。
+- **无需本机公网 IP**：Runtime 主动建立出站连接，不需要将本地管理端口暴露到公网。
+- **开源可部署**：可直接使用官方在线服务，也可使用 Docker Compose 私有化部署。
 
 ## 快速开始
 
-直接使用官方在线 MCP Server 服务。前往 [官方控制台](https://rcmconsole.aysirui.com/) 注册或登录，按 [Runtime 使用指南](docs/usage.md) 启动本机 Runtime，填写官方 Server 地址 `https://rcm.aysirui.com` 并完成配对，再将 `https://rcm.aysirui.com/mcp` 添加到支持 OAuth 的 AI 客户端。
+推荐使用官方在线 MCP Server，无需自行部署 Server、Console 或 MySQL。
 
-## 私有化部署
+### 1. 注册账号
 
-以下步骤面向需要运行完整服务端的开发者和私有化部署用户，不是接入官方服务的必需步骤。Docker Compose 提供通用和 Traefik 两种独立编排，具体配置见 [私有化部署](docs/deployment.md)。
+前往 [官方控制台](https://rcmconsole.aysirui.com/) 注册或登录。
 
-需要 Node.js 22+、pnpm 10.15.0（见 `packageManager`）、Git、MySQL 8.4，以及用于注册激活邮件的 SMTP 服务。Docker Compose 配置参考 [`docker/.env.example`](docker/.env.example)，部署步骤见 [私有化部署](docs/deployment.md)。
+### 2. 安装并启动 Runtime
 
-以下命令从仓库根目录执行，环境文件复制示例使用 PowerShell：
+在存放代码的设备上准备 Node.js 22+、pnpm 10.15.0 和 Git，然后执行：
 
-```powershell
+```sh
 git clone https://github.com/aysirui/remote-code-mcp.git
 cd remote-code-mcp
 corepack enable
 pnpm install --frozen-lockfile
-Copy-Item apps/server/.env.example apps/server/.env
-Copy-Item apps/console/.env.example apps/console/.env.local
-```
-
-macOS / Linux 可使用 `cp` 复制上述环境文件。修改 `apps/server/.env`，设置测试数据库的 `DATABASE_URL`、随机 `APP_SECRET`（至少 32 字符）、`ADMIN_EMAIL` 和 SMTP 配置。先创建空的开发数据库，再执行仓库中已提交的迁移：
-
-```sh
-pnpm db:migrate
-pnpm admin:init
-pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
-```
-
-管理员初始化会显示一次随机临时密码，首次登录后需修改。首次运行不需要生成迁移；只有修改数据库 Schema 时才运行 `pnpm db:generate`。
-
-分别在三个终端启动：
-
-```sh
-# Server：http://localhost:3000
-pnpm dev:server
-```
-
-```sh
-# Console：http://localhost:5173
-pnpm dev:console
-```
-
-```sh
-# Runtime：构建 Node 程序和本地 Web UI，再启动
+pnpm --filter @rcm/protocol build
 pnpm --filter @rcm/runtime build
 pnpm --filter @rcm/runtime start
 ```
 
-打开 Runtime 日志中的完整本地管理链接，添加服务器并完成设备配对，再授权一个测试工作区。具体流程、命令策略和多服务器管理见 [使用指南](docs/usage.md)，使用自己部署的 Server 和 Console 地址替换其中的官方地址。
+打开终端输出的完整 `Local UI:` 管理链接，在 Runtime 中添加官方 Server，生成配对码并在 Console 确认绑定，再添加一个测试工作区，首次建议保留默认只读权限。
 
-MCP 接入地址为 `https://你的服务器域名/mcp`，使用平台账号进行 OAuth 授权。公网 Server 必须使用 HTTPS，反向代理需支持 `/agent/connect` 的 WebSocket Upgrade。各客户端兼容性需要实测，建议先用 MCP Inspector 验证。
+### 3. 接入 AI 客户端
+
+| 配置项              | 值                            |
+| ------------------- | ----------------------------- |
+| Runtime Server 地址 | `https://rcm.aysirui.com`     |
+| MCP Server URL      | `https://rcm.aysirui.com/mcp` |
+| 传输方式            | Streamable HTTP               |
+| 认证方式            | OAuth                         |
+
+在支持自定义远程 MCP 的 AI 客户端中添加上述 MCP 地址，使用同一个 RCM 账号完成 OAuth 授权。
+
+完整操作步骤见 [Runtime 使用指南](docs/usage.md) 和 [AI 工具接入总览](docs/connect-clients.md)。
+
+## AI 客户端接入
+
+| AI 工具   | 接入方式                    | 使用指南                              |
+| --------- | --------------------------- | ------------------------------------- |
+| ChatGPT   | 网页及桌面端自定义 MCP 插件 | [接入指南](docs/connect-chatgpt.md)   |
+| Claude    | 聊天客户端自定义连接器      | [接入指南](docs/connect-claude.md)    |
+| 豆包工作  | 桌面端自定义连接器          | [接入指南](docs/connect-doubao.md)    |
+| WorkBuddy | 自定义连接器                | [接入指南](docs/connect-workbuddy.md) |
+
+其他支持远程 MCP Streamable HTTP、OAuth 动态客户端注册及 PKCE 的客户端也可尝试接入。具体能力以实际客户端及账号权限为准。
+
+## 使用示例
+
+完成接入后，可以在 AI 对话中直接发起请求，例如：
+
+> 列出我的工作区，读取测试项目中的 README.md，检查当前 Git 状态和未提交的代码变更。
+
+确认只读操作成功后，可根据需要开启写权限，并尝试：
+
+> 修改测试项目的 README.md，查看 Git Diff，然后运行已登记的 test 命令，根据实际测试结果总结修改内容。
+
+需要审批的操作会等待用户确认。AI 客户端可以根据工具返回的实际文件内容、差异和命令输出继续分析与修改。
+
+## 架构设计
+
+```mermaid
+flowchart TD
+    AI["AI 客户端"] <-->|"MCP / HTTPS / OAuth"| Server["RCM Server"]
+    Console["Web Console"] <-->|HTTPS| Server
+    Server --- DB[("MySQL")]
+    Runtime["本机 Runtime"] <-->|"出站 WebSocket"| Server
+    LocalUI["本地管理 UI"] --- Runtime
+    Runtime --> Workspace["已授权工作区"]
+    Workspace --> File["File"]
+    Workspace --> Git["Git"]
+    Workspace --> Command["Command"]
+```
+
+| 核心组件 | 职责                                                          |
+| -------- | ------------------------------------------------------------- |
+| Server   | MCP 工具入口、OAuth、设备身份校验、请求路由及脱敏审计         |
+| Console  | 账号、设备、工作区快照、AI 客户端授权、运行配置及审批通知管理 |
+| Runtime  | 本地工作区授权、权限校验、审批、文件操作、Git 和命令执行      |
+
+Runtime 主动连接 Server，Server 校验身份和工作区归属，Runtime 独立核验本机授权后执行操作。目标设备及 Runtime 必须保持在线。
+
+更多架构与数据流向说明见 [产品概览](docs/index.md) 和 [工作区权限与数据流向](docs/workspace-permissions.md)。
 
 ## MCP 工具
 
-所有工作区工具都需要 `workspaceId`，可通过 `workspace_list` 获取。实际可执行范围由本机工作区权限和策略决定。
+| 分类         | 工具                                                   | 能力                             |
+| ------------ | ------------------------------------------------------ | -------------------------------- |
+| 设备与工作区 | `device_list`、`workspace_list`                        | 查询设备和已授权工作区           |
+| 文件查询     | `file_list`、`file_stat`、`file_search`                | 浏览目录、查询属性、搜索文本     |
+| 文件读取     | `file_read`、`file_preview`                            | 文本读取、原文件下载、媒体预览   |
+| 文件修改     | `file_write`、`file_mkdir`、`file_move`、`file_delete` | 写入、创建目录、移动和删除       |
+| Git 查询     | `git_status`、`git_log`、`git_diff`                    | 状态、历史和未暂存差异           |
+| Git 写入     | `git_add`、`git_commit`                                | 经审批暂存及提交                 |
+| 开发命令     | `command_list`、`command_run`                          | 查询登记命令、执行登记或临时命令 |
 
-| 工具                                                   | 用途                                   |
-| ------------------------------------------------------ | -------------------------------------- |
-| `device_list`、`workspace_list`                        | 列出当前用户的设备和已授权工作区       |
-| `file_list`、`file_read`、`file_search`                | 浏览目录、读取文件及 SHA-256、搜索文本 |
-| `file_write`、`file_mkdir`、`file_move`、`file_delete` | 写入、创建目录、移动和删除             |
-| `git_status`、`git_log`、`git_diff`                    | 查看状态、提交历史和未暂存差异         |
-| `git_add`、`git_commit`                                | 暂存和提交，始终需要本机审批           |
-| `command_list`、`command_run`                          | 查询登记命令、运行登记或临时命令       |
+工作区操作使用 `workspaceId` 标识目标，覆盖已有文件需要提供当前 SHA-256 摘要。文本和原文件流传输的默认上限分别为 512 KiB 和 64 MiB，实际限制以有效运行配置和协议约束为准。一次性下载或上传地址本身是传输凭据，无需 OAuth 请求头，不应共享。
 
-覆盖已有文件须提供当前 `expectedSha256`；命令执行需要工作区写权限。工具输入和输出契约以 [共享协议](packages/protocol/src/mcp-tools.ts) 为准。
+详见 [文件读写](docs/usage.md#文件读写)、[命令执行](docs/usage.md#命令执行) 和 [共享工具契约](packages/protocol/src/mcp-tools.ts)。
 
-`file_stat` 查询路径类型和文件大小，`file_read` 和 `file_write` 默认使用 UTF-8 文本（最多 512 KiB）。指定 `encoding: "stream"` 后通过一次性地址传输原文件（最多 64 MiB）。下载可直接 GET，上传仍需 OAuth。客户端可用 `file_write attachment` 保存来自可信 HTTPS 源的附件。支持 MCP Apps 的客户端可用 `file_preview` 查看媒体及大图缩略图。传输详情和示例见 [文件读写](docs/usage.md#文件读写)。
+## 私有化部署
 
-## 文档与贡献
+RCM 支持自行部署完整服务，适合需要独立管理账号、数据及服务入口的个人或团队。私有化服务与官方平台的账号、设备及授权相互独立。
 
-官网使用独立的 Astro 静态构建，在线文档使用独立的 VitePress 静态构建；两者与 Console 分开发布。官网提供 GitHub、文档和控制台入口，控制台的“使用文档”链接由公开文档地址配置。
+| 部署方式         | 适用场景                               |
+| ---------------- | -------------------------------------- |
+| Docker Compose   | 自有服务器及反向代理                   |
+| Dokploy          | 可视化容器部署与域名管理               |
+| Traefik          | 已有 Traefik 路由环境                  |
+| 本地源码 + ngrok | 临时联调与客户端兼容性验证，不用于生产 |
 
-官网开发运行 `pnpm dev:website`，文档开发运行 `pnpm docs:dev` 后访问 `http://127.0.0.1:5174/docs/`；与 `pnpm dev:console` 同时运行时，Console 开发环境可代理文档路径。单独构建与预览使用 `pnpm docs:build` 和 `pnpm docs:preview`；根目录 `pnpm build` 已包含文档构建。
+Docker Compose 部署的基本命令（Linux / macOS）：
 
-- [使用指南](docs/usage.md)：配对、工作区、审批、命令和 OAuth 排查。
-- [本地运行与 ngrok 公网接入](docs/local-development.md)：从源码运行 Server、Console 和 Runtime，通过临时 HTTPS 隧道接入 AI 客户端，无需官方在线服务。
-- [私有化部署](docs/deployment.md)：环境配置、Docker Compose / Dokploy、迁移和上线验证。
-- [贡献指南](CONTRIBUTING.md)：开发流程、检查命令及提交要求。
-- [安全说明与漏洞报告](SECURITY.md)：信任边界、已知限制和报告方式。
-- [项目协作规范](AGENTS.md)：模块职责、代码约束和迁移规则。
+```sh
+git clone https://github.com/aysirui/remote-code-mcp.git
+cd remote-code-mcp
+cp docker/.env.example .env
+# 编辑 .env，配置域名、数据库密码、APP_SECRET、管理员邮箱及 SMTP
+docker compose up -d --build
+```
 
-欢迎通过 Issue 反馈问题或通过 Pull Request 提交改进。请勿在公开 Issue 中上传密钥、工作区源码或未公开的漏洞利用细节。
+执行前需准备 HTTPS 反向代理及正确的 MCP、OAuth、WebSocket 路由。默认 Compose 不向宿主机发布端口，仅执行上述命令不会自动获得公网访问入口。
+
+完整配置、Windows 操作方法、Traefik 替代编排及上线验证见 [私有化部署指南](docs/deployment.md)。本机开发及临时公网接入见 [本地运行与 ngrok 公网接入](docs/local-development.md)。
+
+## 安全与隐私
+
+- 工作区默认只读，用户可独立授权写入并配置工具策略。
+- Git 暂存、提交、高危递归删除及临时命令保留强制审批要求。
+- 本地工作区绝对路径、文件正文、完整命令参数和 AI 对话不作为 Server / Console 持久化业务数据；Server 可接触转发内容，AI 客户端也可能留存工具结果。
+- Runtime 命令以所在系统账号权限运行，可能访问工作区外文件和网络。RCM 不是 OS 沙箱，也不是端到端加密方案。
+- 请只连接信任的服务器与客户端，不要公开 Runtime 管理端口或含 Token 的本地管理链接。
+
+详细边界、已知限制及漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+
+## 文档
+
+| 文档                                                  | 内容                                     |
+| ----------------------------------------------------- | ---------------------------------------- |
+| [产品概览](docs/index.md)                             | 产品定位、架构和快速开始                 |
+| [Runtime 使用指南](docs/usage.md)                     | 设备配对、工作区、文件、命令及审批       |
+| [Console 使用指南](docs/console.md)                   | 设备、授权、运行配置、审批通知和操作记录 |
+| [AI 工具接入](docs/connect-clients.md)                | 客户端配置和首次调用验证                 |
+| [工作区权限与数据流向](docs/workspace-permissions.md) | 权限控制和数据边界                       |
+| [私有化部署](docs/deployment.md)                      | Docker、Dokploy、Traefik 和上线验证      |
+| [本地运行](docs/local-development.md)                 | 源码开发及 ngrok 联调                    |
+| [许可证说明](docs/licensing.md)                       | 开源许可、版权及分发要求                 |
+
+## 本地开发
+
+项目采用 TypeScript + pnpm Workspace Monorepo。
+
+| 目录                | 技术与职责                                  |
+| ------------------- | ------------------------------------------- |
+| `apps/server`       | NestJS、Drizzle ORM、MySQL，远程 MCP Server |
+| `apps/console`      | Vue 3、Element Plus，在线管理台             |
+| `apps/runtime`      | Node.js、Vue 3，本机执行及管理界面          |
+| `apps/website`      | Astro，产品官网                             |
+| `docs`              | VitePress，在线文档                         |
+| `packages/protocol` | Zod、共享工具契约和 RPC 协议                |
+| `packages/bot-sdk`  | 消息机器人与卡片交互能力                    |
+| `docker`            | 容器构建和部署配置                          |
+
+本地完整环境初始化见 [本地运行指南](docs/local-development.md)。常用开发与检查命令：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+pnpm build
+```
+
+其中 `pnpm check` 包含 ESLint、TypeScript 和 Prettier 检查；测试和构建独立执行。
+
+## 贡献
+
+欢迎通过 [Issue](https://github.com/aysirui/remote-code-mcp/issues) 反馈问题，通过 Pull Request 提交代码或文档改进。如果 RCM 对你有帮助，也欢迎在 GitHub 为项目点亮 Star。
+
+参与开发前请阅读 [贡献指南](CONTRIBUTING.md) 和 [项目协作规范](AGENTS.md)。安全漏洞请遵循 [私下报告流程](SECURITY.md#报告安全问题)，不要在公开 Issue 中提交密钥、用户源码或漏洞利用细节。
 
 ## 许可证
 

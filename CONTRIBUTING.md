@@ -10,7 +10,7 @@
 
 ## 本地开发
 
-按 [私有化部署](README.md#私有化部署) 安装依赖并配置独立开发数据库。不要使用生产数据库进行开发或测试。
+按 [本地运行指南](docs/local-development.md) 安装依赖并配置独立开发数据库。不要使用生产数据库进行开发或测试。
 
 ```sh
 pnpm install --frozen-lockfile

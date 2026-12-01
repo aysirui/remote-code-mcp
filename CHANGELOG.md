@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/aysirui/remote-code-mcp/compare/v0.5.0...v0.5.1) (2026-12-01)
+
+
+### Documentation
+
+* **readme:** 优化开源项目介绍与使用指南 ([3b5cd0b](https://github.com/aysirui/remote-code-mcp/commit/3b5cd0b973f06043890e649653b4cebf45ba5138))
+
 ## [0.5.0](https://github.com/aysirui/remote-code-mcp/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 

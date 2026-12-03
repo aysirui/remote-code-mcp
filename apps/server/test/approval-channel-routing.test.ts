@@ -15,6 +15,7 @@ import { DeviceHub } from '../src/modules/device/device-hub'
 test.each([
   ['feishu', 'updated'],
   ['dingtalk', 'updated'],
+  ['dingtalk', 'throws'],
   ['wecom', 'accepted'],
   ['wecom', 'unavailable'],
 ] as const)('结算 %s（%s）使用统一更新，仅在不可更新时补发文字', async (channel, result) => {
@@ -53,6 +54,7 @@ test.each([
     'deny',
     'approve',
   ])
+  if (result === 'throws') cards.update.mockRejectedValue(new Error('平台故障'))
   const original = cards.send.mock.calls[0][1].body
   const update = jest.fn().mockResolvedValue('accepted')
   await service['handleAction']({
@@ -87,7 +89,7 @@ test.each([
     body: original,
     buttons: [],
   })
-  if (result === 'unavailable') {
+  if (result === 'unavailable' || result === 'throws') {
     expect(sendText).toHaveBeenCalledWith(
       { botId: channel, userId: recipient.platformUserId },
       `审批已通过\n审批编号 ${notice.approvalId.slice(0, 8)}`,
@@ -180,7 +182,8 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
       '办公室电脑',
       expect.any(Function),
     )
-    await answers.get('feishu')!(true)
+    const decision = answers.get('feishu')!(true)
+    await new Promise<void>((resolve) => setImmediate(resolve))
     expect(JSON.parse(String(send.mock.calls[1][0]))).toEqual({
       kind: 'approval-answer',
       requestId: request.id,
@@ -203,6 +206,7 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
       'message',
       JSON.stringify({ kind: 'response', id: request.id, success: true, data: 'ok' }),
     )
+    await expect(decision).resolves.toBe(true)
     await expect(completion).resolves.toBe('ok')
     expect(close).toHaveBeenCalledWith({ cardId: 'feishu' }, 'approved')
     expect(close).toHaveBeenCalledWith({ cardId: 'wecom' }, 'approved')

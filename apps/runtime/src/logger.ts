@@ -9,6 +9,13 @@ import type { RpcRequest } from '@rcm/protocol'
 interface LogDetails {
   /** RPC ID 与 Server 的操作审计 ID 相同。 */
   requestId?: string
+  /** 审批关联标识及处理结果，不包含审批正文。 */
+  approvalId?: string
+  workspaceId?: string
+  approved?: boolean
+  pendingCount?: number
+  source?: 'local' | 'remote'
+  status?: string
   /** 已验证的工具名及本机执行阶段。 */
   operation?: RpcRequest['operation']
   stage?: 'authorization' | 'validation' | 'approval' | 'execution'
@@ -120,6 +127,10 @@ export const logger = {
   /** 记录启动、连接变更及成功完成的请求。 */
   info(event: string, details?: LogDetails): void {
     stdout.info(details ?? {}, event)
+  },
+  /** 记录可恢复的审批或连接异常。 */
+  warn(event: string, details?: LogDetails): void {
+    stdout.warn(details ?? {}, event)
   },
   /** 记录故障、稳定错误码和可用的本地原始异常。 */
   error(event: string, details?: LogDetails): void {

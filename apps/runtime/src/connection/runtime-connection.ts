@@ -122,7 +122,11 @@ export class RuntimeConnection {
             if (this.socket !== connection || connection.readyState !== WebSocket.OPEN) return
             connection.send(JSON.stringify(event), (error) => {
               if (error)
-                logger.error('gateway.approval_notification.failed', { code: 'DEVICE_SEND_FAILED' })
+                logger.error('gateway.approval_notification.failed', {
+                  requestId: event.requestId,
+                  approvalId: event.approvalId,
+                  code: 'DEVICE_SEND_FAILED',
+                })
             })
           },
         })

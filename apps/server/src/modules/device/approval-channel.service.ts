@@ -30,6 +30,9 @@ export type ApprovalRecipient = typeof bindings.$inferSelect
 
 /** 已投递卡片的短期路由，仅在内存中保留已发摘要以更新状态。 */
 interface Delivery {
+  /** 审批关联标识，仅用于短期路由及诊断。 */
+  requestId: string
+  approvalId: string
   recipient: ApprovalRecipient
   /** 发布时的原卡正文，不含 Runtime 本机专用详情。 */
   body: string
@@ -243,21 +246,28 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
   }: CardActionEvent): Promise<void> {
     // 审批渠道使用私发原卡；SDK 只提供会话上下文，审批是否允许群聊由本业务明确决定。
     if (conversation?.type === 'group') return
-    this.logger.debug(`${channel} 收到审批按钮事件`)
+    const trace = { channel, cardId }
+    this.logger.log({ event: 'approval.callback_received', ...trace })
     const delivery = this.deliveries.get(channel + ':' + cardId)
     if (!delivery || delivery.expiresAt <= Date.now()) {
-      this.logger.debug(`${channel} 审批卡片已失效或不在当前进程`)
+      this.logger.warn({ event: 'approval.callback_ignored', ...trace, reason: 'CARD_INACTIVE' })
       return
     }
     if (
       actorId !== delivery.recipient.platformUserId ||
       (actionId !== 'approve' && actionId !== 'deny')
     ) {
-      this.logger.debug(`${channel} 审批按钮身份或操作校验失败`)
+      this.logger.warn({
+        event: 'approval.callback_ignored',
+        ...trace,
+        reason: 'ACTOR_OR_ACTION_INVALID',
+      })
       return
     }
-    const forwarded = await delivery.answer(actionId === 'approve')
-    this.logger.debug(`${channel} ${forwarded ? '已向 Runtime 转发审批决定' : '审批决定未转发'}`)
+    const confirmed = await delivery.answer(actionId === 'approve')
+    const fields = { ...trace, requestId: delivery.requestId, approvalId: delivery.approvalId }
+    if (confirmed) this.logger.log({ event: 'approval.callback_confirmed', ...fields })
+    else this.logger.warn({ event: 'approval.callback_unconfirmed', ...fields })
   }
 
   /** 只列出配置齐全的渠道，不暴露平台身份。 */
@@ -463,8 +473,16 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
         buttons: [deny, approve],
       },
     )
-    this.logger.debug(`${recipient.channel} 审批卡片已投递`)
+    this.logger.log({
+      event: 'approval.card_delivered',
+      channel: recipient.channel,
+      cardId: ref.cardId,
+      requestId: notice.requestId,
+      approvalId: notice.approvalId,
+    })
     this.deliveries.set(recipient.channel + ':' + ref.cardId, {
+      requestId: notice.requestId,
+      approvalId: notice.approvalId,
       recipient,
       body,
       reference,
@@ -482,13 +500,25 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
     const cards = this.manager?.cards
     if (!cards || !delivery) return
     const title = messages[status]
-    const result = await cards.update(ref, { title, body: delivery.body, buttons: [] })
-    // 平台无法更新原卡时，业务核验当前绑定后再发送结果通知；SDK 不自行决定补发策略。
-    if (result === 'unavailable' && (await this.isCurrent(delivery.recipient))) {
+    const trace = {
+      channel: ref.botId,
+      cardId: ref.cardId,
+      requestId: delivery.requestId,
+      approvalId: delivery.approvalId,
+      status,
+    }
+    const result = await cards
+      .update(ref, { title, body: delivery.body, buttons: [] })
+      .catch(() => 'unavailable' as const)
+    // 主动更新抛错与不支持更新均补发结果，避免用户误认为未批准；不恢复已消费的审批。
+    if (result === 'unavailable') {
+      this.logger.warn({ event: 'approval.card_update_failed', ...trace })
+      if (!(await this.isCurrent(delivery.recipient))) return
       await this.manager?.messages.send(
         { botId: ref.botId, userId: delivery.recipient.platformUserId },
         `${title}\n${delivery.reference}`,
       )
-    }
+      this.logger.log({ event: 'approval.card_result_notified', ...trace })
+    } else this.logger.log({ event: 'approval.card_updated', ...trace, result })
   }
 }

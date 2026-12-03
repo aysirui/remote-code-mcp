@@ -48,6 +48,8 @@ interface ApprovalRoute {
   approvalId?: string
   expiresAt?: number
   deliveries?: Array<Promise<CardRef | undefined>>
+  /** 当前卡片决定等待 Runtime 结算的回调，同一审批只允许一次转发在途。 */
+  confirm?: (status?: Extract<ApprovalEvent, { kind: 'approval-closed' }>['status']) => void
 }
 
 /** 设备通道与 RPC 路由服务；不持久化任何工具参数或执行结果正文。 */
@@ -221,8 +223,22 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           if (m.kind === 'approval-closed') {
             const event = ApprovalClosedSchema.parse(m)
             const route = this.approvalRoutes.get(event.requestId)
-            if (route?.socket === ws && route.approvalId === event.approvalId)
-              this.closeApproval(event.requestId, event.status)
+            if (route?.socket === ws && route.approvalId === event.approvalId) {
+              this.logger.log({
+                event: 'approval.closed',
+                requestId: event.requestId,
+                approvalId: event.approvalId,
+                workspaceId: route.workspaceId,
+                status: event.status,
+              })
+              this.closeApproval(event.requestId, event.status, true)
+            } else {
+              this.logger.warn({
+                event: 'approval.closed_ignored',
+                requestId: event.requestId,
+                approvalId: event.approvalId,
+              })
+            }
           }
         } catch (e) {
           if (e instanceof StaleDeviceConnectionError) return
@@ -270,42 +286,83 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       expiresAt > route.deadlineAt
     )
       return
+    const trace = { requestId, approvalId, workspaceId: route.workspaceId, deviceId }
+    this.logger.log({ event: 'approval.notice_received', ...trace })
     route.approvalId = approvalId
     route.expiresAt = expiresAt
     const channels = this.channels
     route.deliveries = route.recipients.map((recipient) =>
       channels
         .deliver(recipient, notice, route.deviceName, async (approved) => {
-          const currentDevice = await authorizeDeviceRpc(
-            this.store,
-            recipient.userId,
-            route.workspaceId,
-            route.operation,
-          )
-          const current = await channels.isCurrent(recipient)
-          if (
-            currentDevice.id !== deviceId ||
-            !current ||
-            this.approvalRoutes.get(requestId) !== route ||
-            this.sockets.get(deviceId) !== socket ||
-            socket.readyState !== WebSocket.OPEN ||
-            expiresAt <= Date.now()
-          )
+          const fields = { ...trace, channel: recipient.channel, approved }
+          try {
+            const currentDevice = await authorizeDeviceRpc(
+              this.store,
+              recipient.userId,
+              route.workspaceId,
+              route.operation,
+            )
+            const current = await channels.isCurrent(recipient)
+            if (
+              currentDevice.id !== deviceId ||
+              !current ||
+              this.approvalRoutes.get(requestId) !== route ||
+              this.sockets.get(deviceId) !== socket ||
+              socket.readyState !== WebSocket.OPEN ||
+              expiresAt <= Date.now() ||
+              route.confirm
+            ) {
+              this.logger.warn({
+                event: 'approval.answer_rejected',
+                ...fields,
+                reason: 'ROUTE_OR_BINDING_INACTIVE_OR_BUSY',
+              })
+              return false
+            }
+            // 发送成功不等于审批成功。仅原连接的 approval-closed 能确认决定；
+            // 每个 RPC 独立等待，超时释放在途标记，允许仍有效的卡片再次点击。
+            return await new Promise<boolean>((resolve) => {
+              const startedAt = Date.now()
+              const finish = (
+                status?: Extract<ApprovalEvent, { kind: 'approval-closed' }>['status'],
+              ) => {
+                clearTimeout(timer)
+                if (route.confirm === finish) route.confirm = undefined
+                const accepted = status === (approved ? 'approved' : 'denied')
+                const result = { ...fields, status, durationMs: Date.now() - startedAt }
+                if (accepted) this.logger.log({ event: 'approval.answer_confirmed', ...result })
+                else this.logger.warn({ event: 'approval.answer_unconfirmed', ...result })
+                resolve(accepted)
+              }
+              const timer = setTimeout(
+                () => finish(),
+                Math.min(5000, Math.max(1, expiresAt - Date.now())),
+              )
+              route.confirm = finish
+              try {
+                socket.send(
+                  JSON.stringify({ kind: 'approval-answer', requestId, approvalId, approved }),
+                  (error) => {
+                    if (error && route.confirm === finish) {
+                      this.logger.warn({ event: 'approval.forward_failed', ...fields })
+                      finish()
+                    }
+                  },
+                )
+                this.logger.log({ event: 'approval.answer_forwarded', ...fields })
+              } catch {
+                this.logger.warn({ event: 'approval.forward_failed', ...fields })
+                finish()
+              }
+            })
+          } catch {
+            this.logger.warn({
+              event: 'approval.answer_rejected',
+              ...fields,
+              reason: 'AUTHORIZATION_CHECK_FAILED',
+            })
             return false
-          return await new Promise<boolean>((resolve) =>
-            socket.send(
-              JSON.stringify({
-                kind: 'approval-answer',
-                requestId,
-                approvalId,
-                approved,
-              }),
-              (error) => {
-                if (error) this.logger.warn({ event: 'approval.forward_failed', requestId })
-                resolve(!error)
-              },
-            ),
-          )
+          }
         })
         .catch(() => {
           this.logger.warn({
@@ -322,10 +379,12 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
   private closeApproval(
     requestId: string,
     status: Extract<ApprovalEvent, { kind: 'approval-closed' }>['status'] = 'cancelled',
+    confirmedByRuntime = false,
   ) {
     const route = this.approvalRoutes.get(requestId)
     if (!route) return
     this.approvalRoutes.delete(requestId)
+    route.confirm?.(confirmedByRuntime ? status : undefined)
     for (const delivery of route.deliveries ?? [])
       void delivery
         .then((ref) => ref && this.channels?.close(ref, status))

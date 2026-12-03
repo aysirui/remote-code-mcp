@@ -132,3 +132,32 @@ test('版本查询的命令文本在机器人通知和 Runtime 中一致', async
   queue.cancelAll()
   await pending
 })
+
+/** 两个工作区的远程审批各自结算，错误关联及重复点击不得影响其他任务。 */
+test('跨工作区并发审批可逆序结算', async () => {
+  const queue = new WriteApprovalQueue()
+  const firstEvents: ApprovalEvent[] = []
+  const secondEvents: ApprovalEvent[] = []
+  const firstReq = { ...request('one'), notifyApproval: true as const }
+  const secondReq = { ...request('two'), notifyApproval: true as const }
+  const first = queue.request(firstReq, workspace('one'), (event) => firstEvents.push(event))
+  const second = queue.request(secondReq, workspace('two'), (event) => secondEvents.push(event))
+  const [a, b] = queue.list()
+  expect(queue.answerRemote(firstReq.id, b.id, true)).toBe(false)
+  expect(queue.answerRemote(secondReq.id, b.id, true)).toBe(true)
+  expect(queue.answerRemote(secondReq.id, b.id, false)).toBe(false)
+  expect(queue.list().map((item) => item.id)).toEqual([a.id])
+  await expect(second).resolves.toMatchObject({ approved: true })
+  expect(queue.answerRemote(firstReq.id, a.id, false)).toBe(true)
+  await expect(first).resolves.toMatchObject({ approved: false })
+  expect(firstEvents[1]).toMatchObject({
+    requestId: firstReq.id,
+    approvalId: a.id,
+    status: 'denied',
+  })
+  expect(secondEvents[1]).toMatchObject({
+    requestId: secondReq.id,
+    approvalId: b.id,
+    status: 'approved',
+  })
+})

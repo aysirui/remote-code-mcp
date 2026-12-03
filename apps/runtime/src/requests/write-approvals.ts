@@ -8,6 +8,7 @@ import {
   ToolInputs,
 } from '@rcm/protocol'
 
+import { logger } from '../logger'
 import {
   commandFingerprint,
   formatApprovalCommand,
@@ -58,6 +59,8 @@ interface ApprovalDecision {
 
 /** 队列内部状态：保存一次性参数指纹和 Promise 回调，不会序列化到磁盘或发送到 Server。 */
 interface PendingApproval extends WriteApprovalInfo {
+  /** 原始 RPC 标识，仅在内存及诊断日志中关联。 */
+  requestId: string
   requestHash: string
   resourceHash?: string
   resolve: (decision: ApprovalDecision) => void
@@ -270,6 +273,7 @@ export class WriteApprovalQueue {
       const timeout = setTimeout(() => this.complete(id, 'APPROVAL_EXPIRED'), waitMs)
       this.pending.set(id, {
         id,
+        requestId: req.id,
         workspaceId: workspace.id,
         workspaceName: workspace.name,
         path: pathLabel,
@@ -287,27 +291,52 @@ export class WriteApprovalQueue {
         timeout,
         remote,
       })
+      logger.info('approval.queued', {
+        requestId: req.id,
+        approvalId: id,
+        workspaceId: workspace.id,
+        operation: req.operation,
+        pendingCount: this.pending.size,
+      })
       this.notify()
       remote?.send(remote.notice)
     })
   }
 
   /** 接收本地用户的明确决定；任务只允许完成一次。 */
-  answer(id: string, approved: boolean): boolean {
+  answer(id: string, approved: boolean, source: 'local' | 'remote' = 'local'): boolean {
     const pending = this.pending.get(id)
-    if (!pending) return false
+    if (!pending) {
+      logger.warn('approval.answer_ignored', { approvalId: id, source, code: 'NOT_PENDING' })
+      return false
+    }
     if (pending.expiresAt <= Date.now()) {
       this.complete(id, 'APPROVAL_EXPIRED')
       return false
     }
+    logger.info('approval.answer_accepted', {
+      requestId: pending.requestId,
+      approvalId: id,
+      workspaceId: pending.workspaceId,
+      approved,
+      source,
+    })
     return this.complete(id, approved ? undefined : 'APPROVAL_DENIED')
   }
 
   /** 渠道入口与本机共用一次性审批；只处理匹配的待审批 RPC。 */
   answerRemote(requestId: string, approvalId: string, approved: boolean): boolean {
     const notice = this.pending.get(approvalId)?.remote?.notice
-    if (!notice || notice.requestId !== requestId) return false
-    return this.answer(approvalId, approved)
+    if (!notice || notice.requestId !== requestId) {
+      logger.warn('approval.answer_ignored', {
+        requestId,
+        approvalId,
+        source: 'remote',
+        code: notice ? 'REQUEST_MISMATCH' : 'NOT_PENDING',
+      })
+      return false
+    }
+    return this.answer(approvalId, approved, 'remote')
   }
 
   /** 完成指定审批并清理计时器；无错误码表示批准，返回值表明任务是否仍在队列。 */
@@ -317,6 +346,15 @@ export class WriteApprovalQueue {
     const approved = errorCode === undefined
     this.pending.delete(id)
     clearTimeout(approval.timeout)
+    logger.info('approval.completed', {
+      requestId: approval.requestId,
+      approvalId: id,
+      workspaceId: approval.workspaceId,
+      approved,
+      code: errorCode,
+      pendingCount: this.pending.size,
+      durationMs: Date.now() - approval.createdAt,
+    })
     this.notify()
     approval.resolve({
       approved,

@@ -40,12 +40,11 @@ export async function handleGatewayMessage(
   const message: unknown = JSON.parse(raw)
   const decision = ApprovalAnswerSchema.safeParse(message)
   if (decision.success) {
-    if (context.isConnected())
-      context.approvals.answerRemote(
-        decision.data.requestId,
-        decision.data.approvalId,
-        decision.data.approved,
-      )
+    const { requestId, approvalId, approved } = decision.data
+    logger.info('approval.answer_received', { requestId, approvalId, approved, source: 'remote' })
+    if (context.isConnected()) context.approvals.answerRemote(requestId, approvalId, approved)
+    else
+      logger.warn('approval.answer_ignored', { requestId, approvalId, code: 'CONNECTION_REPLACED' })
     return
   }
   if (

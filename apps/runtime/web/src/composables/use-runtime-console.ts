@@ -45,6 +45,8 @@ export function useRuntimeConsole() {
   })
   const workspaces = ref<WorkspaceView[]>([])
   const writeApprovals = ref<WriteApprovalView[]>([])
+  /** 每次推送、状态失效或新查询均使旧 HTTP 审批快照失效。 */
+  let approvalRevision = 0
   const notifications = useApprovalNotifications(
     writeApprovals,
     computed(() => status.value.serverId),
@@ -57,13 +59,17 @@ export function useRuntimeConsole() {
   function applyStatus(next: RuntimeStatus) {
     if (status.value.serverId !== next.serverId) {
       workspaces.value = []
+      approvalRevision++
       writeApprovals.value = []
       pairing.value = null
       commandWorkspace.value = null
       showAdd.value = false
     }
     status.value = next
-    if (!next.online) writeApprovals.value = []
+    if (!next.online) {
+      approvalRevision++
+      writeApprovals.value = []
+    }
   }
 
   /** 新启动链接可以在同一标签页恢复会话，不必再重启进程。 */
@@ -88,6 +94,7 @@ export function useRuntimeConsole() {
     stopEvents()
     status.value = { ...status.value, online: false }
     workspaces.value = []
+    approvalRevision++
     writeApprovals.value = []
     pairing.value = null
     commandWorkspace.value = null
@@ -122,7 +129,17 @@ export function useRuntimeConsole() {
   /** 仅在线时读取本机待审批队列，审批详情不会通过云端 API 获取。 */
   async function refreshApprovals() {
     if (!token.value || !status.value.online) return
-    writeApprovals.value = await api<WriteApprovalView[]>('write-approvals')
+    const revision = ++approvalRevision
+    const serverId = status.value.serverId
+    const requestToken = token.value
+    const next = await api<WriteApprovalView[]>('write-approvals')
+    if (
+      revision === approvalRevision &&
+      token.value === requestToken &&
+      status.value.online &&
+      status.value.serverId === serverId
+    )
+      writeApprovals.value = next
   }
 
   /** 读取当前服务器对应的工作区视图，并丢弃切换服务器前发出的过期响应。 */
@@ -151,7 +168,8 @@ export function useRuntimeConsole() {
     } else if (name === 'workspaces') {
       workspaces.value = payload as WorkspaceView[]
     } else if (name === 'write-approvals') {
-      writeApprovals.value = payload as WriteApprovalView[]
+      approvalRevision++
+      if (status.value.online) writeApprovals.value = payload as WriteApprovalView[]
     }
   }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/aysirui/remote-code-mcp/compare/v0.5.1...v0.6.0) (2026-12-03)
+
+
+### Features
+
+* **runtime:** 扩展内置命令集，支持多种包管理器 ([ba1a23b](https://github.com/aysirui/remote-code-mcp/commit/ba1a23bc152aec2faad75d819d2739c3372f91a0))
+* **server:** 完善运行日志并统一彩色控制台输出 ([9641566](https://github.com/aysirui/remote-code-mcp/commit/96415668c299dc34156d2baa807c59b918ecd4c8))
+
+
+### Bug Fixes
+
+* **approval:** 优化远程审批确认机制及并发处理 ([8f31d30](https://github.com/aysirui/remote-code-mcp/commit/8f31d30ffefb45b3b273fe3607d6a785ad17e9fc))
+
 ## [0.5.1](https://github.com/aysirui/remote-code-mcp/compare/v0.5.0...v0.5.1) (2026-12-01)
 
 

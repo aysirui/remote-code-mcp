@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common'
+
 import type { CommandAudit, RpcRequest } from '@rcm/protocol'
 
 import { Store } from '../../infrastructure/database/store'
@@ -36,9 +38,13 @@ export async function recordDeviceOperation(
       commandAudit: entry.commandAudit,
     })
   } catch (logError: unknown) {
-    console.error(
-      'Operation metadata write failed',
-      logError instanceof Error ? logError.name : 'UnknownError',
+    Logger.error(
+      {
+        event: 'audit.write_failed',
+        requestId: entry.operationId,
+        errorType: logError instanceof Error ? logError.name : 'UnknownError',
+      },
+      'OperationAudit',
     )
   }
 }

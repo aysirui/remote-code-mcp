@@ -1,10 +1,23 @@
+import { Logger } from '@nestjs/common'
+
 import type { Store } from '../src/infrastructure/database/store'
 import { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
+/** 捕获 OAuth 结构化事件，不依赖 HTTP 测试对全局 Logger 的开关。 */
+function captureOAuthLogs() {
+  const capture = jest.fn()
+  const spies = (['log', 'warn', 'error'] as const).map((level) =>
+    jest.spyOn(Logger, level).mockImplementation((...args: unknown[]) => {
+      if (args[1] === 'OAuth') capture(args[0])
+    }),
+  )
+  return Object.assign(capture, { mockRestore: () => spies.forEach((spy) => spy.mockRestore()) })
+}
+
 let log: jest.SpyInstance
 beforeEach(() => {
-  log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+  log = captureOAuthLogs()
 })
 afterEach(() => log.mockRestore())
 
@@ -79,7 +92,9 @@ test('刷新：错误客户端或过期凭据不得签发令牌', async () => {
   await expect(
     first.repository.rotateRefreshToken('hash', 'other-client', 'request-1'),
   ).resolves.toBeNull()
-  expect(log).toHaveBeenCalledWith(expect.stringContaining('"reason":"client_mismatch"'))
+  expect(log.mock.calls.map(([entry]) => entry)).toContainEqual(
+    expect.objectContaining({ reason: 'client_mismatch' }),
+  )
   expect(first.insert).not.toHaveBeenCalled()
   const expired = setup()
   expired.refresh.expiresAt = new Date(Date.now() - 1000)
@@ -96,7 +111,7 @@ test('刷新：旧令牌重放撤销令牌族和相关 Access Token，不签发�
   expect(state.update).toHaveBeenCalledTimes(2)
   expect(state.insert).not.toHaveBeenCalled()
   expect(state.set).toHaveBeenCalledWith(expect.objectContaining({ revokedAt: expect.any(Date) }))
-  const diagnostic = JSON.parse(log.mock.calls[0][0])
+  const diagnostic = log.mock.calls[0][0]
   expect(diagnostic).toEqual(
     expect.objectContaining({
       event: 'token.refresh_replay_detected',
@@ -119,7 +134,7 @@ test('刷新：有效令牌消费旧令牌并签发新 Access/Refresh', async ()
   expect(state.forUpdate).toHaveBeenCalledTimes(2)
   expect(state.insert).toHaveBeenCalledTimes(2)
   expect(state.update).toHaveBeenCalledTimes(2)
-  const diagnostic = JSON.parse(log.mock.calls[0][0])
+  const diagnostic = log.mock.calls[0][0]
   expect(diagnostic).toEqual(
     expect.objectContaining({
       event: 'token.refresh_rotating',
@@ -185,8 +200,9 @@ test.each(['token_not_found', 'token_revoked', 'user_inactive'])(
     await expect(
       state.repository.rotateRefreshToken('secret-hash', undefined, 'request-1'),
     ).resolves.toBeNull()
-    expect(log).toHaveBeenCalledWith(expect.stringContaining(`"reason":"${reason}"`))
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('"requestId":"request-1"'))
+    expect(log.mock.calls.map(([entry]) => entry)).toContainEqual(
+      expect.objectContaining({ reason, requestId: 'request-1' }),
+    )
     expect(JSON.stringify(log.mock.calls)).not.toContain('secret-hash')
     expect(state.insert).not.toHaveBeenCalled()
   },

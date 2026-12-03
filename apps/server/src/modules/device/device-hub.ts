@@ -4,6 +4,7 @@ import { URL } from 'node:url'
 import {
   HttpException,
   Injectable,
+  Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   Optional,
@@ -54,6 +55,7 @@ interface ApprovalRoute {
 export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown {
   /** 传输地址与设备流仅驻留在当前 Server 实例内。 */
   readonly files = new FileTransfers()
+  private readonly logger = new Logger(DeviceHub.name)
   private sockets = new Map<string, WebSocket>()
   private wss: WebSocketServer | undefined
   private upgradeHandler:
@@ -151,6 +153,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         const deviceId = await authenticateDevice(this.store, req.headers.authorization || '')
         wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws, deviceId))
       } catch {
+        this.logger.warn({ event: 'device.authentication_failed' })
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
         socket.destroy()
       }
@@ -163,12 +166,14 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
   private accept(ws: WebSocket, deviceId: string) {
     this.sockets.get(deviceId)?.close(4001, 'Replaced')
     this.sockets.set(deviceId, ws)
+    this.logger.log({ event: 'device.connected', deviceId })
     let alive = true
     ws.on('pong', () => {
       alive = true
     })
     const interval = setInterval(() => {
       if (!alive) {
+        this.logger.warn({ event: 'device.heartbeat_timeout', deviceId })
         ws.terminate()
         return
       }
@@ -184,7 +189,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       try {
         m = JSON.parse(raw.toString())
       } catch {
-        console.warn('Invalid agent message', 'SyntaxError')
+        this.logger.warn({ event: 'device.invalid_message', deviceId, errorType: 'SyntaxError' })
         return
       }
       const handle = async () => {
@@ -222,7 +227,11 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         } catch (e) {
           if (e instanceof StaleDeviceConnectionError) return
           // 不输出 Runtime 异常正文，避免路径或参数进入服务端日志。
-          console.warn('Invalid agent message', e instanceof Error ? e.name : 'UnknownError')
+          this.logger.warn({
+            event: 'device.invalid_message',
+            deviceId,
+            errorType: e instanceof Error ? e.name : 'UnknownError',
+          })
         }
       }
       if (m && typeof m === 'object' && 'kind' in m && m.kind === 'hello') {
@@ -231,13 +240,16 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         void handle()
       }
     })
-    ws.on('close', () => {
+    ws.on('close', (code) => {
+      this.logger.log({ event: 'device.disconnected', deviceId, code })
       clearInterval(interval)
       if (this.sockets.get(deviceId) === ws) this.sockets.delete(deviceId)
       this.rpc.disconnect(deviceId, ws)
     })
     // 协议错误（包括超过消息上限）由 ws 关闭该连接，记录类型供排查。
-    ws.on('error', (error) => console.warn('设备 WebSocket 消息失败', error.name))
+    ws.on('error', (error) =>
+      this.logger.warn({ event: 'device.socket_error', deviceId, errorType: error.name }),
+    )
   }
 
   /** 由管理员或用户主动撤销设备连接。 */
@@ -289,14 +301,18 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
                 approved,
               }),
               (error) => {
-                if (error) console.warn('审批决定转发失败')
+                if (error) this.logger.warn({ event: 'approval.forward_failed', requestId })
                 resolve(!error)
               },
             ),
           )
         })
         .catch(() => {
-          console.warn('审批卡片投递失败', recipient.channel)
+          this.logger.warn({
+            event: 'approval.delivery_failed',
+            requestId,
+            channel: recipient.channel,
+          })
           return undefined
         }),
     )
@@ -314,7 +330,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       void delivery
         .then((ref) => ref && this.channels?.close(ref, status))
         .catch(() => {
-          console.warn('审批卡片更新失败')
+          this.logger.warn({ event: 'approval.update_failed', requestId })
         })
   }
 
@@ -336,6 +352,8 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     let status: 'success' | 'failed' = 'failed'
     let errorCode: string | undefined
     let commandAudit: CommandAudit | undefined
+    // 与 Runtime requestId 使用相同编号，不记录工具参数和结果。
+    this.logger.debug({ event: 'rpc.started', requestId: operationId, workspaceId, operation })
     try {
       const device = await authorizeDeviceRpc(this.store, userId, workspaceId, operation)
       deviceId = device.id
@@ -360,7 +378,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           : Math.max(settings.rpcTimeoutMs, settings.approvalTimeoutMs)
       const recipients =
         (await this.channels?.recipients(userId).catch(() => {
-          console.warn('审批渠道绑定查询失败')
+          this.logger.warn({ event: 'approval.recipients_failed', requestId: operationId })
           return []
         })) ?? []
       if (this.sockets.get(deviceId) !== socket || socket.readyState !== WebSocket.OPEN)
@@ -385,6 +403,14 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           workspaceId,
           operation,
         })
+      this.logger.debug({
+        event: 'rpc.dispatched',
+        requestId: operationId,
+        deviceId,
+        operation,
+        timeoutMs,
+        commandTimeoutMs: settings.commandTimeoutMs,
+      })
       const result = await this.rpc.send(socket, deviceId, request, timeoutMs, (command) => {
         if (operation === 'command.run') commandAudit = command
       })
@@ -406,6 +432,18 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         operationId,
         route?.expiresAt && route.expiresAt <= Date.now() ? 'expired' : 'cancelled',
       )
+      const fields = {
+        event: 'rpc.completed',
+        requestId: operationId,
+        deviceId,
+        workspaceId,
+        operation,
+        status,
+        errorCode,
+        durationMs: Date.now() - startedAt,
+      }
+      if (status === 'failed') this.logger.warn(fields)
+      else this.logger.log(fields)
       // 保留在响应前等待一次审计写入的既有行为。
       await recordDeviceOperation(this.store, {
         operationId,

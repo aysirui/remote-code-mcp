@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 
-import { type INestApplication, Module } from '@nestjs/common'
+import { type INestApplication, Logger, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 
 import { getTableConfig } from 'drizzle-orm/mysql-core'
@@ -14,6 +14,17 @@ import { OAuthController } from '../src/modules/oauth/oauth.controller'
 import { OAuthService } from '../src/modules/oauth/oauth.service'
 import { oauthError, trackOAuthRefresh } from '../src/modules/oauth/oauth-telemetry'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
+
+/** 捕获 OAuth 结构化事件，不依赖 HTTP 测试对全局 Logger 的开关。 */
+function captureOAuthLogs() {
+  const capture = jest.fn()
+  const spies = (['log', 'warn', 'error'] as const).map((level) =>
+    jest.spyOn(Logger, level).mockImplementation((...args: unknown[]) => {
+      if (args[1] === 'OAuth') capture(args[0])
+    }),
+  )
+  return Object.assign(capture, { mockRestore: () => spies.forEach((spy) => spy.mockRestore()) })
+}
 
 describe('OAuth Token 端点真实 HTTP 状态码', () => {
   const verifier = 'v'.repeat(43)
@@ -50,7 +61,7 @@ describe('OAuth Token 端点真实 HTTP 状态码', () => {
   let baseUrl: string
   let log: jest.SpyInstance
   beforeAll(async () => {
-    log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    log = captureOAuthLogs()
     app = await NestFactory.create(TokenHttpTestModule, { logger: false })
     await app.listen(0, '127.0.0.1')
     baseUrl = await app.getUrl()
@@ -131,7 +142,7 @@ function refreshResponse() {
 describe('公共客户端刷新请求兼容性', () => {
   let log: jest.SpyInstance
   beforeAll(() => {
-    log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    log = captureOAuthLogs()
   })
   afterAll(() => log.mockRestore())
 
@@ -187,7 +198,7 @@ describe('公共客户端刷新请求兼容性', () => {
 describe('刷新响应诊断', () => {
   let log: jest.SpyInstance
   beforeEach(() => {
-    log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    log = captureOAuthLogs()
   })
   afterEach(() => log.mockRestore())
 
@@ -208,7 +219,7 @@ describe('刷新响应诊断', () => {
     res.writableFinished = event === 'finish'
     res.emit(event, new Error('secret-stream-error'))
     res.emit('close')
-    const entries = log.mock.calls.map(([line]) => JSON.parse(line))
+    const entries = log.mock.calls.map(([entry]) => entry)
     expect(entries).toEqual([
       expect.objectContaining({
         event: 'token.refresh_received',
@@ -247,7 +258,7 @@ describe('刷新响应诊断', () => {
         refresh_token: 'secret-refresh',
       }),
     ).rejects.toBe(error)
-    const entries = log.mock.calls.map(([line]) => JSON.parse(line))
+    const entries = log.mock.calls.map(([entry]) => entry)
     expect(entries[1]).toEqual(
       expect.objectContaining({
         event: 'token.refresh_transaction_failed',
@@ -289,7 +300,7 @@ describe('OAuth refresh token contracts', () => {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
     }
-    const log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    const log = captureOAuthLogs()
     try {
       await controller.token({} as never, response as never, {
         grant_type: 'password',
@@ -302,7 +313,7 @@ describe('OAuth refresh token contracts', () => {
           request_id: expect.any(String),
         }),
       )
-      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('secret-verifier'))
+      expect(JSON.stringify(log.mock.calls)).not.toContain('secret-verifier')
     } finally {
       log.mockRestore()
     }
@@ -314,7 +325,7 @@ describe('OAuth refresh token contracts', () => {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
     }
-    const log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    const log = captureOAuthLogs()
     try {
       oauthError(res as never, 403, 'invalid_csrf', 'Authorization expired', 'authorize.rejected')
       expect(res.set).toHaveBeenCalledWith('X-Request-Id', expect.any(String))

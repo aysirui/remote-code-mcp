@@ -40,6 +40,20 @@ export class Env {
     dotenv.config({ path: files, processEnv: source, override: false, quiet: true })
   }
 
+  /** 日志最小级别、彩色输出和格式；默认使用适合 Docker 人工查看的单行文本。 */
+  get logging() {
+    const level = this.source.LOG_LEVEL ?? 'info'
+    const colors = this.source.LOG_COLORS ?? 'true'
+    const format = this.source.LOG_FORMAT ?? 'pretty'
+    const levels = ['verbose', 'debug', 'info', 'warn', 'error', 'fatal'] as const
+    const minimum = levels.find((item) => item === level)
+    if (!minimum) throw new Error('LOG_LEVEL 必须为 verbose、debug、info、warn、error 或 fatal')
+    if (colors !== 'true' && colors !== 'false') throw new Error('LOG_COLORS 必须为 true 或 false')
+    if (format !== 'pretty' && format !== 'json')
+      throw new Error('LOG_FORMAT 必须为 pretty 或 json')
+    return { level: minimum, colors: colors === 'true', format } as const
+  }
+
   /** Schema 生成不需要数据库连接，因此允许按需读取可选连接地址。 */
   get optionalDatabaseUrl(): string | undefined {
     return this.source.DATABASE_URL || undefined
@@ -217,6 +231,7 @@ export class Env {
     void this.databaseUrl
     void this.appSecret
     void this.port
+    void this.logging
     void this.mail
     void this.oauthCustomRedirectRules
     void this.mcpAttachmentOrigins

@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
 
+import { Logger } from '@nestjs/common'
+
 import type { Request, Response } from 'express'
 
 import { env } from '../src/config/env'
@@ -32,6 +34,7 @@ function response() {
     status: jest.Mock
     json: jest.Mock
     set: jest.Mock
+    getHeader: jest.Mock
     headersSent: boolean
     writableEnded: boolean
     destroyed: boolean
@@ -39,6 +42,7 @@ function response() {
   emitter.status = jest.fn().mockReturnValue(emitter)
   emitter.json = jest.fn().mockReturnValue(emitter)
   emitter.set = jest.fn().mockReturnValue(emitter)
+  emitter.getHeader = jest.fn().mockReturnValue('request-1')
   emitter.headersSent = false
   emitter.writableEnded = false
   emitter.destroyed = false
@@ -98,13 +102,17 @@ describe('MCP HTTP 生命周期', () => {
     handleRequest.mockRejectedValueOnce(new Error('broken'))
     const controller = new McpController(oauth as never, {} as never, {} as never, new Resource())
     const res = response()
-    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const spy = jest.spyOn(Logger, 'error').mockImplementation(() => {})
     try {
       await controller.post(
         { headers: { authorization: 'Bearer valid' }, body: {} } as unknown as Request,
         res as unknown as Response,
       )
       expect(res.status).toHaveBeenCalledWith(500)
+      expect(spy).toHaveBeenCalledWith(
+        { event: 'mcp.handler_failed', requestId: 'request-1', errorType: 'Error' },
+        'McpController',
+      )
       res.emit('close')
       expect(closeTransport).toHaveBeenCalledTimes(1)
     } finally {

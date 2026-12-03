@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common'
+
 import { hash } from '../src/common/security'
 import { Resource } from '../src/infrastructure/resource/resource'
 import { OAuthController } from '../src/modules/oauth/oauth.controller'
@@ -7,6 +9,17 @@ import {
   oauthConsentSignature,
   origin,
 } from '../src/modules/oauth/oauth-utils'
+
+/** 捕获 OAuth 结构化事件，不依赖 HTTP 测试对全局 Logger 的开关。 */
+function captureOAuthLogs() {
+  const capture = jest.fn()
+  const spies = (['log', 'warn', 'error'] as const).map((level) =>
+    jest.spyOn(Logger, level).mockImplementation((...args: unknown[]) => {
+      if (args[1] === 'OAuth') capture(args[0])
+    }),
+  )
+  return Object.assign(capture, { mockRestore: () => spies.forEach((spy) => spy.mockRestore()) })
+}
 
 /** 授权确认入口安全回归：拒绝请求不得创建授权码或重定向到客户端。 */
 function setup() {
@@ -48,7 +61,7 @@ function setup() {
 describe('OAuth 授权确认安全边界', () => {
   let log: jest.SpyInstance
   beforeEach(() => {
-    log = jest.spyOn(console, 'info').mockImplementation(() => undefined)
+    log = captureOAuthLogs()
   })
   afterEach(() => log.mockRestore())
 

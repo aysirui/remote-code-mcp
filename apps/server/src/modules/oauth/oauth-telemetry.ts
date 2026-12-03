@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
+import { Logger } from '@nestjs/common'
+
 import type { Request, Response } from 'express'
 
 /**
@@ -35,7 +37,15 @@ export function oauthLog(
       ].includes(key),
     ),
   )
-  console.info(JSON.stringify({ subsystem: 'oauth', event, at: new Date().toISOString(), ...safe }))
+  const entry = { subsystem: 'oauth', event, ...safe }
+  if (event === 'token.refresh_transaction_failed' || event.endsWith('_error'))
+    Logger.error(entry, 'OAuth')
+  else if (
+    (typeof fields.statusCode === 'number' && fields.statusCode >= 400) ||
+    /(?:failed|rejected|denied|replay|closed|aborted)/.test(event)
+  )
+    Logger.warn(entry, 'OAuth')
+  else Logger.log(entry, 'OAuth')
 }
 
 /**

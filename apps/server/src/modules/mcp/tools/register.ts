@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common'
+
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
@@ -54,6 +56,7 @@ export function register<Input extends z.ZodObject, Result>(
 ) {
   // 只读提示默认开启，修改状态的工具在定义中显式声明 false。
   const { readOnly = true } = tool
+  const logger = new Logger('McpTool')
 
   return server.registerTool<z.ZodObject, z.ZodObject>(
     tool.name,
@@ -65,13 +68,18 @@ export function register<Input extends z.ZodObject, Result>(
       _meta: tool.meta,
     },
     async (args, extra) => {
+      const startedAt = performance.now()
+      let errorCode: string | undefined
       try {
         // SDK 已按传入的同一份 Schema 校验参数，其通用回调类型只保留对象形状。
         const data = await tool.execute(args as z.output<Input>, context, extra?.signal)
 
         // 自定义响应直接交给 SDK，保留原生内容块和组件元数据。
         const formatted = tool.formatResult?.(data)
-        if (formatted) return formatted
+        if (formatted) {
+          if (formatted.isError) errorCode = 'TOOL_EXECUTION_FAILED'
+          return formatted
+        }
 
         // 结构化响应始终是对象。业务对象保留原字段，数组和其他值使用 value 字段。
         let structuredContent: Record<string, unknown> = { value: data }
@@ -103,10 +111,28 @@ export function register<Input extends z.ZodObject, Result>(
         } else if (error instanceof z.ZodError) {
           text = 'INVALID_TOOL_ARGUMENTS'
         }
+        errorCode =
+          error instanceof DeviceRpcError
+            ? error.message
+            : error instanceof z.ZodError
+              ? 'INVALID_TOOL_ARGUMENTS'
+              : 'TOOL_EXECUTION_FAILED'
         return {
           content: [{ type: 'text' as const, text }],
           isError: true,
         }
+      } finally {
+        // 仅输出工具名称和已认证身份，不输出入参、正文或命令结果。
+        const fields = {
+          event: 'mcp.tool.completed',
+          tool: tool.name,
+          userId: context.userId,
+          clientId: context.clientId,
+          durationMs: Math.round(performance.now() - startedAt),
+          errorCode,
+        }
+        if (errorCode) logger.warn(fields)
+        else logger.log(fields)
       }
     },
   )

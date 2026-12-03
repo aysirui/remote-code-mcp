@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common'
+
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import { env } from '../../../../config/env'
@@ -41,7 +43,10 @@ async function* readAttachment(
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel()
         if (!location || redirects >= ATTACHMENT_REDIRECT_LIMIT) {
-          console.warn('附件下载重定向无效或超限', response.status)
+          Logger.warn(
+            { event: 'attachment.redirect_rejected', statusCode: response.status },
+            'FileAttachment',
+          )
           throw new DeviceRpcError('FILE_ATTACHMENT_DOWNLOAD_FAILED')
         }
         url = resolveAttachmentUrl(new URL(location, url))
@@ -55,9 +60,14 @@ async function* readAttachment(
       if (response.status !== 200 || !response.body || imageLandingPage) {
         await response.body?.cancel()
         // 只记录状态和失败类型，附件地址可能包含临时凭据。
-        console.warn(
-          imageLandingPage ? '图片附件地址返回网页' : '附件下载响应不可用',
-          response.status,
+        Logger.warn(
+          {
+            event: imageLandingPage
+              ? 'attachment.image_landing_page'
+              : 'attachment.response_rejected',
+            statusCode: response.status,
+          },
+          'FileAttachment',
         )
         throw new DeviceRpcError('FILE_ATTACHMENT_DOWNLOAD_FAILED')
       }
@@ -71,7 +81,7 @@ async function* readAttachment(
     }
   } catch (error) {
     if (error instanceof DeviceRpcError) throw error
-    if (!signal.aborted) console.warn('附件下载连接或字节流中断')
+    if (!signal.aborted) Logger.warn({ event: 'attachment.stream_failed' }, 'FileAttachment')
     throw new DeviceRpcError('FILE_ATTACHMENT_DOWNLOAD_FAILED')
   }
 }

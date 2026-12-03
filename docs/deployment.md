@@ -135,6 +135,24 @@ Server 容器启动顺序：
 
 大图缩略图在 Runtime 生成，安装依赖时须保留 Sharp 对应运行平台的可选二进制包。
 
+## Server 运行日志
+
+默认输出彩色单行文本，时间使用 UTC，日志级别分别使用绿色 INFO、黄色 WARN、红色 ERROR、高亮红色 FATAL、紫色 DEBUG 和青色 VERBOSE。日志输出到标准输出和标准错误，由 Docker 管理，不在应用内创建日志文件。
+
+| 变量         | 默认值   | 说明                                                      |
+| ------------ | -------- | --------------------------------------------------------- |
+| `LOG_LEVEL`  | `info`   | 最低级别：verbose、debug、info、warn、error、fatal。      |
+| `LOG_COLORS` | `true`   | pretty 模式启用 ANSI 颜色；设为 false 可关闭。            |
+| `LOG_FORMAT` | `pretty` | 人类可读文本；需要日志采集时可设为 json（无 ANSI 颜色）。 |
+
+正常 HTTP 请求和 RPC 下发过程属于 DEBUG，MCP 工具及 RPC 执行结果保留 INFO/WARN。排查超时配置、HTTP 路由时设置 `LOG_LEVEL=debug`，修改部署变量后重新创建 Server 容器。数据库操作审计不受日志级别影响。
+
+```sh
+docker compose logs --since=15m -f server
+```
+
+Docker 保留 ANSI 控制字符，具体颜色显示取决于终端或 Dokploy 日志界面。建议在部署平台配置容器日志轮转，例如 json-file 驱动 max-size=20m、max-file=5；此驱动不要求应用输出 JSON。
+
 ## 官网与在线文档
 
 产品官网由 `apps/website` 使用 Astro 静态生成，在线文档由根目录 `docs/` 使用 VitePress 生成；两者均采用独立 Docker 镜像，不依赖 Console 的构建与发布。
@@ -247,7 +265,7 @@ Server 为每个已配置渠道创建一个 Bot，由同一个 BotManager 启动
 
 用户绑定及多选方式见[使用指南](usage.md#审批通知渠道)。Runtime 转发相对路径、操作影响和完整命令。工作目录显示为「工作区根目录」，文件正文只在 Runtime 查看。渠道平台可能留存消息和命令参数。Server 只在审批期间将已发详情保存在内存中，以便结算时附加结果。Server 持久化的操作审计仍使用脱敏命令。
 
-钉钉能回复绑定确认码，表示机器人私聊文字接口可用。若审批卡片仍未收到，查看 Server 日志中的「审批卡片投递失败（dingtalk）」及平台错误码，并核对当前应用的「互动卡片实例写权限」、已发布的卡片模板 ID 和机器人编码。
+钉钉能回复绑定确认码，表示机器人私聊文字接口可用。若审批卡片仍未收到，查看 Server 日志中的`approval.delivery_failed`（channel=dingtalk）及平台错误码，并核对当前应用的「互动卡片实例写权限」、已发布的卡片模板 ID 和机器人编码。
 
 Docker Compose 从部署目录的 `.env` 或启动时指定的 `--env-file` 传入渠道配置，`apps/server/.env` 用于本地运行。修改部署变量后须重新创建 Server 容器。可用以下命令排查未配置、连接失败、账号未绑定或停用、平台拒投。若部署时使用了自定义 Compose 文件，日志命令也使用同一份文件。
 

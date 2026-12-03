@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Readable, Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
-import { UnauthorizedException } from '@nestjs/common'
+import { Logger, UnauthorizedException } from '@nestjs/common'
 
 import type { Request, Response } from 'express'
 
@@ -52,6 +52,7 @@ const OCTET_STREAM = 'application/octet-stream'
 
 /** 管理一次性文件地址、设备凭证及受限流式中继，文件正文不落到 Server 磁盘。 */
 export class FileTransfers {
+  private readonly logger = new Logger(FileTransfers.name)
   private readonly tickets = new Map<string, Ticket>()
   private readonly bridges = new Map<string, Bridge>()
 
@@ -71,6 +72,13 @@ export class FileTransfers {
     const id = randomUUID()
     const expiresAt = now + settings.fileTransferTtlMs
     this.tickets.set(id, { ...input, expiresAt, settings })
+    // 地址中的 id 本身是领取凭证，不得输出到日志。
+    this.logger.log({
+      event: 'file.transfer.prepared',
+      method: input.method,
+      ttlMs: settings.fileTransferTtlMs,
+      size: input.method === 'PUT' ? input.size : undefined,
+    })
     return { url: new URL('/mcp/files/' + id, publicUrl).href, method: input.method, expiresAt }
   }
 
@@ -79,10 +87,12 @@ export class FileTransfers {
     res.set('Cache-Control', 'no-store')
     const ticket = this.tickets.get(id)
     if (!ticket || ticket.expiresAt <= Date.now()) {
+      this.logger.warn({ event: 'file.transfer.rejected', errorCode: 'FILE_TRANSFER_NOT_FOUND' })
       res.status(404).json({ error: 'FILE_TRANSFER_NOT_FOUND' })
       return
     }
     if (req.method !== ticket.method) {
+      this.logger.warn({ event: 'file.transfer.rejected', errorCode: 'METHOD_NOT_ALLOWED' })
       res.set('Allow', ticket.method).status(405).end()
       return
     }
@@ -90,6 +100,7 @@ export class FileTransfers {
     if (uploading) {
       const length = req.headers['content-length']
       if (length !== undefined && Number(length) !== ticket.size) {
+        this.logger.warn({ event: 'file.transfer.rejected', errorCode: 'FILE_SIZE_MISMATCH' })
         res.status(400).json({ error: 'FILE_SIZE_MISMATCH' })
         return
       }
@@ -135,6 +146,14 @@ export class FileTransfers {
         res.end()
       }
     } catch (error) {
+      this.logger.warn({
+        event: 'file.transfer.client_failed',
+        method: ticket.method,
+        errorCode: error instanceof DeviceRpcError ? error.message : 'FILE_TRANSFER_FAILED',
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+        headersSent: res.headersSent,
+        destroyed: res.destroyed,
+      })
       if (res.destroyed) return
       if (res.headersSent) {
         res.destroy()
@@ -264,10 +283,15 @@ export class FileTransfers {
       req.headers.authorization !== 'Bearer ' + bridge.key ||
       req.method !== (bridge.fromClient ? 'GET' : 'PUT')
     ) {
+      this.logger.warn({ event: 'file.transfer.device_rejected' })
       res.status(404).end()
       return
     }
     bridge.claimed = true
+    this.logger.log({
+      event: 'file.transfer.device_claimed',
+      direction: bridge.fromClient ? 'upload' : 'download',
+    })
     res.once('close', () => {
       if (!res.writableFinished) bridge.controller.abort()
     })
@@ -295,6 +319,12 @@ export class FileTransfers {
       bridge.receipt = { size, sha256: hash.digest('hex') }
       if (!bridge.fromClient) res.status(204).end()
     } catch (error) {
+      this.logger.warn({
+        event: 'file.transfer.stream_failed',
+        size,
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+        errorCode: error instanceof DeviceRpcError ? error.message : 'FILE_TRANSFER_FAILED',
+      })
       bridge.controller.abort(error)
       if (!res.destroyed) res.destroy()
     }
@@ -330,10 +360,28 @@ export class FileTransfers {
       )
     })
     this.bridges.set(id, bridge)
+    const startedAt = performance.now()
     try {
       const data = await Promise.race([run({ id, key }), interrupted])
       if (!bridge.receipt) throw new DeviceRpcError('FILE_TRANSFER_FAILED')
+      this.logger.log({
+        event: 'file.transfer.relay_completed',
+        direction: bridge.fromClient ? 'upload' : 'download',
+        size: bridge.receipt.size,
+        durationMs: Math.round(performance.now() - startedAt),
+      })
       return { data, receipt: bridge.receipt }
+    } catch (error) {
+      this.logger.warn({
+        event: 'file.transfer.relay_failed',
+        direction: bridge.fromClient ? 'upload' : 'download',
+        claimed: bridge.claimed,
+        aborted: signal.aborted,
+        durationMs: Math.round(performance.now() - startedAt),
+        errorCode: error instanceof DeviceRpcError ? error.message : 'FILE_TRANSFER_FAILED',
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      })
+      throw error
     } finally {
       this.bridges.delete(id)
       controller.abort()

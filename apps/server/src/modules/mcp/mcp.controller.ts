@@ -1,4 +1,4 @@
-import { All, Controller, Delete, Get, Param, Post, Put, Req, Res } from '@nestjs/common'
+import { All, Controller, Delete, Get, Logger, Param, Post, Put, Req, Res } from '@nestjs/common'
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -109,7 +109,14 @@ export class McpController {
       await server.connect(transport)
       await transport.handleRequest(req, res, req.body)
     } catch (error) {
-      console.error('MCP handler', error instanceof Error ? error.name : 'UnknownError')
+      Logger.error(
+        {
+          event: 'mcp.handler_failed',
+          requestId: res.getHeader('X-Request-Id'),
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        },
+        McpController.name,
+      )
       if (!res.headersSent)
         res.status(500).json({
           jsonrpc: '2.0',

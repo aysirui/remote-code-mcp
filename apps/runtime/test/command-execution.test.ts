@@ -7,6 +7,7 @@ import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
 import {
   COMMAND_TIMEOUT_MS,
   commandRequiresApproval,
+  listCommands,
   resolveCommandRequest,
   runCheckedCommand,
   validateLocalCommand,
@@ -53,7 +54,7 @@ afterEach(async () => {
 })
 
 test('内置和已登记命令遵循策略，临时命令在 allow 下仍需审批', () => {
-  for (const command of ['build', registered.id]) {
+  for (const command of ['build', 'pnpm-lint', 'npm-lint', registered.id]) {
     expect(commandRequiresApproval(workspace('allow'), { command })).toBe(false)
     expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
   }
@@ -198,6 +199,51 @@ test('命令保持参数数组语义，空格、引号与控制符按原样传�
   })
 })
 
+test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', (executable) => {
+  const w = workspace()
+  for (const task of ['typecheck', 'test', 'build', 'lint', 'format']) {
+    const command = executable + '-' + task
+    expect(listCommands(w).find((item) => item.id === command)).toMatchObject({
+      executable,
+      args: ['run', task],
+      timeoutMs: task === 'format' ? 120_000 : 600_000,
+    })
+    expect(commandRequiresApproval(w, { command })).toBe(false)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
+  }
+})
+
+test('历史自定义同名命令优先且不允许新增内置同名登记项', () => {
+  const w = workspace()
+  const custom = { ...registered, id: 'lint', timeoutMs: 1200 }
+  w.commands = [custom]
+  expect(listCommands(w).filter((item) => item.id === 'lint')).toEqual([custom])
+  expect(resolveCommandRequest(w, { command: 'lint' }).command).toEqual(custom)
+  expect(() => validateLocalCommand(custom)).toThrow('INVALID_COMMAND')
+})
+
+test.each(['pnpm', 'npm'])('内置 %s lint 命令执行项目检查脚本', async (executable) => {
+  await fs.writeFile(
+    path.join(root, 'package.json'),
+    JSON.stringify({ scripts: { lint: 'node lint.cjs' } }),
+  )
+  await fs.writeFile(path.join(root, 'lint.cjs'), 'process.stdout.write("builtin-lint-ok")')
+  const command = executable + '-lint'
+  const w = workspace()
+  w.commands = [
+    ...w.commands!,
+    { id: 'lint', name: '自定义检查', executable: 'pnpm', args: ['run', 'lint'] },
+  ]
+  expect(resolveCommandRequest(w, { command }).command).toMatchObject({
+    executable,
+    args: ['run', 'lint'],
+  })
+  await expect(execute(w, rpc({ command }))).resolves.toMatchObject({
+    exitCode: 0,
+    output: expect.stringContaining('builtin-lint-ok'),
+  })
+})
+
 test('内置 pnpm 命令可以启动项目脚本，包括 Windows 命令启动器', async () => {
   await fs.writeFile(
     path.join(root, 'package.json'),
@@ -213,7 +259,7 @@ test('内置 pnpm 命令可以启动项目脚本，包括 Windows 命令启动�
 /** 长任务使用本地登记的超时，远程 command.run 不允许任意指定超时。 */
 test('普通命令默认一分钟，项目长任务使用独立时限', () => {
   expect(COMMAND_TIMEOUT_MS).toBe(60_000)
-  for (const command of ['build', 'typecheck', 'test'])
+  for (const command of ['build', 'typecheck', 'test', 'lint', 'pnpm-lint', 'npm-lint'])
     expect(resolveCommandRequest(workspace(), { command }).command.timeoutMs).toBe(600_000)
   expect(resolveCommandRequest(workspace(), { command: 'format' }).command.timeoutMs).toBe(120_000)
   expect(

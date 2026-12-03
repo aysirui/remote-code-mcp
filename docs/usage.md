@@ -117,7 +117,7 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 ```
 
 ```json
-{ "workspaceId": "你的工作区 ID", "executable": "pnpm", "args": ["run", "lint"] }
+{ "workspaceId": "你的工作区 ID", "executable": "pnpm", "args": ["run", "check"] }
 ```
 
 第一种形式选择内置或本机登记命令，不能覆盖其固定参数。第二种形式请求临时命令，审批后也不会自动登记。命令执行需要工作区写权限，未知命令 ID 会被拒绝。
@@ -130,7 +130,19 @@ Git 暂存、提交和高危递归删除保留强制审批；临时命令也需�
 
 审批展示完整程序、参数、工作目录及风险。命令以 Runtime 账号权限执行，没有文件系统、网络或 CPU / 内存隔离；审批不能保证项目脚本和依赖内容不变。Git 操作使用独立工具，不通过 `command_run` 执行。
 
-普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test` 各 10 分钟，`format` 为 2 分钟。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
+内置任务支持 pnpm、npm、Yarn 和 Bun，统一使用 `<包管理器>-<任务>` 作为命令 ID，执行对应的 `<包管理器> run <任务>`：
+
+| 任务     | pnpm             | npm             | Yarn             | Bun             |
+| -------- | ---------------- | --------------- | ---------------- | --------------- |
+| 类型检查 | `pnpm-typecheck` | `npm-typecheck` | `yarn-typecheck` | `bun-typecheck` |
+| 运行测试 | `pnpm-test`      | `npm-test`      | `yarn-test`      | `bun-test`      |
+| 项目构建 | `pnpm-build`     | `npm-build`     | `yarn-build`     | `bun-build`     |
+| 代码检查 | `pnpm-lint`      | `npm-lint`      | `yarn-lint`      | `bun-lint`      |
+| 格式化   | `pnpm-format`    | `npm-format`    | `yarn-format`    | `bun-format`    |
+
+按项目实际使用的包管理器选择命令，本机须已安装对应工具，且项目须定义相应脚本。无前缀 ID（如 `build`、`lint`）默认使用 pnpm，以兼容原有调用；已存在的同名自定义命令仍优先使用其原定义，不允许新增与内置 ID 重名的登记项。不自动安装包管理器、不自动切换执行失败的命令，也不自动添加 `--fix`。同一任务的不同包管理器共用 Console 超时配置。
+
+普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
 
 Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
 

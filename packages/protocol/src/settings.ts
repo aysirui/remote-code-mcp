@@ -27,6 +27,7 @@ export const runtimeSettingDefinitions = {
   buildTimeoutMs: { default: 600000, min: 1000, max: 1200000, label: '构建超时' },
   testTimeoutMs: { default: 600000, min: 1000, max: 1200000, label: '测试超时' },
   typecheckTimeoutMs: { default: 600000, min: 1000, max: 1200000, label: '类型检查超时' },
+  lintTimeoutMs: { default: 600000, min: 1000, max: 1200000, label: '代码检查超时' },
   formatTimeoutMs: { default: 120000, min: 1000, max: 1200000, label: '格式化超时' },
   fileListMaxEntries: { default: 500, min: 10, max: 2000, label: '目录列表上限' },
   /** 文件变更检查预算包含目标本身；审批阈值只能收紧。 */

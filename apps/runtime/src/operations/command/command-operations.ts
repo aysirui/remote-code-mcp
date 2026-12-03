@@ -20,36 +20,35 @@ import { policyForOperation } from '../../workspace/state'
 
 import { commandExecutionProvider } from './command-provider'
 
-/** 内置命令只保留项目任务；所有 Git 操作必须通过独立 Git 工具域执行。 */
-const builtins: Record<string, LocalCommand> = {
-  typecheck: {
-    id: 'typecheck',
-    name: '类型检查',
-    executable: 'pnpm',
-    args: ['run', 'typecheck'],
-    timeoutMs: DEFAULT_SETTINGS.typecheckTimeoutMs,
-  },
-  test: {
-    id: 'test',
-    name: '运行测试',
-    executable: 'pnpm',
-    args: ['run', 'test'],
-    timeoutMs: DEFAULT_SETTINGS.testTimeoutMs,
-  },
-  build: {
-    id: 'build',
-    name: '项目构建',
-    executable: 'pnpm',
-    args: ['run', 'build'],
-    timeoutMs: DEFAULT_SETTINGS.buildTimeoutMs,
-  },
-  format: {
-    id: 'format',
-    name: '格式化代码',
-    executable: 'pnpm',
-    args: ['run', 'format'],
-    timeoutMs: DEFAULT_SETTINGS.formatTimeoutMs,
-  },
+/** 内置任务共享名称及超时配置，不因包管理器不同而重复定义。 */
+const builtinTasks = {
+  typecheck: { name: '类型检查', timeoutKey: 'typecheckTimeoutMs' },
+  test: { name: '运行测试', timeoutKey: 'testTimeoutMs' },
+  build: { name: '项目构建', timeoutKey: 'buildTimeoutMs' },
+  lint: { name: '代码检查', timeoutKey: 'lintTimeoutMs' },
+  format: { name: '格式化代码', timeoutKey: 'formatTimeoutMs' },
+} as const
+
+/** 只允许固定的包管理器及项目脚本组合；Git 操作仍由独立工具处理。 */
+const packageManagers = ['pnpm', 'npm', 'yarn', 'bun'] as const
+const builtins: Record<string, LocalCommand> = {}
+const builtinTimeoutKeys: Record<string, keyof RuntimeSettings> = {}
+
+for (const [task, definition] of Object.entries(builtinTasks)) {
+  for (const executable of packageManagers) {
+    const id = `${executable}-${task}`
+    builtins[id] = {
+      id,
+      name: `${definition.name}（${executable}）`,
+      executable,
+      args: ['run', task],
+      timeoutMs: DEFAULT_SETTINGS[definition.timeoutKey],
+    }
+    builtinTimeoutKeys[id] = definition.timeoutKey
+  }
+  // 无前缀 ID 保持原有 pnpm 执行语义；历史自定义同名命令优先。
+  builtins[task] = { ...builtins[`pnpm-${task}`], id: task, name: definition.name }
+  builtinTimeoutKeys[task] = definition.timeoutKey
 }
 
 /** 将程序和参数按原顺序显示为一行；有空格或特殊字符的参数以引号区分，不作为 Shell 脚本执行。 */
@@ -59,8 +58,8 @@ export function formatApprovalCommand(executable: string, args: readonly string[
     .join(' ')
 }
 
-/** 自定义登记命令通过本地管理接口保存；远程临时命令不写入注册表。 */
-export function validateLocalCommand(input: unknown): LocalCommand {
+/** 自定义登记命令通过本地管理接口保存；仅加载历史登记项时允许与新增内置 ID 同名。远程临时命令不写入注册表。 */
+export function validateLocalCommand(input: unknown, existing = false): LocalCommand {
   if (!input || typeof input !== 'object') throw Error('INVALID_COMMAND')
   const data = input as Record<string, unknown>
   const id = data.id,
@@ -71,7 +70,7 @@ export function validateLocalCommand(input: unknown): LocalCommand {
   if (
     typeof id !== 'string' ||
     !/^[a-z][a-z0-9_-]{1,39}$/.test(id) ||
-    id in builtins ||
+    (!existing && Object.hasOwn(builtins, id)) ||
     typeof name !== 'string' ||
     !name.trim() ||
     name.length > 80 ||
@@ -108,7 +107,9 @@ export function validateLocalCommand(input: unknown): LocalCommand {
 
 /** 只向 AI 提供命令元数据，不返回本地工作区根路径或私有凭据。 */
 export function listCommands(w: LocalWorkspace): LocalCommand[] {
-  return [...Object.values(builtins), ...(w.commands || []).map(validateLocalCommand)]
+  const custom = (w.commands || []).map((command) => validateLocalCommand(command, true))
+  const customIds = new Set(custom.map((command) => command.id))
+  return [...Object.values(builtins).filter((command) => !customIds.has(command.id)), ...custom]
 }
 
 /** 根据命令 ID 查找本机登记项；未知 ID 必须改用临时命令形式提供完整程序和参数。 */
@@ -184,16 +185,15 @@ export async function runCheckedCommand(
   if (commandRequiresApproval(w, input) && approvalResourceHash !== commandFingerprint(selected))
     throw Error('COMMAND_APPROVAL_REQUIRED')
   // 内置命令使用 Console 配置，自定义登记命令仍优先尊重本机显式超时。
-  const builtinTimeouts: Record<string, number> = {
-    typecheck: settings.typecheckTimeoutMs,
-    test: settings.testTimeoutMs,
-    build: settings.buildTimeoutMs,
-    format: settings.formatTimeoutMs,
-  }
-  const configuredTimeout =
-    'command' in input && Object.hasOwn(builtins, input.command)
-      ? builtinTimeouts[input.command]
-      : (selected.timeoutMs ?? settings.commandTimeoutMs)
+  const timeoutKey =
+    'command' in input &&
+    Object.hasOwn(builtins, input.command) &&
+    !w.commands?.some((command) => command.id === input.command)
+      ? builtinTimeoutKeys[input.command]
+      : undefined
+  const configuredTimeout = timeoutKey
+    ? settings[timeoutKey]
+    : (selected.timeoutMs ?? settings.commandTimeoutMs)
   const effectiveTimeoutMs = timeoutMs ?? configuredTimeout
   if (
     !Number.isSafeInteger(effectiveTimeoutMs) ||

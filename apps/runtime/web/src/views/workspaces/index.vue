@@ -27,6 +27,8 @@ const {
   pickDir,
   addWorkspace,
   changePolicy,
+  changeAllPolicies,
+  policyBusy,
   commandWorkspace,
   commandId,
   commandName,
@@ -135,13 +137,54 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
           </el-dropdown>
         </div>
         <div class="workspace-card-footer">
+          <div class="workspace-policy-toolbar">
+            <strong class="workspace-field-label">权限策略</strong>
+            <div class="workspace-policy-actions">
+              <el-button
+                plain
+                type="warning"
+                size="small"
+                :disabled="
+                  !w.authorized ||
+                  policyBusy.has(w.id) ||
+                  permissions.every((item) => w.policies[item.key] === 'deny')
+                "
+                @click="changeAllPolicies(w, 'deny')">
+                全部禁止
+              </el-button>
+              <el-button
+                plain
+                type="primary"
+                size="small"
+                :disabled="
+                  !w.authorized ||
+                  policyBusy.has(w.id) ||
+                  permissions.every((item) => w.policies[item.key] === 'approval')
+                "
+                @click="changeAllPolicies(w, 'approval')">
+                全部审批
+              </el-button>
+              <el-button
+                plain
+                type="danger"
+                size="small"
+                :disabled="
+                  !w.authorized ||
+                  policyBusy.has(w.id) ||
+                  permissions.every((item) => w.policies[item.key] === 'allow')
+                "
+                @click="changeAllPolicies(w, 'allow')">
+                全部允许
+              </el-button>
+            </div>
+          </div>
           <div class="workspace-policy-grid">
             <div v-for="permission in permissions" :key="permission.key" class="policy-item">
               <strong class="workspace-field-label">{{ permission.name }}</strong>
               <span class="workspace-policy-description">{{ permission.description }}</span>
               <el-select
                 :model-value="w.policies[permission.key]"
-                :disabled="!w.authorized"
+                :disabled="!w.authorized || policyBusy.has(w.id)"
                 :aria-label="permission.name + '权限策略'"
                 size="small"
                 class="workspace-policy-select"
@@ -383,12 +426,30 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   background: #fafbfe;
   border-top: 1px solid #edf0f5;
 }
+.workspace-policy-toolbar {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.workspace-policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace-policy-actions .el-button {
+  margin: 0;
+  height: 28px;
+}
 .workspace-policy-grid {
   display: grid;
   flex: 1 1 100%;
   min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 .policy-item {
   display: flex;

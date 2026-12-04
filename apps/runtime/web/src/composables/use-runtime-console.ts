@@ -215,6 +215,8 @@ export function useRuntimeConsole() {
     addWorkspace,
 
     changePolicy,
+    changeAllPolicies,
+    policyBusy,
     showCommandForm,
     addCommand,
     deleteCommand,
@@ -279,6 +281,8 @@ export function useRuntimeConsole() {
     addWorkspace,
 
     changePolicy,
+    changeAllPolicies,
+    policyBusy,
     commandWorkspace,
     commandId,
     commandName,

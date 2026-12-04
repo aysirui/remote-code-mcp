@@ -74,10 +74,6 @@ input {
   padding: 24px;
   box-shadow: 0 1px 2px #20293903;
 }
-.el-button {
-  font-weight: 500;
-  min-height: 34px;
-}
 .el-button--primary {
   --el-button-hover-bg-color: #1d4ed8;
 }

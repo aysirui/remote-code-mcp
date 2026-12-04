@@ -75,9 +75,12 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
       </el-table-column>
       <el-table-column label="操作" width="120" fixed="right">
         <template #default="{ row }">
-          <router-link :to="{ name: 'settings', query: { workspace: row.id } }">
+          <el-button
+            link
+            type="primary"
+            @click="$router.push({ name: 'settings', query: { workspace: row.id } })">
             运行配置
-          </router-link>
+          </el-button>
         </template>
       </el-table-column>
     </el-table>

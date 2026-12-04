@@ -15,6 +15,7 @@ export function useWorkspaces(
   refresh: () => Promise<void>,
   reportError: (error: unknown) => void,
 ) {
+  const policyBusy = ref(new Set<string>())
   const folder = ref('')
   const folderName = ref('')
   const showAdd = ref(false)
@@ -97,35 +98,58 @@ export function useWorkspaces(
     }
   }
 
-  /** 修改五类本地权限中的一项；allow 会展示风险说明并要求再次确认。 */
-  async function changePolicy(
-    w: WorkspaceView,
-    domain: keyof WorkspaceView['policies'],
-    policy: 'deny' | 'approval' | 'allow',
-  ) {
-    if (policy === w.policies[domain]) return
+  /** 批量或单项保存当前服务器的权限；扩大为自动执行时统一确认一次。 */
+  async function updatePolicies(w: WorkspaceView, policies: Partial<WorkspaceView['policies']>) {
+    if (!w.authorized || policyBusy.value.has(w.id)) return
+    const entries = Object.entries(policies) as [
+      keyof WorkspaceView['policies'],
+      WorkspaceView['policies']['command'],
+    ][]
+    const changes = entries.filter(([key, policy]) => w.policies[key] !== policy)
+    if (!changes.length) return
+    policyBusy.value.add(w.id)
     try {
-      if (policy === 'allow') {
-        const description =
-          domain === 'command'
-            ? '所有合法命令将自动执行，危险命令始终拒绝。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。'
-            : domain.startsWith('file')
-              ? '文件工具将在不逐次确认的情况下执行；路径及安全禁止规则仍然生效。'
-              : 'Git 工具将在不逐次确认的情况下执行；Git 固定子命令及环境隔离仍然生效。'
-        await ElMessageBox.confirm(description, '确认设为完全允许', {
+      if (changes.some(([, policy]) => policy === 'allow')) {
+        const description = changes.some(([key, policy]) => key === 'command' && policy === 'allow')
+          ? '所选权限下的合法操作将自动执行。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。安全禁止规则仍然生效。'
+          : '所选权限下的合法操作将不再逐次确认，安全禁止规则仍然生效。'
+        await ElMessageBox.confirm(description, `确认允许 ${w.name} 的操作`, {
           type: 'warning',
           confirmButtonText: '确认允许',
         })
       }
+      if (status.value.serverId !== w.serverId) return
       await api('workspaces/' + w.id, 'PATCH', {
         serverId: w.serverId,
-        policies: { [domain]: policy },
+        policies: Object.fromEntries(changes),
       })
       await refresh()
       ElMessage.success('权限策略已更新')
     } catch (error: unknown) {
       reportError(error)
+    } finally {
+      policyBusy.value.delete(w.id)
     }
+  }
+
+  /** 修改单项权限，沿用统一的确认及保存逻辑。 */
+  function changePolicy(
+    w: WorkspaceView,
+    domain: keyof WorkspaceView['policies'],
+    policy: WorkspaceView['policies']['command'],
+  ) {
+    return updatePolicies(w, { [domain]: policy })
+  }
+
+  /** 一次设置五类权限，不改变工作区启用状态或服务器授权。 */
+  function changeAllPolicies(w: WorkspaceView, policy: WorkspaceView['policies']['command']) {
+    return updatePolicies(w, {
+      fileRead: policy,
+      fileWrite: policy,
+      gitRead: policy,
+      gitWrite: policy,
+      command: policy,
+    })
   }
 
   /** 打开当前工作区的本地命令登记表单，远程 AI 无法编辑命令定义。 */
@@ -206,6 +230,8 @@ export function useWorkspaces(
     pickDir,
     addWorkspace,
     changePolicy,
+    changeAllPolicies,
+    policyBusy,
     showCommandForm,
     addCommand,
     deleteCommand,

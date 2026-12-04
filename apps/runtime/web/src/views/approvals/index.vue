@@ -215,9 +215,8 @@ function formatBytes(bytes: number) {
 <style scoped>
 .approval-page {
   width: 100%;
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 8px 0 36px;
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
   color: #182230;
 }
@@ -596,14 +595,10 @@ function formatBytes(bytes: number) {
   text-align: center;
 }
 @media (max-width: 620px) {
-  .approval-page {
-    padding-top: 0;
-  }
   .approval-heading h1 {
     font-size: 21px;
   }
   .approval-heading p {
-    max-width: 270px;
     line-height: 1.55;
   }
   .approval-card {

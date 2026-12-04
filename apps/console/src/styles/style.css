@@ -25,12 +25,13 @@ input {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  /* 由页面承担横向滚动，避免破坏侧栏 sticky 定位。 */
 }
 .sidebar {
   width: 236px;
   background: #101827;
   color: #cbd5e1;
-  padding: 24px 14px;
+  padding: 24px 16px;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -39,8 +40,8 @@ input {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
+  gap: 12px;
+  padding: 4px 12px;
   color: #fff;
   font-size: 17px;
   font-weight: 750;
@@ -56,13 +57,13 @@ input {
 }
 .nav {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 .nav a {
   display: flex;
-  gap: 11px;
+  gap: 12px;
   align-items: center;
-  padding: 11px 14px;
+  padding: 12px 16px;
   border-radius: var(--ui-radius-control);
   text-decoration: none;
   color: #aebdd2;
@@ -86,7 +87,7 @@ input {
 }
 .content {
   flex: 1;
-  min-width: 0;
+  min-width: var(--ui-content-min-width);
 }
 .topbar {
   height: 70px;
@@ -95,18 +96,17 @@ input {
   align-items: center;
   border-bottom: 1px solid #e7ebf2;
   background: white;
-  padding: 0 36px;
+  padding: 0 32px;
 }
 .page {
-  padding: 34px 36px;
-  max-width: 1500px;
-  margin: auto;
+  width: 100%;
+  padding: 24px 24px 32px;
 }
 .pagehead {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
   gap: 16px;
 }
 .pagehead h1 {
@@ -127,13 +127,13 @@ input {
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
   margin-bottom: 24px;
 }
 .stat-number {
   font-size: 31px;
   font-weight: 750;
-  margin-top: 15px;
+  margin-top: 16px;
 }
 .stat-label {
   color: #748296;
@@ -151,14 +151,14 @@ input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 15px;
+  gap: 16px;
 }
 .device-row {
   display: flex;
-  gap: 15px;
+  gap: 16px;
   align-items: center;
   border-bottom: 1px solid #eff1f5;
-  padding: 18px 0;
+  padding: 16px 0;
 }
 .device-row:last-child {
   border-bottom: 0;
@@ -204,7 +204,7 @@ input {
 .auth-form {
   display: grid;
   place-items: center;
-  padding: 30px;
+  padding: 32px;
 }
 .auth-box {
   max-width: 410px;
@@ -231,7 +231,7 @@ input {
   letter-spacing: -0.5px;
 }
 .auth-fields {
-  margin-top: 28px;
+  margin-top: 24px;
 }
 .auth-fields .el-form-item {
   margin-bottom: 20px;
@@ -255,7 +255,7 @@ input {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .auth-box .el-button.auth-submit,
 .auth-box .el-button.auth-secondary {
@@ -265,7 +265,7 @@ input {
 }
 .auth-fields > .el-button.auth-submit {
   width: 100%;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   min-height: 46px;
 }
 .auth-form {
@@ -302,7 +302,7 @@ input {
   }
   .sidebar {
     width: 70px;
-    padding: 22px 8px;
+    padding: 24px 8px;
   }
   .sidebar .label,
   .sidebar .brand-text,
@@ -391,7 +391,7 @@ input {
 }
 .auth-art h1 {
   max-width: 570px;
-  margin: 20px 0 28px;
+  margin: 20px 0 24px;
   font-size: clamp(34px, 3.5vw, 52px);
   line-height: 1.2;
   letter-spacing: -0.04em;
@@ -403,10 +403,10 @@ input {
 }
 .auth-trust {
   display: inline-flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
-  margin-top: 42px;
-  padding: 10px 14px;
+  margin-top: 40px;
+  padding: 12px 16px;
   border: 1px solid rgba(170, 194, 242, 0.2);
   border-radius: 30px;
   color: #d6e6ff;
@@ -445,7 +445,7 @@ input {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 24px;
   font-size: 13px;
   color: #748398;
@@ -453,7 +453,7 @@ input {
 @media (max-width: 900px) {
   .auth-form {
     min-height: 100vh;
-    padding: 28px 22px;
+    padding: 24px 24px;
   }
 }
 
@@ -468,13 +468,13 @@ input {
   border-right: 1px solid var(--ui-line);
   color: var(--ui-ink);
   padding: 24px 12px 16px;
-  gap: 28px;
+  gap: 24px;
 }
 .brand {
   color: var(--ui-ink);
   font-size: 16px;
-  padding: 0 10px;
-  gap: 10px;
+  padding: 0 12px;
+  gap: 12px;
   letter-spacing: -0.02em;
 }
 .brand-mark {
@@ -511,7 +511,7 @@ input {
 .nav a {
   color: #526074;
   font-size: 13px;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border-radius: var(--ui-radius-control);
 }
 .nav a:hover {
@@ -529,7 +529,7 @@ input {
 .sidebar-footer {
   color: var(--ui-muted);
   border-top-color: var(--ui-line);
-  padding: 16px 10px 0;
+  padding: 16px 12px 0;
   font-size: 11px;
 }
 .security-dot {
@@ -538,7 +538,7 @@ input {
   height: 6px;
   border-radius: 50%;
   background: #16815c;
-  margin-right: 6px;
+  margin-right: 8px;
 }
 .topbar {
   height: 60px;
@@ -570,10 +570,6 @@ input {
   white-space: nowrap;
   font-size: 12px;
 }
-.page {
-  padding: 24px 24px 32px;
-  max-width: 1440px;
-}
 .pagehead {
   margin-bottom: 24px;
   align-items: center;
@@ -582,7 +578,7 @@ input {
   font-size: 23px;
   font-weight: 650;
   letter-spacing: -0.025em;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .muted {
   font-size: 13px;
@@ -623,7 +619,7 @@ input {
 }
 .stat-number {
   font-size: 28px;
-  margin-top: 6px;
+  margin-top: 8px;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
@@ -632,7 +628,7 @@ input {
   font-size: 12px;
 }
 .notice {
-  padding: 14px 16px;
+  padding: 16px 16px;
   margin-bottom: 20px;
 }
 .device-row {
@@ -697,13 +693,17 @@ input {
 @media (max-width: 760px) {
   .app-shell {
     flex-direction: column;
+    align-items: flex-start;
+  }
+  .content {
+    width: 100%;
   }
   .sidebar {
     position: static;
     display: flex;
     width: 100%;
     height: auto;
-    padding: 14px 16px 10px;
+    padding: 16px 16px 12px;
     gap: 12px;
     border-right: 0;
     border-bottom: 1px solid var(--ui-line);
@@ -725,7 +725,7 @@ input {
   }
   .nav a {
     flex: 0 0 auto;
-    padding: 9px 12px;
+    padding: 8px 12px;
   }
   .topbar {
     height: 52px;

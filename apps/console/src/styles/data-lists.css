@@ -26,13 +26,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 24px;
+  padding: 16px 24px;
   border-bottom: 1px solid #edf0f4;
 }
 .data-list-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 .data-list-title h2 {
   margin: 0;
@@ -41,7 +41,7 @@
   font-weight: 600;
 }
 .data-list-count {
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 5px;
   background: #f1f3f7;
   color: #586579;
@@ -52,7 +52,7 @@
 .data-list-order {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: #657185;
   font-size: 12px;
 }
@@ -157,7 +157,7 @@
 .record-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 3px 8px;
   border: 1px solid transparent;
   border-radius: 5px;
@@ -227,7 +227,7 @@
 .record-table .el-button.is-text {
   min-height: 30px;
   height: 30px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   font-size: 12px;
 }
 .record-detail-button {
@@ -259,7 +259,7 @@
   box-shadow: 0 2px 3px #20293904;
 }
 .data-list-empty h3 {
-  margin: 0 0 7px;
+  margin: 0 0 8px;
   color: #364458;
   font-size: 14px;
   font-weight: 550;
@@ -273,14 +273,14 @@
   overflow-wrap: anywhere;
 }
 .data-list-empty .el-button {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .data-list-skeleton {
   padding: 32px 24px;
 }
 .data-list-panel .list-footer {
   border-top: 1px solid #edf0f4;
-  padding: 14px 24px;
+  padding: 16px 24px;
   min-height: 64px;
   background: #fff;
 }
@@ -342,13 +342,13 @@
   margin: 0;
 }
 .record-detail-list > div {
-  padding: 14px 0;
+  padding: 16px 0;
   border-bottom: 1px solid #edf0f4;
 }
 .record-detail-list dt {
   color: #687488;
   font-size: 12px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .record-detail-list dd {
   display: flex;
@@ -381,7 +381,7 @@
   }
   .data-list-empty {
     min-height: 260px;
-    padding: 36px 24px;
+    padding: 32px 24px;
   }
   .data-list-panel .list-footer {
     padding: 12px 16px;

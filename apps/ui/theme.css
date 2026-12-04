@@ -2,6 +2,8 @@
 
 /* 两端共享的工作台设计变量，状态色保留明确语义。 */
 :root {
+  /* 工作台内容区低于此宽度时允许横向滚动，不再压缩布局。 */
+  --ui-content-min-width: 960px;
   --ui-bg: #f5f6f8;
   --ui-surface: #ffffff;
   --ui-nav: #f8f9fb;
@@ -96,7 +98,7 @@ input {
   font-weight: 600;
 }
 .el-table td.el-table__cell {
-  padding: 13px 0;
+  padding: 12px 0;
 }
 .el-table .cell {
   line-height: 1.6;
@@ -105,7 +107,7 @@ input {
   min-height: 160px;
 }
 .el-empty {
-  padding: 36px 0;
+  padding: 32px 0;
 }
 .el-empty__image {
   width: 84px !important;

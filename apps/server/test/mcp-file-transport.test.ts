@@ -24,8 +24,8 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
   const workspace = {
     id: randomUUID(),
     deviceId: 'device',
-    localRead: true,
-    localWrite: true,
+    localFileReadPolicy: 'allow',
+    localFileWritePolicy: 'allow',
     settings: { fileBinaryLimitBytes: 8 * 1024 * 1024 },
   }
   const device = { id: workspace.deviceId, userId: 'owner', status: 'active' }

@@ -304,7 +304,7 @@ watch(url, load, { immediate: true })
       </footer>
     </template>
   </div>
-  <p class="settings-note">配置保存后对后续工具调用生效，不改变 Runtime 本地授权及强制审批规则。</p>
+  <p class="settings-note">配置保存后对后续工具调用生效，不改变 Runtime 本地权限及安全规则。</p>
 </template>
 
 <style scoped>

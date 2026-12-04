@@ -19,6 +19,8 @@ import { gitApprovalContext } from '../operations/git/git-operations'
 import { assertSafeRelativePath, resolveSafe } from '../workspace/path-safety'
 import type { LocalWorkspace } from '../workspace/state'
 
+import { fileApprovalFingerprint } from './approval-verification'
+
 /** 本地审批页面可展示的完整任务；不会把此对象上传或落库。 */
 export interface WriteApprovalInfo {
   id: string
@@ -113,7 +115,7 @@ export class WriteApprovalQueue {
     )
   }
 
-  /** 远程写入请求进入本地审批队列，超时自动拒绝。 */
+  /** 需要确认的远程请求进入本地审批队列，超时自动拒绝。 */
   async request(
     req: RpcRequest,
     workspace: LocalWorkspace,
@@ -153,6 +155,7 @@ export class WriteApprovalQueue {
       externalDetails = `路径：${payload.path}\n${preview}`
     } else if (req.operation === 'file.move') {
       const payload = ToolInputs['file.move'].parse(req.payload)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.from)
       pathLabel = payload.from + ' → ' + payload.to
       preview = '移动或重命名本地文件/目录，不覆盖目标'
       externalDetails = `源路径：${payload.from}\n目标路径：${payload.to}\n${preview}`
@@ -169,10 +172,10 @@ export class WriteApprovalQueue {
         : '删除文件或空目录（不可撤销）'
       externalDetails = `路径：${payload.path}\n${preview}\n影响项数：${itemCount}`
     } else if (req.operation === 'command.run') {
-      const { command: selected, registered, risk } = commandDecision(workspace, req.payload)
+      const { command: selected, registered } = commandDecision(workspace, req.payload)
       resourceHash = commandFingerprint(selected)
       const text = formatApprovalCommand(selected.executable, selected.args)
-      const reason = risk === 'approval' ? '高风险命令，必须人工确认' : '工作区策略要求人工确认'
+      const reason = '工作区策略要求人工确认'
       command = { text, cwd: workspace.root, registered, reason }
       // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
       externalDetails = [
@@ -183,21 +186,25 @@ export class WriteApprovalQueue {
       ].join('\n')
     } else if (req.operation === 'file.list') {
       const payload = ToolInputs['file.list'].parse(req.payload)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
       pathLabel = payload.path
       preview = '读取目录清单'
       externalDetails = `路径：${payload.path}\n${preview}`
     } else if (req.operation === 'file.stat') {
       const payload = ToolInputs['file.stat'].parse(req.payload)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
       pathLabel = payload.path
       preview = '读取文件属性'
       externalDetails = `路径：${payload.path}\n${preview}`
     } else if (req.operation === 'file.read') {
       const payload = ToolInputs['file.read'].parse(req.payload)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
       pathLabel = payload.path
       preview = payload.mediaPreview ? '预览文件内容' : '读取文件内容'
       externalDetails = `路径：${payload.path}\n${preview}`
     } else if (req.operation === 'file.search') {
       const payload = ToolInputs['file.search'].parse(req.payload)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
       pathLabel = payload.path
       preview = '在工作区内搜索文本：' + payload.query
       externalDetails = `路径：${payload.path}\n搜索词仅本机可见。`

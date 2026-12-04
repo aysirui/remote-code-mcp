@@ -202,11 +202,13 @@ export const ToolInputs = {
   }),
   'file.delete': z.object({
     path: z.string().min(1).max(500).describe('待删除文件或目录的工作区相对路径'),
-    /** 目录默认只允许删除空目录；递归删除按本机策略和真实目录项数量决定审批。 */
+    /** 目录默认只允许删除空目录；递归删除超过目录项安全上限时直接拒绝。 */
     recursive: z
       .boolean()
       .default(false)
-      .describe('是否递归删除目录，默认 false；递归删除遵循本机风险评估与审批规则'),
+      .describe(
+        '是否递归删除目录，默认 false；递归删除超过目录项安全上限时直接拒绝，其余按文件修改策略执行',
+      ),
     expectedSha256: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

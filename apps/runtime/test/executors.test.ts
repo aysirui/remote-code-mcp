@@ -10,8 +10,13 @@ const ws = () => ({
   id: 'test',
   name: 'test',
   root: dir,
-  permissions: { read: true, write: false },
-  policies: { file: 'allow', git: 'allow', command: 'approval' } as const,
+  policies: {
+    fileRead: 'allow',
+    fileWrite: 'deny',
+    gitRead: 'allow',
+    gitWrite: 'allow',
+    command: 'approval',
+  } as const,
   enabled: true,
 })
 beforeEach(async () => {
@@ -29,7 +34,7 @@ test('reads and hashes file', async () => {
     kind: 'request',
     id: 'x',
     workspaceId: 'test',
-    version: 1,
+    version: 2,
     operation: 'file.read',
     payload: { path: 'README.md' },
     deadlineAt: Date.now() + 1000,
@@ -43,12 +48,12 @@ test('denies write in read-only workspace', async () => {
       kind: 'request',
       id: 'x',
       workspaceId: 'test',
-      version: 1,
+      version: 2,
       operation: 'file.write',
       payload: { path: 'README.md', content: 'hacked' },
       deadlineAt: Date.now() + 1000,
     }),
-  ).rejects.toThrow('PERMISSION_DENIED')
+  ).rejects.toThrow('POLICY_DENIED')
 })
 
 test('搜索通过文件执行器递归匹配文本，并跳过敏感和超限文件', async () => {
@@ -60,7 +65,7 @@ test('搜索通过文件执行器递归匹配文本，并跳过敏感和超限�
     kind: 'request',
     id: 'search',
     workspaceId: 'test',
-    version: 1,
+    version: 2,
     operation: 'file.search',
     payload: { path: '.', query: 'hello' },
     deadlineAt: Date.now() + 10000,

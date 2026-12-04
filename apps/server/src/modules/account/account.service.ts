@@ -4,6 +4,7 @@ import {
   resolveRuntimeSettings,
   runtimeSettingDefinitions,
   RuntimeSettingsOverrideSchema,
+  storedRuntimeSettings,
 } from '@rcm/protocol'
 
 import { Store } from '../../infrastructure/database/store'
@@ -25,7 +26,7 @@ export class AccountService {
     const stored = await this.repository.settings(userId, workspaceId)
     if (!stored) throw new NotFoundException()
     return {
-      overrides: (workspaceId ? stored.workspace : stored.user) ?? {},
+      overrides: storedRuntimeSettings(workspaceId ? stored.workspace : stored.user),
       inherited: resolveRuntimeSettings(workspaceId ? stored.user : undefined),
       effective: resolveRuntimeSettings(stored.user, stored.workspace),
       definitions: runtimeSettingDefinitions,
@@ -64,11 +65,12 @@ export class AccountService {
       deviceId: w.deviceId,
       name: w.name,
       enabled: w.localEnabled,
-      read: w.localEnabled && w.localRead,
-      write: w.localEnabled && w.localRead && w.localWrite,
+
       policies: {
-        file: w.localFilePolicy,
-        git: w.localGitPolicy,
+        fileRead: w.localFileReadPolicy,
+        fileWrite: w.localFileWritePolicy,
+        gitRead: w.localGitReadPolicy,
+        gitWrite: w.localGitWritePolicy,
         command: w.localCommandPolicy,
       },
     }))

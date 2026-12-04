@@ -50,6 +50,13 @@
       "when": 1796012452439,
       "tag": "0006_amusing_randall_flagg",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1796371419187,
+      "tag": "0007_workspace_access_policies",
+      "breakpoints": true
     }
   ]
 }

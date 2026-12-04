@@ -3,6 +3,7 @@ import {
   index,
   int,
   json,
+  mysqlEnum,
   mysqlTable,
   primaryKey,
   text,
@@ -147,13 +148,26 @@ export const workspaces = mysqlTable(
     name: varchar('name', { length: 128 }).notNull(),
     /** 工作区运行配置覆盖项，不参与设备权限同步。 */
     settings: json('settings').$type<Partial<RuntimeSettings>>(),
-    localRead: boolean('local_read').notNull().default(true),
-    localWrite: boolean('local_write').notNull().default(false),
-    localFilePolicy: varchar('local_file_policy', { length: 16 }).notNull().default('approval'),
-    localGitPolicy: varchar('local_git_policy', { length: 16 }).notNull().default('allow'),
-    localCommandPolicy: varchar('local_command_policy', { length: 16 })
+    /** 浏览、读取、搜索和预览的本地策略；待 Runtime 同步时默认禁止。 */
+    localFileReadPolicy: mysqlEnum('local_file_read_policy', ['deny', 'approval', 'allow'])
       .notNull()
-      .default('approval'),
+      .default('deny'),
+    /** 创建、写入、移动和删除的本地策略；待 Runtime 同步时默认禁止。 */
+    localFileWritePolicy: mysqlEnum('local_file_write_policy', ['deny', 'approval', 'allow'])
+      .notNull()
+      .default('deny'),
+    /** 状态、差异和提交历史的本地策略；待 Runtime 同步时默认禁止。 */
+    localGitReadPolicy: mysqlEnum('local_git_read_policy', ['deny', 'approval', 'allow'])
+      .notNull()
+      .default('deny'),
+    /** 暂存和本地提交的本地策略；待 Runtime 同步时默认禁止。 */
+    localGitWritePolicy: mysqlEnum('local_git_write_policy', ['deny', 'approval', 'allow'])
+      .notNull()
+      .default('deny'),
+    /** 命令清单和执行的本地策略。使用新数据库列，存量工作区同步前默认禁止。 */
+    localCommandPolicy: mysqlEnum('local_command_execution_policy', ['deny', 'approval', 'allow'])
+      .notNull()
+      .default('deny'),
     localEnabled: boolean('local_enabled').notNull().default(true),
   },
   (t) => [index('ws_owner_idx').on(t.userId, t.deviceId)],

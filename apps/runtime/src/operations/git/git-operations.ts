@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { DEFAULT_SETTINGS, type RuntimeSettings } from '@rcm/protocol'
+import { DEFAULT_SETTINGS, GitCommitReceiptSchema, type RuntimeSettings } from '@rcm/protocol'
 
 import { measureFile } from '../../workspace/io'
 import { assertSafeRelativePath, isSensitive, resolveSafe } from '../../workspace/path-safety'
@@ -44,6 +44,7 @@ const gitEnv = () => ({
   GIT_CONFIG_GLOBAL: nullDevice,
   GIT_OPTIONAL_LOCKS: '0',
   GIT_PAGER: 'cat',
+  LC_ALL: 'C',
   GIT_TERMINAL_PROMPT: '0',
   GIT_ATTR_NOSYSTEM: '1',
 })
@@ -51,7 +52,7 @@ const gitEnv = () => ({
 const inside = (root: string, item: string) => item === root || item.startsWith(root + path.sep)
 
 /** Git 仓库必须恰好位于授权工作区根目录，且 .git 元数据不得指向工作区外。 */
-async function assertWorkspaceGitRoot(workspace: LocalWorkspace) {
+export async function assertWorkspaceGitRoot(workspace: LocalWorkspace) {
   const root = await resolveSafe(workspace, '.')
   const [top, gitDir] = await Promise.all([
     exec('git', [...gitArgs, 'rev-parse', '--show-toplevel'], {
@@ -357,6 +358,7 @@ export async function gitCommit(
   message: string,
   expectedFingerprint?: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
+  notifyResult = false,
 ) {
   if (typeof message !== 'string' || !message.trim() || message.length > 500)
     throw Error('INVALID_GIT_COMMIT_MESSAGE')
@@ -374,5 +376,26 @@ export async function gitCommit(
     },
   )
   const output = typeof result === 'string' ? result : result.stdout
-  return { committed: snapshot.files, tree: snapshot.tree, output: output.slice(0, 4000) }
+  // Git 的固定英文提交回执包含操作实际写入的引用及短对象 ID。用该 ID 查询完整对象，
+  // 避免提交结束后读取可能已被另一个本地操作移动的 HEAD。
+  const summary = notifyResult && /^\[([^\s\]]+)(?: \(root-commit\))? ([a-f0-9]+)\]/.exec(output)
+  const gitCommitReceipt = summary
+    ? await exec('git', [...gitArgs, 'rev-parse', '--verify', summary[2] + '^{commit}'], {
+        cwd: snapshot.root,
+        env: gitEnv(),
+        timeout: 5000,
+        maxBuffer: 1024,
+      }).then(
+        ({ stdout }) =>
+          GitCommitReceiptSchema.safeParse({ branch: summary[1], hash: stdout.trim() }).data,
+        () => undefined,
+      )
+    : undefined
+  // 读取通知附加信息失败时，已经成功的提交仍返回成功。
+  return {
+    committed: snapshot.files,
+    tree: snapshot.tree,
+    output: output.slice(0, 4000),
+    gitCommitReceipt,
+  }
 }

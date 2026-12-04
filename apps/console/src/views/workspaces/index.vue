@@ -18,7 +18,7 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
 
 <template>
   <div class="notice">
-    工作区的启用状态、读写权限和工具策略统一在对应设备的 Runtime
+    工作区的启用状态和五类权限策略统一在对应设备的 Runtime
     中设置，此处展示最近同步的状态，并可独立调整工具运行限制。
   </div>
   <div class="card table-wrap">
@@ -47,18 +47,23 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
         <template #default="{ row }">
           <div class="policy-stack">
             <div
-              v-for="domain in ['file', 'git', 'command'] as const"
+              v-for="domain in ['fileRead', 'fileWrite', 'gitRead', 'gitWrite', 'command'] as const"
               :key="domain"
               class="policy-row">
-              <span>{{ { file: 'File', git: 'Git', command: 'Command' }[domain] }}</span>
+              <span>
+                {{
+                  {
+                    fileRead: '文件读取',
+                    fileWrite: '文件修改',
+                    gitRead: 'Git 读取',
+                    gitWrite: 'Git 修改',
+                    command: '命令执行',
+                  }[domain]
+                }}
+              </span>
               <span>{{ policyLabels[row.policies[domain]] || '未知策略' }}</span>
             </div>
           </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="读写权限" width="120">
-        <template #default="{ row }">
-          {{ row.read ? (row.write ? '可读写' : '只读') : '无访问权限' }}
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100">

@@ -23,22 +23,21 @@ export const Operations = [
 /** 平台和本地 Runtime 之间共享的操作名称。 */
 export type Operation = (typeof Operations)[number]
 
-/** 会修改工作区或执行本地程序的操作必须具有 Runtime 授予的写权限。 */
-export const operationRequiresWrite = (operation: Operation): boolean =>
-  [
-    'file.write',
-    'file.mkdir',
-    'file.move',
-    'file.delete',
-    'git.add',
-    'git.commit',
-    'command.run',
-  ].includes(operation)
-
-/**
- * Git 暂存和提交始终需要 Runtime 本机逐次确认；
- * 文件删除是否需要审批由 Runtime 根据本地真实目录项数量进行风险评估。
- * Command 是否需要审批由 Runtime 本地 Command 策略决定。
- */
-export const operationRequiresLocalApproval = (operation: Operation): boolean =>
-  ['git.add', 'git.commit'].includes(operation)
+/** 每项操作仅归属一个权限类别；命令清单与执行使用同一策略。 */
+export const operationPolicyKey = {
+  'file.list': 'fileRead',
+  'file.stat': 'fileRead',
+  'file.read': 'fileRead',
+  'file.search': 'fileRead',
+  'file.write': 'fileWrite',
+  'file.mkdir': 'fileWrite',
+  'file.move': 'fileWrite',
+  'file.delete': 'fileWrite',
+  'git.status': 'gitRead',
+  'git.log': 'gitRead',
+  'git.diff': 'gitRead',
+  'git.add': 'gitWrite',
+  'git.commit': 'gitWrite',
+  'command.list': 'command',
+  'command.run': 'command',
+} as const satisfies Record<Operation, keyof import('./workspace').WorkspacePolicies>

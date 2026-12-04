@@ -30,7 +30,7 @@ export const runtimeSettingDefinitions = {
   lintTimeoutMs: { default: 600000, min: 1000, max: 1200000, label: '代码检查超时' },
   formatTimeoutMs: { default: 120000, min: 1000, max: 1200000, label: '格式化超时' },
   fileListMaxEntries: { default: 500, min: 10, max: 2000, label: '目录列表上限' },
-  /** 文件变更检查预算包含目标本身；审批阈值只能收紧。 */
+  /** 文件变更检查预算包含目标本身；递归删除条目上限只能收紧。 */
   fileMutationMaxEntries: { default: 1000, min: 10, max: 10000, label: '移动及删除检查项数上限' },
   fileDeleteSnapshotLimitBytes: {
     default: 64 * 1024 * 1024,
@@ -38,11 +38,11 @@ export const runtimeSettingDefinitions = {
     max: 256 * 1024 * 1024,
     label: '删除快照总字节上限',
   },
-  fileDeleteApprovalThreshold: {
+  fileDeleteMaxEntries: {
     default: 20,
     min: 0,
     max: 20,
-    label: '递归删除强制审批阈值（仅可收紧）',
+    label: '递归删除目录项上限',
   },
   gitStatusLimitBytes: {
     default: 256 * 1024,
@@ -94,12 +94,27 @@ export const RuntimeSettingsSchema = z
   .strict()
 /** 用户和工作区仅保存覆盖项。 */
 export const RuntimeSettingsOverrideSchema = RuntimeSettingsSchema.partial()
+/** 读取持久化覆盖项，保留旧删除阈值的收紧配置并输出新字段名。 */
+export function storedRuntimeSettings(stored?: Partial<RuntimeSettings> | null) {
+  const { fileDeleteApprovalThreshold, ...overrides } = (stored ??
+    {}) as Partial<RuntimeSettings> & {
+    fileDeleteApprovalThreshold?: number
+  }
+  if (overrides.fileDeleteMaxEntries === undefined && fileDeleteApprovalThreshold !== undefined)
+    overrides.fileDeleteMaxEntries = fileDeleteApprovalThreshold
+  return RuntimeSettingsOverrideSchema.parse(overrides)
+}
+
 /** 按系统、用户、工作区顺序计算有效配置。 */
 export function resolveRuntimeSettings(
   user?: Partial<RuntimeSettings> | null,
   workspace?: Partial<RuntimeSettings> | null,
 ): RuntimeSettings {
-  return RuntimeSettingsSchema.parse({ ...DEFAULT_SETTINGS, ...user, ...workspace })
+  return RuntimeSettingsSchema.parse({
+    ...DEFAULT_SETTINGS,
+    ...storedRuntimeSettings(user),
+    ...storedRuntimeSettings(workspace),
+  })
 }
 
 /** RPC 允许后续版本新增字段；缺失字段仍取本机版本默认值，管理接口则严格拒绝未知字段。 */

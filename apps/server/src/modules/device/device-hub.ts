@@ -22,6 +22,7 @@ import {
   type CommandAudit,
   type CommandExecutionInfo,
   formatApprovalCommand,
+  type GitExecutionInfo,
   RPC_MESSAGE_LIMIT_BYTES,
   type RpcRequest,
   type RuntimeSettings,
@@ -430,6 +431,13 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     let commandDeviceName = ''
     let commandWorkspaceName = workspaceId
     let commandRoute: ApprovalRoute | undefined
+    let gitExecution: GitExecutionInfo | undefined
+    let gitFileCount: number | undefined
+    const isGitOperation = operation.startsWith('git.')
+    let gitRecipients: ApprovalRecipient[] = []
+    let gitDeviceName = ''
+    let gitWorkspaceName = workspaceId
+    let gitRoute: ApprovalRoute | undefined
     // 与 Runtime requestId 使用相同编号，不记录工具参数和结果。
     this.logger.debug({ event: 'rpc.started', requestId: operationId, workspaceId, operation })
     try {
@@ -463,7 +471,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         throw new DeviceRpcError('DEVICE_OFFLINE')
       const request: RpcRequest = {
         kind: 'request',
-        version: 1,
+        version: 2,
         id: operationId,
         workspaceId,
         operation,
@@ -477,6 +485,11 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         commandDeviceName = device.name
         commandWorkspaceName = device.workspaceName ?? workspaceId
       }
+      if (isGitOperation) {
+        gitRecipients = recipients
+        gitDeviceName = device.name
+        gitWorkspaceName = device.workspaceName ?? workspaceId
+      }
       if (recipients.length) {
         this.approvalRoutes.set(request.id, {
           socket,
@@ -487,6 +500,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           operation,
         })
         if (operation === 'command.run') commandRoute = this.approvalRoutes.get(request.id)
+        if (isGitOperation) gitRoute = this.approvalRoutes.get(request.id)
       }
       this.logger.debug({
         event: 'rpc.dispatched',
@@ -501,7 +515,8 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         deviceId,
         request,
         timeoutMs,
-        (command, execution) => {
+        (command, execution, gitInfo) => {
+          if (isGitOperation) gitExecution = gitInfo
           if (operation === 'command.run') {
             commandAudit = command
             commandExecution = execution
@@ -511,6 +526,10 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       if (operation === 'command.run') {
         const parsed = ToolOutputs['command.run'].safeParse(result)
         if (parsed.success) commandExitCode = parsed.data.exitCode
+      }
+      if (operation === 'git.commit') {
+        const parsed = ToolOutputs['git.commit'].safeParse(result)
+        if (parsed.success) gitFileCount = parsed.data.committed.length
       }
       status = 'success'
       return result
@@ -543,16 +562,16 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       }
       if (status === 'failed') this.logger.warn(fields)
       else this.logger.log(fields)
-      // 内置及白名单自动执行成功静默，失败、普通命令和安全拦截仍通知。完整命令仅用于临时投递。
+      // 内置及自定义命令自动执行成功静默，失败、普通命令和安全拦截仍通知。完整命令仅用于临时投递。
       const blocked =
         errorCode === 'COMMAND_SAFETY_DENIED' || errorCode === 'SHELL_EXECUTABLE_DENIED'
       const trustedSuccess =
         status === 'success' &&
-        (commandExecution?.mode === 'builtin' || commandExecution?.mode === 'allowlist')
+        (commandExecution?.mode === 'builtin' || commandExecution?.mode === 'custom')
       if (
         operation === 'command.run' &&
         !trustedSuccess &&
-        (commandAudit || blocked) &&
+        (commandAudit || blocked || commandRoute?.closedStatus === 'approved') &&
         this.channels &&
         commandRecipients.length
       ) {
@@ -586,6 +605,60 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
             .catch(() => {
               this.logger.warn({
                 event: 'command.notification_failed',
+                requestId: operationId,
+                channel: recipient.channel,
+              })
+            })
+        })
+      }
+      // Git 只发送结果摘要，提交正文从本次已校验的参数读取，不进入持久化日志。
+      const gitApproved = gitRoute?.closedStatus === 'approved'
+      const gitBlocked =
+        errorCode?.startsWith('HARD_DENY_') ||
+        errorCode === 'GIT_REPOSITORY_OUTSIDE_WORKSPACE' ||
+        errorCode === 'GIT_FILTERS_NOT_ALLOWED' ||
+        errorCode === 'SYMLINK_DENIED' ||
+        errorCode === 'OUTSIDE_WORKSPACE' ||
+        errorCode === 'SENSITIVE_PATH_DENIED' ||
+        errorCode === 'INVALID_PATH' ||
+        errorCode === 'GIT_ADD_REGULAR_FILES_ONLY' ||
+        errorCode === 'GIT_TOO_MANY_FILES' ||
+        errorCode === 'GIT_TOO_MANY_STAGED_FILES' ||
+        errorCode === 'GIT_ADD_FILE_TOO_LARGE' ||
+        errorCode === 'GIT_ADD_TOTAL_TOO_LARGE'
+      if (
+        isGitOperation &&
+        this.channels &&
+        (gitApproved ||
+          gitBlocked ||
+          operation === 'git.commit' ||
+          (operation === 'git.add' && status === 'failed'))
+      ) {
+        const channels = this.channels
+        const input =
+          operation === 'git.commit' ? ToolInputs['git.commit'].safeParse(payload) : undefined
+        const files = operation === 'git.add' ? ToolInputs['git.add'].safeParse(payload) : undefined
+        const notice = {
+          requestId: operationId,
+          deviceName: gitDeviceName,
+          workspaceName: gitWorkspaceName,
+          operation,
+          status: gitBlocked ? ('blocked' as const) : status,
+          approved: gitApproved,
+          durationMs: gitExecution?.durationMs,
+          errorCode,
+          message: input?.success ? input.data.message.trim() : undefined,
+          fileCount: gitFileCount ?? (files?.success ? files.data.paths.length : undefined),
+          receipt:
+            operation === 'git.commit' && status === 'success' ? gitExecution?.receipt : undefined,
+        }
+        gitRecipients.forEach((recipient, index) => {
+          const settled = gitApproved ? gitRoute?.settlements?.[index] : undefined
+          void Promise.resolve(settled)
+            .then((ref) => channels.notifyGitResult(recipient, notice, ref))
+            .catch(() => {
+              this.logger.warn({
+                event: 'git.notification_failed',
                 requestId: operationId,
                 channel: recipient.channel,
               })

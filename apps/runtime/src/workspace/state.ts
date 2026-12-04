@@ -3,7 +3,15 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import type { AccessPolicy, WorkspacePolicies, WorkspacePublic } from '@rcm/protocol'
+import {
+  type AccessPolicy,
+  deniedWorkspacePolicies,
+  type Operation,
+  operationPolicyKey,
+  type WorkspacePolicies,
+  WorkspacePoliciesSchema,
+  type WorkspacePublic,
+} from '@rcm/protocol'
 
 import { logger } from '../logger'
 
@@ -20,44 +28,25 @@ export interface LocalCommand {
 /** 本机工作区模型包含 root 绝对路径；该字段仅供 Runtime 使用，禁止同步至 Server。 */
 export type LocalWorkspace = WorkspacePublic & {
   root: string
-  policies: WorkspacePolicies
   commands?: LocalCommand[]
 }
 
-/** 未知策略按 deny 处理，避免策略缺失时意外放行。 */
+/** 新授权默认允许读取，其他操作禁止。 */
 export const defaultWorkspacePolicies: WorkspacePolicies = {
-  file: 'approval',
-  git: 'allow',
-  command: 'approval',
+  ...deniedWorkspacePolicies,
+  fileRead: 'allow',
+  gitRead: 'allow',
 }
-/** 归一化历史或损坏配置；未知策略按 deny 处理，避免配置缺失时意外放行。 */
-export const normalizePolicies = (value?: Partial<WorkspacePolicies>): WorkspacePolicies => ({
-  file:
-    value?.file === 'deny' || value?.file === 'approval' || value?.file === 'allow'
-      ? value.file
-      : 'deny',
-  git:
-    value?.git === 'deny' || value?.git === 'approval' || value?.git === 'allow'
-      ? value.git
-      : 'deny',
-  command:
-    value?.command === 'deny' || value?.command === 'approval' || value?.command === 'allow'
-      ? value.command
-      : 'deny',
-})
-/** 根据操作前缀选择 File/Git/Command 策略；未知操作域保守归入 Command。 */
+/** 缺失或无效策略禁止；不转换旧权限。 */
+export function normalizePolicies(value: unknown): WorkspacePolicies {
+  const parsed = WorkspacePoliciesSchema.safeParse(value)
+  return parsed.success ? parsed.data : { ...deniedWorkspacePolicies }
+}
+/** 按操作所属类别读取唯一策略。 */
 export const policyForOperation = (
   workspace: Pick<LocalWorkspace, 'policies'>,
-  operation: string,
-): AccessPolicy => {
-  const domain = operation.startsWith('file.')
-    ? 'file'
-    : operation.startsWith('git.')
-      ? 'git'
-      : 'command'
-  const value = workspace.policies?.[domain]
-  return value === 'deny' || value === 'approval' || value === 'allow' ? value : 'deny'
-}
+  operation: Operation,
+): AccessPolicy => normalizePolicies(workspace.policies)[operationPolicyKey[operation]] ?? 'deny'
 
 /** 本地目录与命令只登记一次；权限保存在各服务器的授权中。 */
 export interface WorkspaceDefinition {
@@ -71,7 +60,7 @@ export type WorkspaceAuthorization = {
   id: string
   authorized: boolean
   enabled: boolean
-  permissions: { read: boolean; write: boolean }
+
   policies: WorkspacePolicies
 }
 export type ServerProfile = {
@@ -150,14 +139,14 @@ export function authorizeWorkspace(
       id: randomUUID(),
       authorized: true,
       enabled: true,
-      permissions: { read: true, write: false },
+
       policies: { ...defaultWorkspacePolicies },
     }
     server.workspaces.push(grant)
   } else if (!grant.authorized) {
     grant.authorized = true
     grant.enabled = true
-    grant.permissions = { read: true, write: false }
+
     grant.policies = { ...defaultWorkspacePolicies }
   }
   return grant
@@ -181,7 +170,7 @@ export function serverWorkspaces(config: Config, server = activeServer(config)):
         ...workspace,
         id: grant.id,
         enabled: grant.enabled,
-        permissions: { ...grant.permissions },
+
         policies: normalizePolicies(grant.policies),
       },
     ]
@@ -199,68 +188,17 @@ export function workspaceViews(config: Config) {
       serverId: server.id,
       authorized,
       enabled: authorized && grant.enabled,
-      permissions: authorized ? { ...grant.permissions } : { read: false, write: false },
-      policies: authorized
-        ? normalizePolicies(grant.policies)
-        : { file: 'deny', git: 'deny', command: 'deny' },
+
+      policies: authorized ? normalizePolicies(grant.policies) : { ...deniedWorkspacePolicies },
       commands: workspace.commands || [],
     }
   })
 }
 
-/** 从旧版单服务器配置转换为当前多服务器配置结构。 */
-export function migrateConfig(
-  value:
-    | Config
-    | {
-        gateway: string
-        deviceId?: string
-        deviceToken?: string
-        name: string
-        workspaces: LocalWorkspace[]
-      },
-): Config {
-  if ('version' in value && value.version === 2) {
-    activeServer(value)
-    return value
-  }
-  if (!('gateway' in value) || !Array.isArray(value.workspaces)) throw Error('Runtime 配置格式无效')
-  const serverId = randomUUID()
-  return {
-    version: 2,
-    name: value.name,
-    activeServerId: serverId,
-    workspaces: value.workspaces.map(({ id, name, root, commands }) => ({
-      id,
-      name,
-      root,
-      commands,
-    })),
-    servers: [
-      {
-        id: serverId,
-        name: new URL(value.gateway).host,
-        gateway: normalizeGateway(value.gateway),
-        deviceId: value.deviceId,
-        deviceToken: value.deviceToken,
-        paused: false,
-        workspaces: value.workspaces.map((workspace) => ({
-          workspaceId: workspace.id,
-          id: workspace.id,
-          authorized: true,
-          enabled: workspace.enabled,
-          permissions: { ...workspace.permissions },
-          policies: normalizePolicies(workspace.policies),
-        })),
-      },
-    ],
-  }
-}
-
 /** Runtime 配置存储位置，默认是当前用户私有目录。 */
 export const dataDir = process.env.RUNTIME_DATA_DIR || path.join(os.homedir(), '.remote-code-mcp')
 const file = path.join(dataDir, 'config.json')
-/** 读取本机配置；首次启动创建默认服务器，旧版配置升级后先备份再原子保存。 */
+/** 读取本机配置；首次启动创建默认服务器，读取当前配置。 */
 export async function load(): Promise<Config> {
   let text: string
   try {
@@ -280,20 +218,9 @@ export async function load(): Promise<Config> {
     logger.debug('runtime.config.defaulted')
     return config
   }
-  const raw = JSON.parse(text)
-  const config = migrateConfig(raw)
-  if (raw.version !== 2) {
-    try {
-      await fs.writeFile(path.join(dataDir, 'config.v1.backup.json'), text, {
-        flag: 'wx',
-        mode: 0o600,
-      })
-    } catch (error: unknown) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-    }
-    await save(config)
-    logger.info('runtime.config.migrated')
-  }
+  const config: Config = JSON.parse(text)
+  if (config.version !== 2) throw Error('Runtime 配置格式无效')
+  activeServer(config)
   return config
 }
 
@@ -321,7 +248,7 @@ export function save(cfg: Config): Promise<void> {
 export const publicWs = (w: LocalWorkspace): WorkspacePublic => ({
   id: w.id,
   name: w.name,
-  permissions: w.permissions,
+
   policies: normalizePolicies(w.policies),
   enabled: w.enabled,
 })

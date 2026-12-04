@@ -4,7 +4,7 @@ import {
   type CommandAudit,
   type CommandExecutionInfo,
   DEFAULT_SETTINGS,
-  operationRequiresWrite,
+  type GitCommitReceipt,
   type RpcRequest,
   ToolInputs,
   type ToolOutput,
@@ -23,6 +23,8 @@ import {
 import {
   deleteChecked,
   type FileTransferContext,
+  HIGH_RISK_DELETE_THRESHOLD,
+  inspectDeleteTarget,
   mkdirChecked,
   moveChecked,
   readWorkspaceFile,
@@ -31,6 +33,7 @@ import {
   writeWorkspaceFile,
 } from './file/file-operations'
 import {
+  assertWorkspaceGitRoot,
   gitAdd,
   gitApprovalContext,
   gitCommit,
@@ -44,8 +47,6 @@ export function assertRequestAccess(w: LocalWorkspace, req: RpcRequest): void {
   if (req.workspaceId !== w.id) throw Error('WORKSPACE_ID_MISMATCH')
   if (req.deadlineAt < Date.now()) throw Error('REQUEST_EXPIRED')
   if (!w.enabled) throw Error('WORKSPACE_DISABLED')
-  if (!w.permissions.read || (operationRequiresWrite(req.operation) && !w.permissions.write))
-    throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, req.operation) === 'deny') throw Error('POLICY_DENIED')
 }
 
@@ -119,13 +120,23 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
     case 'file.delete': {
       const p = ToolInputs['file.delete'].parse(req.payload)
       assertSafeRelativePath(p.path)
-      await resolveSafe(w, p.path)
+      const target = await resolveSafe(w, p.path)
+      if (
+        p.recursive &&
+        (await inspectDeleteTarget(target, req.settings)).entryCount >
+          Math.min(
+            HIGH_RISK_DELETE_THRESHOLD,
+            (req.settings ?? DEFAULT_SETTINGS).fileDeleteMaxEntries,
+          )
+      )
+        throw Error('HIGH_RISK_DELETE_DENIED')
       return
     }
     case 'git.status':
     case 'git.log':
     case 'git.diff':
-      await resolveSafe(w, '.')
+      ToolInputs[req.operation].parse(req.payload)
+      await assertWorkspaceGitRoot(w)
       return
     case 'git.add': {
       const p = ToolInputs['git.add'].parse(req.payload)
@@ -149,7 +160,7 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
 }
 
 /** Runtime 工具调度，使用共享输入契约校验请求，并在返回前校验原始操作结果。
- * 每次请求先校验工作区 ID、截止时间、读写授权及 Zod 参数，
+ * 每次请求先校验工作区 ID、截止时间、所属类别的策略及 Zod 参数，
  * 再调用文件/Git/Command 各自的领域执行器；拒绝任意 Shell。
  * @param w 本机已授权工作区，提供路径、权限及策略。
  * @param req 待执行的 RPC 请求，包含工作区标识、操作、参数和截止时间。
@@ -165,6 +176,7 @@ export async function execute(
   onCommandExecution?: (command: CommandAudit) => void,
   fileTransfer?: FileTransferContext,
   onCommandExecutionInfo?: (info: CommandExecutionInfo) => void,
+  onGitCommitReceipt?: (receipt: GitCommitReceipt) => void,
 ): Promise<ToolOutput> {
   assertRequestAccess(w, req)
   await validateOperationSafety(w, req)
@@ -262,7 +274,15 @@ export async function execute(
     }
     case 'git.commit': {
       const payload = ToolInputs['git.commit'].parse(req.payload)
-      data = await gitCommit(w, payload.message, approvalResourceHash, settings)
+      const committed = await gitCommit(
+        w,
+        payload.message,
+        approvalResourceHash,
+        settings,
+        req.notifyApproval === true,
+      )
+      if (committed.gitCommitReceipt) onGitCommitReceipt?.(committed.gitCommitReceipt)
+      data = committed
       break
     }
     case 'command.list':

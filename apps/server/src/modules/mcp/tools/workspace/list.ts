@@ -20,12 +20,13 @@ export const workspaceList = {
       workspaceId: workspace.id,
       name: workspace.name,
       deviceId: workspace.deviceId,
-      read: workspace.localEnabled && workspace.localRead,
-      write: workspace.localEnabled && workspace.localRead && workspace.localWrite,
+
       enabled: workspace.localEnabled,
       policies: {
-        file: workspace.localFilePolicy,
-        git: workspace.localGitPolicy,
+        fileRead: workspace.localFileReadPolicy,
+        fileWrite: workspace.localFileWritePolicy,
+        gitRead: workspace.localGitReadPolicy,
+        gitWrite: workspace.localGitWritePolicy,
         command: workspace.localCommandPolicy,
       },
       online: hub.isOnline(workspace.deviceId),

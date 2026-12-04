@@ -1,6 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -23,7 +32,7 @@ import { logger } from '../src/logger'
 import { commandExecutionProvider } from '../src/operations/command/command-provider'
 import { handleGatewayMessage, type RequestContext } from '../src/requests/request-handler'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
-import { activeServer, migrateConfig } from '../src/workspace/state'
+import { activeServer, addServer, authorizeWorkspace, type Config } from '../src/workspace/state'
 
 let dir: string
 let workspaceId: string
@@ -32,21 +41,24 @@ let relay: Server | undefined
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'rcm-request-')))
   await writeFile(path.join(dir, 'README.md'), 'before')
-  const config = migrateConfig({
-    gateway: 'https://example.com',
+  const config: Config = {
+    version: 2,
     name: 'local',
-    workspaces: [
-      {
-        id: randomUUID(),
-        name: 'project',
-        root: dir,
-        enabled: true,
-        permissions: { read: true, write: true },
-        policies: { file: 'allow', git: 'allow', command: 'allow' },
-      },
-    ],
-  })
-  workspaceId = activeServer(config).workspaces[0].id
+    activeServerId: '',
+    servers: [],
+    workspaces: [{ id: randomUUID(), name: 'project', root: dir }],
+  }
+  const server = addServer(config, 'https://example.com')
+  config.activeServerId = server.id
+  const grant = authorizeWorkspace(server, config.workspaces[0].id)
+  grant.policies = {
+    fileRead: 'allow',
+    fileWrite: 'allow',
+    gitRead: 'allow',
+    gitWrite: 'allow',
+    command: 'allow',
+  }
+  workspaceId = grant.id
   context = {
     config,
     server: activeServer(config),
@@ -71,7 +83,7 @@ const shaText = (content: string) => createHash('sha256').update(content).digest
 const rpc = (operation: string, payload: unknown) =>
   JSON.stringify({
     kind: 'request',
-    version: 1,
+    version: 2,
     id: randomUUID(),
     workspaceId,
     operation,
@@ -197,7 +209,7 @@ test('同一旧版本的并发流式覆盖只能成功一次', async () => {
 
 test('上传审批通过前不落盘，批准后写入原始字节', async () => {
   const { uploads } = await startRelay()
-  context.server.workspaces[0].policies.file = 'approval'
+  context.server.workspaces[0].policies.fileWrite = 'approval'
   const filename = 'pixel.png'
   const bytes = Buffer.from(pixelPng, 'base64')
   const transfer = transferRef()
@@ -368,7 +380,7 @@ test('无声明长度的附件传输中断时保留原文件', async () => {
 })
 
 test('approval 策略等待本地决定后执行', async () => {
-  context.server.workspaces[0].policies.file = 'approval'
+  context.server.workspaces[0].policies.fileWrite = 'approval'
   const pending = handleGatewayMessage(
     rpc('file.write', {
       path: 'README.md',
@@ -387,7 +399,7 @@ test('approval 策略等待本地决定后执行', async () => {
 })
 
 test('只读授权拒绝写入，deny 策略拒绝读取', async () => {
-  context.server.workspaces[0].permissions.write = false
+  context.server.workspaces[0].policies.fileWrite = 'deny'
   const write = await handleGatewayMessage(
     rpc('file.write', {
       path: 'README.md',
@@ -395,8 +407,8 @@ test('只读授权拒绝写入，deny 策略拒绝读取', async () => {
     }),
     context,
   )
-  expect(write).toMatchObject({ success: false, error: { message: 'PERMISSION_DENIED' } })
-  context.server.workspaces[0].policies.file = 'deny'
+  expect(write).toMatchObject({ success: false, error: { message: 'POLICY_DENIED' } })
+  context.server.workspaces[0].policies.fileRead = 'deny'
   const read = await handleGatewayMessage(rpc('file.read', { path: 'README.md' }), context)
   expect(read).toMatchObject({ success: false, error: { message: 'POLICY_DENIED' } })
   expect(await readFile(path.join(dir, 'README.md'), 'utf8')).toBe('before')
@@ -404,7 +416,7 @@ test('只读授权拒绝写入，deny 策略拒绝读取', async () => {
 
 /** 真实审批队列贯通 RPC 执行器，验证等待期间撤销授权不会执行写入。 */
 test('审批等待期间撤销写权限，批准后仍拒绝执行', async () => {
-  context.server.workspaces[0].policies.file = 'approval'
+  context.server.workspaces[0].policies.fileWrite = 'approval'
   const pending = handleGatewayMessage(
     rpc('file.write', {
       path: 'README.md',
@@ -416,14 +428,55 @@ test('审批等待期间撤销写权限，批准后仍拒绝执行', async () =>
   for (let i = 0; i < 40 && !context.approvals.list().length; i++)
     await new Promise((resolve) => setTimeout(resolve, 10))
   expect(context.approvals.list()).toHaveLength(1)
-  context.server.workspaces[0].permissions.write = false
+  context.server.workspaces[0].policies.fileWrite = 'deny'
   context.approvals.answer(context.approvals.list()[0].id, true)
-  expect(await pending).toMatchObject({ success: false, error: { message: 'PERMISSION_DENIED' } })
+  expect(await pending).toMatchObject({ success: false, error: { message: 'POLICY_DENIED' } })
   expect(await readFile(path.join(dir, 'README.md'), 'utf8')).toBe('before')
 })
 
+test.each(['unchanged', 'policy', 'file'] as const)(
+  '文件读取逐次审批，并复核策略及目标资源（%s）',
+  async (change) => {
+    context.server.workspaces[0].policies.fileRead = 'approval'
+    const enqueued = new Promise<void>((resolve) => {
+      context.approvals = new WriteApprovalQueue(resolve)
+    })
+    const pending = handleGatewayMessage(rpc('file.read', { path: 'README.md' }), context)
+    await enqueued
+    const [approval] = context.approvals.list()
+    expect(approval).toMatchObject({ path: 'README.md', preview: '读取文件内容' })
+    if (change === 'policy') context.server.workspaces[0].policies.fileRead = 'allow'
+    if (change === 'file') await writeFile(path.join(dir, 'README.md'), 'changed')
+    context.approvals.answer(approval.id, true)
+    if (change === 'unchanged') {
+      expect(await pending).toMatchObject({ success: true, data: { content: 'before' } })
+    } else {
+      expect(await pending).toMatchObject({
+        success: false,
+        error: {
+          code: change === 'policy' ? 'WORKSPACE_PERMISSION_REVOKED' : 'APPROVAL_RESOURCE_CHANGED',
+        },
+      })
+    }
+  },
+)
+
+test.each(['approval', 'allow'] as const)('超出递归删除阈值直接拒绝（%s）', async (policy) => {
+  context.server.workspaces[0].policies.fileWrite = policy
+  await mkdir(path.join(dir, 'batch'))
+  await writeFile(path.join(dir, 'batch', 'keep.txt'), 'keep')
+  const request = JSON.parse(rpc('file.delete', { path: 'batch', recursive: true }))
+  request.settings = { ...DEFAULT_SETTINGS, fileDeleteMaxEntries: 0 }
+  await expect(handleGatewayMessage(JSON.stringify(request), context)).resolves.toMatchObject({
+    success: false,
+    error: { code: 'HIGH_RISK_DELETE_DENIED' },
+  })
+  expect(context.approvals.list()).toHaveLength(0)
+  expect(await readFile(path.join(dir, 'batch', 'keep.txt'), 'utf8')).toBe('keep')
+})
+
 test('审批期间修改目标文件，批准后不能覆盖新内容', async () => {
-  context.server.workspaces[0].policies.file = 'approval'
+  context.server.workspaces[0].policies.fileWrite = 'approval'
   const pending = handleGatewayMessage(
     rpc('file.write', {
       path: 'README.md',
@@ -485,16 +538,16 @@ test('大于文本工具限制的二进制文件仍可以通过内容摘要安�
 })
 
 test('无权执行时优先返回权限错误，有权访问的缺失目标返回安全错误码', async () => {
-  context.server.workspaces[0].permissions.write = false
+  context.server.workspaces[0].policies.fileWrite = 'deny'
   const denied = await handleGatewayMessage(
     rpc('file.delete', { path: 'absent.png', expectedSha256: shaText('before') }),
     context,
   )
   expect(denied).toMatchObject({
     success: false,
-    error: { code: 'PERMISSION_DENIED', message: 'PERMISSION_DENIED' },
+    error: { code: 'POLICY_DENIED', message: 'POLICY_DENIED' },
   })
-  context.server.workspaces[0].permissions.write = true
+  context.server.workspaces[0].policies.fileWrite = 'allow'
   const missing = await handleGatewayMessage(
     rpc('file.delete', { path: 'absent.png', expectedSha256: 'a'.repeat(64) }),
     context,
@@ -534,7 +587,7 @@ test('写入时省略旧版摘要可以在已有目录下创建缺失的文件',
 })
 
 test('审批明确拒绝时传递安全业务错误码，文件保持原样', async () => {
-  context.server.workspaces[0].policies.file = 'approval'
+  context.server.workspaces[0].policies.fileWrite = 'approval'
   const pending = handleGatewayMessage(
     rpc('file.delete', { path: 'README.md', expectedSha256: shaText('before') }),
     context,
@@ -678,7 +731,7 @@ test('文件读取失败的绝对路径和系统错误只进入本地日志', as
   }
 })
 
-test('接近审批期限批准后，高风险登记命令仍有完整的二十分钟执行预算', async () => {
+test('接近审批期限批准后，合法的登记命令仍有完整的二十分钟执行预算', async () => {
   jest.useFakeTimers()
   const provider = jest.spyOn(commandExecutionProvider, 'run')
   try {
@@ -687,8 +740,8 @@ test('接近审批期限批准后，高风险登记命令仍有完整的二十�
       {
         id: 'long-task',
         name: '长任务',
-        executable: 'chmod',
-        args: ['600', 'demo.txt'],
+        executable: 'node',
+        args: ['--version'],
         timeoutMs: COMMAND_MAX_TIMEOUT_MS,
       },
     ]

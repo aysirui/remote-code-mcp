@@ -123,7 +123,7 @@ export function resolveCommand(w: LocalWorkspace, id: string): LocalCommand {
 }
 
 /** 命令来源只由 Runtime 本地登记表确定，远程调用不能自行声明信任。 */
-type CommandSource = 'builtin' | 'allowlist' | 'temporary'
+type CommandSource = 'builtin' | 'custom' | 'temporary'
 
 export function resolveCommandRequest(
   w: LocalWorkspace,
@@ -137,7 +137,7 @@ export function resolveCommandRequest(
   const sourceFor = (id: string): CommandSource =>
     Object.hasOwn(builtins, id) && !w.commands?.some((item) => item.id === id)
       ? 'builtin'
-      : 'allowlist'
+      : 'custom'
   if ('command' in payload) {
     const command = resolveCommand(w, payload.command)
     return { command, registered: true, source: sourceFor(command.id) }
@@ -154,7 +154,7 @@ export function resolveCommandRequest(
       item.executable === command.executable &&
       JSON.stringify(item.args) === JSON.stringify(command.args),
   )
-  if (match) return { command: match, registered: false, source: sourceFor(match.id) }
+  if (match) return { command: match, registered: true, source: sourceFor(match.id) }
   // pnpm/Yarn 支持直接执行项目脚本；npm 仅 test 为这里的等价快捷方式。
   // Bun 的 test 是独立测试运行器，不把其快捷形式认作项目脚本。
   if (
@@ -169,23 +169,33 @@ export function resolveCommandRequest(
         JSON.stringify(item.args) === JSON.stringify(['run', command.args[0]]),
     )
     if (alias)
-      return { command: { ...alias, args: command.args }, registered: false, source: 'builtin' }
+      return { command: { ...alias, args: command.args }, registered: true, source: 'builtin' }
   }
   return { command, registered: false, source: 'temporary' }
 }
 
-/** 安全规则优先于工作区策略及白名单；审批与执行复用同一决策入口。 */
+/** 安全拦截附带临时命令文本供通知使用。错误正文只包含公开错误码。 */
+export class CommandSafetyError extends Error {
+  constructor(readonly commandText: string) {
+    super('COMMAND_SAFETY_DENIED')
+  }
+}
+
+/** 安全规则优先于工作区策略；审批与执行复用同一决策入口。 */
 export function commandDecision(w: LocalWorkspace, input: unknown) {
   const policy = policyForOperation(w, 'command.run')
   if (policy === 'deny') throw Error('POLICY_DENIED')
   const resolved = resolveCommandRequest(w, input)
   const trusted = resolved.source !== 'temporary'
   const risk = evaluateCommandRisk(resolved.command, trusted)
-  if (risk === 'deny') throw Error('COMMAND_SAFETY_DENIED')
+  if (risk !== 'normal')
+    throw new CommandSafetyError(
+      formatApprovalCommand(resolved.command.executable, resolved.command.args),
+    )
   return {
     ...resolved,
     risk,
-    requiresApproval: risk === 'approval' || (policy === 'approval' && !trusted),
+    requiresApproval: policy === 'approval',
   }
 }
 
@@ -234,7 +244,7 @@ export async function runCheckedCommand(
   onExecutionInfo?: (info: CommandExecutionInfo) => void,
   notifyResult = false,
 ) {
-  if (!w.enabled || !w.permissions.read || !w.permissions.write) throw Error('PERMISSION_DENIED')
+  if (!w.enabled) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
   const { command: selected, requiresApproval, source } = commandDecision(w, input)
   if (

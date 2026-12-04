@@ -68,10 +68,10 @@ export const McpToolOutputs = {
           workspaceId: z.string().describe('已授权的工作区 ID，用于调用工作区工具'),
           name: z.string().describe('工作区显示名称'),
           deviceId: z.string().describe('工作区所属设备 ID'),
-          read: z.boolean().describe('工作区当前是否允许读取'),
-          write: z.boolean().describe('工作区当前是否允许写入'),
           enabled: z.boolean().describe('工作区授权是否已启用'),
-          policies: WorkspacePoliciesSchema.describe('文件、Git 和命令的本机访问策略'),
+          policies: WorkspacePoliciesSchema.describe(
+            '文件读取、文件修改、Git 读取、Git 修改及命令执行策略',
+          ),
           online: z.boolean().describe('工作区所属设备当前是否在线'),
         }),
       )

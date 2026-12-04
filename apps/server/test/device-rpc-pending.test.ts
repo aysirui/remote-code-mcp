@@ -16,7 +16,7 @@ function socket() {
 function request(id: string): RpcRequest {
   return {
     kind: 'request',
-    version: 1,
+    version: 2,
     id,
     workspaceId: 'workspace-1',
     operation: 'file.list',

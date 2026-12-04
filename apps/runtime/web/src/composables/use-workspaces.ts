@@ -31,7 +31,7 @@ export function useWorkspaces(
       await ElMessageBox.confirm(
         workspace.authorized
           ? `停止向当前服务器开放 ${workspace.name}？其他服务器的权限保持不变。`
-          : `允许当前服务器只读访问 ${workspace.name}？`,
+          : `允许当前服务器读取文件与 Git 信息，授权工作区 ${workspace.name}？`,
         workspace.authorized ? '取消工作区授权' : '授权工作区',
         { type: 'warning' },
       )
@@ -39,6 +39,22 @@ export function useWorkspaces(
         serverId: workspace.serverId,
         authorized: !workspace.authorized,
       })
+      await refresh()
+    } catch (error: unknown) {
+      reportError(error)
+    }
+  }
+
+  /** 停用暂停全部远程操作，重新启用沿用已保存的五类策略。 */
+  async function toggleWorkspaceEnabled(w: WorkspaceView) {
+    try {
+      if (w.enabled)
+        await ElMessageBox.confirm(
+          '停用将停止远程操作，并取消此工作区的待审批请求。',
+          '停用工作区',
+          { type: 'warning' },
+        )
+      await api('workspaces/' + w.id, 'PATCH', { serverId: w.serverId, enabled: !w.enabled })
       await refresh()
     } catch (error: unknown) {
       reportError(error)
@@ -63,7 +79,7 @@ export function useWorkspaces(
     browse.value = null
   }
 
-  /** 将用户选择的本地目录登记为工作区，初始权限遵循只读默认策略。 */
+  /** 将用户选择的本地目录登记为工作区，初始权限只允许文件和 Git 读取。 */
   async function addWorkspace() {
     try {
       await api('workspaces', 'POST', {
@@ -81,29 +97,10 @@ export function useWorkspaces(
     }
   }
 
-  /** 修改工作区读写开关；扩大写权限前要求用户明确确认。 */
-  async function toggleWrite(w: WorkspaceView) {
-    try {
-      if (!w.permissions.write)
-        await ElMessageBox.confirm(
-          '允许 AI 修改这个项目的文件？仅对你明确授权的工作区开放。',
-          '开启写入权限',
-          { type: 'warning' },
-        )
-      await api('workspaces/' + w.id, 'PATCH', {
-        serverId: w.serverId,
-        write: !w.permissions.write,
-      })
-      await refresh()
-    } catch (error: unknown) {
-      reportError(error)
-    }
-  }
-
-  /** 修改本地 File/Git/Command 策略；allow 会展示风险说明并要求再次确认。 */
+  /** 修改五类本地权限中的一项；allow 会展示风险说明并要求再次确认。 */
   async function changePolicy(
     w: WorkspaceView,
-    domain: 'file' | 'git' | 'command',
+    domain: keyof WorkspaceView['policies'],
     policy: 'deny' | 'approval' | 'allow',
   ) {
     if (policy === w.policies[domain]) return
@@ -111,9 +108,9 @@ export function useWorkspaces(
       if (policy === 'allow') {
         const description =
           domain === 'command'
-            ? '普通命令将自动执行，高风险命令仍需审批，禁止命令始终拒绝。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。'
-            : domain === 'file'
-              ? '文件工具将在不逐次确认的情况下执行；工作区读写开关及路径 Hard Deny 仍然生效。'
+            ? '所有合法命令将自动执行，危险命令始终拒绝。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。'
+            : domain.startsWith('file')
+              ? '文件工具将在不逐次确认的情况下执行；路径及安全禁止规则仍然生效。'
               : 'Git 工具将在不逐次确认的情况下执行；Git 固定子命令及环境隔离仍然生效。'
         await ElMessageBox.confirm(description, '确认设为完全允许', {
           type: 'warning',
@@ -125,7 +122,7 @@ export function useWorkspaces(
         policies: { [domain]: policy },
       })
       await refresh()
-      ElMessage.success(domain + ' 权限策略已更新')
+      ElMessage.success('权限策略已更新')
     } catch (error: unknown) {
       reportError(error)
     }
@@ -204,10 +201,10 @@ export function useWorkspaces(
     commandExecutable,
     commandArgs,
     toggleWorkspaceAuthorization,
+    toggleWorkspaceEnabled,
     openBrowse,
     pickDir,
     addWorkspace,
-    toggleWrite,
     changePolicy,
     showCommandForm,
     addCommand,

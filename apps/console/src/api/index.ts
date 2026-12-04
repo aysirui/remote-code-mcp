@@ -101,11 +101,11 @@ export type Workspace = {
   deviceId: string
   name: string
   enabled: boolean
-  read: boolean
-  write: boolean
   policies: {
-    file: 'deny' | 'approval' | 'allow'
-    git: 'deny' | 'approval' | 'allow'
+    fileRead: 'deny' | 'approval' | 'allow'
+    fileWrite: 'deny' | 'approval' | 'allow'
+    gitRead: 'deny' | 'approval' | 'allow'
+    gitWrite: 'deny' | 'approval' | 'allow'
     command: 'deny' | 'approval' | 'allow'
   }
 }

@@ -12,8 +12,13 @@ const workspace = () => ({
   name: 'Git Diff security test',
   root: workspaceRoot,
   enabled: true,
-  permissions: { read: true, write: false },
-  policies: { file: 'allow', git: 'allow', command: 'deny' } as const,
+  policies: {
+    fileRead: 'allow',
+    fileWrite: 'allow',
+    gitRead: 'allow',
+    gitWrite: 'allow',
+    command: 'deny',
+  } as const,
 })
 
 beforeEach(async () => {
@@ -110,7 +115,7 @@ test('Git 支持公开环境模板且不展示真实环境文件 Diff', async ()
   const status = await gitStatus(workspace())
   for (const file of templates) expect(status).toContain(file)
   expect(status).not.toContain('.env.local')
-  const writable = { ...workspace(), permissions: { read: true, write: true } }
+  const writable = workspace()
   await expect(gitAdd(writable, templates)).resolves.toMatchObject({
     staged: expect.arrayContaining(templates),
   })

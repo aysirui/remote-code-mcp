@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, stat, symlink, utimes, writeFile } from '
 import os from 'node:os'
 import path from 'node:path'
 
-import type { RpcRequest } from '@rcm/protocol'
+import { DEFAULT_SETTINGS, type RpcRequest } from '@rcm/protocol'
 
 import { runCheckedCommand } from '../src/operations/command/command-operations'
 import { execute } from '../src/operations/executors'
@@ -28,12 +28,17 @@ const ws = (write = false) => ({
   name: 'test',
   enabled: true,
   root: workspaceRoot,
-  permissions: { read: true, write },
-  policies: { file: 'allow', git: 'allow', command: 'approval' } as const,
+  policies: {
+    fileRead: 'allow',
+    fileWrite: write ? 'allow' : 'deny',
+    gitRead: 'allow',
+    gitWrite: write ? 'allow' : 'deny',
+    command: 'approval',
+  } as const,
 })
 const rpc = (operation: RpcRequest['operation'], payload: unknown): RpcRequest => ({
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'test-request',
   workspaceId: 'workspace-test',
   operation,
@@ -85,7 +90,7 @@ test('write is rejected for read-only workspace', async () => {
         expectedSha256: sha('original'),
       }),
     ),
-  ).rejects.toThrow('PERMISSION_DENIED')
+  ).rejects.toThrow('POLICY_DENIED')
 })
 
 test('write requires current hash, and stale hash fails', async () => {
@@ -132,9 +137,15 @@ test('Git add and commit use dedicated operations and bind staged file content t
 
   const staged = await gitAdd(ws(true), ['README.md'])
   expect(staged.staged).toEqual(['README.md'])
-  const commit = await gitCommit(ws(true), 'Add README')
+  const commit = await gitCommit(ws(true), 'Add README', undefined, DEFAULT_SETTINGS, true)
   expect(commit.committed).toEqual(['README.md'])
   expect(commit.output).toContain('Add README')
+  expect(commit.gitCommitReceipt).toEqual({
+    branch: execFileSync('git', ['branch', '--show-current'], { cwd: workspaceRoot })
+      .toString()
+      .trim(),
+    hash: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot }).toString().trim(),
+  })
 })
 
 test('Git add rejects sensitive files and directories', async () => {
@@ -160,16 +171,23 @@ test('Git add rejects repositories with configured external filters', async () =
 })
 
 test('已登记命令在 allow 下可以运行，并保留超时终止', async () => {
+  await writeFile(path.join(workspaceRoot, 'slow.cjs'), 'setInterval(() => {}, 1000)')
   const command = {
     id: 'long-running',
     name: '超时测试',
     executable: process.execPath,
-    args: ['-e', 'setInterval(() => {}, 1000)'],
+    args: ['slow.cjs'],
   }
   const result = await runCheckedCommand(
     {
       ...ws(true),
-      policies: { file: 'allow', git: 'allow', command: 'allow' },
+      policies: {
+        fileRead: 'allow',
+        fileWrite: 'allow',
+        gitRead: 'allow',
+        gitWrite: 'allow',
+        command: 'allow',
+      },
       commands: [command],
     },
     { command: 'long-running' },
@@ -195,9 +213,7 @@ test('普通文件和小目录删除不达到高危阈值，批量目录删除�
   const batchSnapshot = await inspectDeleteTarget(batch)
   expect(batchSnapshot.entryCount).toBe(21)
   expect(batchSnapshot.entryCount > HIGH_RISK_DELETE_THRESHOLD).toBe(true)
-  await expect(deleteChecked(ws(true), 'batch', true)).rejects.toThrow(
-    'HIGH_RISK_DELETE_REQUIRES_APPROVAL',
-  )
+  await expect(deleteChecked(ws(true), 'batch', true)).rejects.toThrow('HIGH_RISK_DELETE_DENIED')
 })
 
 test('目录内容在审批等待期间变化时，删除执行必须拒绝旧资源快照', async () => {
@@ -242,7 +258,7 @@ test('审批快照拒绝同长度内容改写，即使恢复修改时间', async
   ).rejects.toThrow('DELETE_TARGET_CHANGED_DURING_APPROVAL')
 })
 
-test('20 项允许直接删除，21 项审批快照不变后允许执行', async () => {
+test('20 项允许直接删除，21 项即使有审批快照也拒绝', async () => {
   for (const count of [20, 21]) {
     const name = 'boundary-' + count
     const folder = path.join(workspaceRoot, name)
@@ -250,9 +266,13 @@ test('20 项允许直接删除，21 项审批快照不变后允许执行', async
     for (let i = 0; i < count; i++) await writeFile(path.join(folder, i + '.txt'), 'x')
     const snapshot = await inspectDeleteTarget(folder)
     expect(snapshot.entryCount).toBe(count)
-    await expect(
-      deleteChecked(ws(true), name, true, undefined, count > 20 ? snapshot.fingerprint : undefined),
-    ).resolves.toMatchObject({ deleted: true })
+    if (count > 20) {
+      await expect(
+        deleteChecked(ws(true), name, true, undefined, snapshot.fingerprint),
+      ).rejects.toThrow('HIGH_RISK_DELETE_DENIED')
+    } else {
+      await expect(deleteChecked(ws(true), name, true)).resolves.toMatchObject({ deleted: true })
+    }
   }
 })
 

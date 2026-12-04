@@ -13,12 +13,17 @@ import type { RpcResponse } from '@rcm/protocol'
 import type { WriteApprovalInfo } from '../src/requests/write-approvals'
 
 /** 启动真正的 Runtime，用临时 Server 与本机审批 API 验证完整执行路径。 */
-test('普通命令可自动执行，高风险命令必须审批；拒绝、过期和权限撤销均不执行', async () => {
+test('合法命令按策略执行；拒绝、过期和权限撤销均不执行', async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-flow-'))
   const root = path.join(base, 'project')
   const data = path.join(base, 'runtime-data')
   await fs.mkdir(root)
   await fs.mkdir(data)
+  await fs.writeFile(path.join(root, 'registered.cjs'), 'process.stdout.write("registered")')
+  await fs.writeFile(
+    path.join(root, 'marker.cjs'),
+    "require('node:fs').writeFileSync(process.argv[2], 'ran')",
+  )
   const probe = createServer()
   probe.listen(0, '127.0.0.1')
   await once(probe, 'listening')
@@ -44,7 +49,7 @@ test('普通命令可自动执行，高风险命令必须审批；拒绝、过�
               id: 'registered-echo',
               name: '已登记测试',
               executable: process.execPath,
-              args: ['-e', 'process.stdout.write("registered")'],
+              args: ['registered.cjs'],
             },
           ],
         },
@@ -63,8 +68,13 @@ test('普通命令可自动执行，高风险命令必须审批；拒绝、过�
               id: workspaceId,
               authorized: true,
               enabled: true,
-              permissions: { read: true, write: true },
-              policies: { file: 'allow', git: 'allow', command: 'allow' },
+              policies: {
+                fileRead: 'allow',
+                fileWrite: 'allow',
+                gitRead: 'allow',
+                gitWrite: 'allow',
+                command: 'allow',
+              },
             },
           ],
         },
@@ -121,7 +131,7 @@ test('普通命令可自动执行，高风险命令必须审批；拒绝、过�
     socket!.send(
       JSON.stringify({
         kind: 'request',
-        version: 1,
+        version: 2,
         id,
         workspaceId,
         operation: 'command.run',
@@ -134,11 +144,8 @@ test('普通命令可自动执行，高风险命令必须审批；拒绝、过�
   const approval = () =>
     waitFor(async () => ((await api('write-approvals')) as WriteApprovalInfo[])[0])
   const payload = (marker: string) => ({
-    executable: process.execPath,
-    args: [
-      '-e',
-      `require('node:fs').writeFileSync(${JSON.stringify(path.join(root, marker))},'ran')`,
-    ],
+    executable: 'node',
+    args: ['marker.cjs', marker],
   })
   try {
     await waitFor(() => ready && token)
@@ -156,10 +163,11 @@ test('普通命令可自动执行，高风险命令必须审批；拒绝、过�
     })
     expect(await api('write-approvals')).toEqual([])
     await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
-    const whiteId = send({ command: 'registered-echo' })
-    expect(await waitFor(() => responses.get(whiteId))).toMatchObject({
+    const customId = send({ command: 'registered-echo' })
+    await api('write-approvals/' + (await approval()).id, { approve: true })
+    expect(await waitFor(() => responses.get(customId))).toMatchObject({
       success: true,
-      commandExecution: { mode: 'allowlist' },
+      commandExecution: { mode: 'approved' },
     })
     const ordinaryId = send({ executable: 'node', args: ['--version'] })
     await api('write-approvals/' + (await approval()).id, { approve: true })

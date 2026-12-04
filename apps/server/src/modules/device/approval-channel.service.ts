@@ -14,7 +14,12 @@ import { and, eq, gt, isNull, ne } from 'drizzle-orm'
 import type { CardRef } from '@rcm/bot-sdk/cards'
 import type { CardActionEvent } from '@rcm/bot-sdk/core'
 import type { Bot, BotAdapter, BotManager } from '@rcm/bot-sdk/core'
-import { type ApprovalNotice, type CommandExecutionInfo } from '@rcm/protocol'
+import {
+  type ApprovalNotice,
+  type CommandExecutionInfo,
+  type GitCommitReceipt,
+  type Operation,
+} from '@rcm/protocol'
 
 import { hash } from '../../common/security'
 import { env } from '../../config/env'
@@ -519,7 +524,7 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
           : 'RCM 命令执行失败'
     const modes = {
       builtin: '系统内置命令 · 自动执行',
-      allowlist: '白名单命令 · 自动执行',
+      custom: '自定义命令 · 自动执行',
       automatic: '完全允许 · 自动执行',
       approved: '人工审批',
     }
@@ -541,6 +546,67 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       ...(notice.exitCode === undefined ? [] : [`退出码：${notice.exitCode ?? '无'}`]),
       ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),
     ].join('\n')
+    await this.deliverOperationResult(manager, recipient, title, body, original)
+  }
+
+  /** Git 结果只展示实际提交元数据与失败原因，不发送 Diff 或 Git 输出。 */
+  async notifyGitResult(
+    recipient: ApprovalRecipient,
+    notice: {
+      requestId: string
+      deviceName: string
+      workspaceName: string
+      operation: Operation
+      status: 'success' | 'failed' | 'blocked'
+      approved: boolean
+      durationMs?: number
+      errorCode?: string
+      message?: string
+      fileCount?: number
+      receipt?: GitCommitReceipt
+    },
+    original?: CardRef,
+  ) {
+    const manager = this.manager
+    if (!manager || !(await this.isCurrent(recipient))) return
+    const clean = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
+    const actions: Partial<Record<Operation, string>> = {
+      'git.status': '读取状态',
+      'git.diff': '读取差异',
+      'git.log': '读取提交历史',
+      'git.add': '暂存文件',
+      'git.commit': '创建提交',
+    }
+    const result =
+      notice.status === 'blocked' ? '安全拦截' : notice.status === 'success' ? '成功' : '失败'
+    const title = 'RCM Git ' + result
+    const message = notice.message?.split(/\r?\n/).map(clean).join('\n')
+    const body = [
+      `请求编号：${notice.requestId.slice(0, 8)}`,
+      `设备：${clean(notice.deviceName)}`,
+      `工作区：${clean(notice.workspaceName)}`,
+      `操作：${actions[notice.operation]}`,
+      `执行方式：${notice.status === 'blocked' ? '未执行' : notice.approved ? '人工审批' : '自动执行'}`,
+      `结果：${result}`,
+      ...(notice.receipt
+        ? [`分支：${clean(notice.receipt.branch)}`, `Commit Hash：${notice.receipt.hash}`]
+        : []),
+      ...(message ? [`提交说明：${message}`] : []),
+      ...(notice.fileCount === undefined ? [] : [`文件数：${notice.fileCount}`]),
+      ...(notice.durationMs === undefined ? [] : [`耗时：${notice.durationMs} ms`]),
+      ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),
+    ].join('\n')
+    await this.deliverOperationResult(manager, recipient, title, body, original)
+  }
+
+  /** 命令和 Git 共用渠道交付逻辑，更新失败时回退到独立消息。 */
+  private async deliverOperationResult(
+    manager: NonNullable<ApprovalChannelService['manager']>,
+    recipient: ApprovalRecipient,
+    title: string,
+    body: string,
+    original?: CardRef,
+  ) {
     const target = { botId: recipient.channel, userId: recipient.platformUserId }
     const card = { title, body, buttons: [] }
     if (original) {

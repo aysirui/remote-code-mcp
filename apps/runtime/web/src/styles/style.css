@@ -169,7 +169,7 @@ body {
   }
 }
 
-/* Workspace 自定义命令：附属信息独占一行，避免挤压读写权限按钮。 */
+/* Workspace 自定义命令：附属信息独占一行，避免挤压权限下拉选项。 */
 .command-list {
   flex-basis: 100%;
   width: 100%;

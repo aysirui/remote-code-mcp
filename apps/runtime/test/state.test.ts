@@ -5,8 +5,8 @@ import {
   addServer,
   authorizeWorkspace,
   type Config,
+  defaultWorkspacePolicies,
   load,
-  migrateConfig,
   normalizeGateway,
   selectServer,
   serverWorkspaces,
@@ -15,23 +15,44 @@ import {
 
 let config: Config
 beforeEach(() => {
-  config = migrateConfig({
-    gateway: 'https://rcm.example.com',
-    deviceId: 'remote-device',
-    deviceToken: 'remote-token',
+  config = {
+    version: 2,
+    activeServerId: 'remote-server',
     name: '开发电脑',
     workspaces: [
       {
-        id: 'existing-workspace',
+        id: 'directory',
         name: '项目',
         root: '/projects/demo',
-        enabled: true,
-        permissions: { read: true, write: true },
-        policies: { file: 'allow', git: 'approval', command: 'deny' },
         commands: [{ id: 'check', name: '检查', executable: 'node', args: ['--version'] }],
       },
     ],
-  })
+    servers: [
+      {
+        id: 'remote-server',
+        name: '远程',
+        gateway: 'https://rcm.example.com',
+        deviceId: 'remote-device',
+        deviceToken: 'remote-token',
+        paused: false,
+        workspaces: [
+          {
+            workspaceId: 'directory',
+            id: 'existing-workspace',
+            authorized: true,
+            enabled: true,
+            policies: {
+              fileRead: 'allow',
+              fileWrite: 'allow',
+              gitRead: 'approval',
+              gitWrite: 'approval',
+              command: 'deny',
+            },
+          },
+        ],
+      },
+    ],
+  }
 })
 
 test.each([
@@ -53,7 +74,7 @@ test.each([
   }
 })
 
-test('旧配置迁移保留设备凭据、工作区 ID 和原授权，重复读取不会生成新身份', () => {
+test('从配置加载保留设备凭据、工作区 ID 和原授权', () => {
   const server = activeServer(config)
   expect(server.deviceId).toBe('remote-device')
   expect(server.deviceToken).toBe('remote-token')
@@ -61,11 +82,16 @@ test('旧配置迁移保留设备凭据、工作区 ID 和原授权，重复读�
     expect.objectContaining({
       id: 'existing-workspace',
       root: '/projects/demo',
-      policies: { file: 'allow', git: 'approval', command: 'deny' },
-      permissions: { read: true, write: true },
+      policies: {
+        fileRead: 'allow',
+        fileWrite: 'allow',
+        gitRead: 'approval',
+        gitWrite: 'approval',
+        command: 'deny',
+      },
     }),
   ])
-  const reloaded = migrateConfig(JSON.parse(JSON.stringify(config)))
+  const reloaded = JSON.parse(JSON.stringify(config)) as Config
   expect(reloaded).toEqual(config)
   expect(reloaded.workspaces[0].commands?.[0].id).toBe('check')
 })
@@ -78,16 +104,18 @@ test('切换本地与远程服务器并重载配置后恢复各自的设备身�
   authorizeWorkspace(local, config.workspaces[0].id)
   selectServer(config, local.id)
   expect(activeServer(config).deviceToken).toBe('local-token')
-  const reloaded = migrateConfig(JSON.parse(JSON.stringify(config)))
+  const reloaded = JSON.parse(JSON.stringify(config)) as Config
   selectServer(reloaded, remote.id)
   expect(activeServer(reloaded).deviceToken).toBe('remote-token')
   expect(serverWorkspaces(reloaded)[0].policies).toEqual({
-    file: 'allow',
-    git: 'approval',
+    fileRead: 'allow',
+    fileWrite: 'allow',
+    gitRead: 'approval',
+    gitWrite: 'approval',
     command: 'deny',
   })
   selectServer(reloaded, local.id)
-  expect(serverWorkspaces(reloaded)[0].permissions.write).toBe(false)
+  expect(serverWorkspaces(reloaded)[0].policies.fileWrite).toBe('deny')
 })
 
 test('新增服务器默认没有工作区访问权限，不继承其他服务器的写入授权', () => {
@@ -97,7 +125,6 @@ test('新增服务器默认没有工作区访问权限，不继承其他服务�
   expect(workspaceViews(config)[0]).toMatchObject({
     authorized: false,
     enabled: false,
-    permissions: { read: false, write: false },
   })
 })
 
@@ -107,11 +134,11 @@ test('同一目录在不同服务器使用独立权限和远程 ID，重复授�
   const grant = authorizeWorkspace(local, config.workspaces[0].id)
   expect(grant.id).not.toBe(remote.workspaces[0].id)
   expect(authorizeWorkspace(local, config.workspaces[0].id)).toBe(grant)
-  grant.permissions.write = true
-  grant.policies.file = 'approval'
-  remote.workspaces[0].permissions.write = false
-  expect(grant.permissions.write).toBe(true)
-  expect(serverWorkspaces(config, remote)[0].permissions.write).toBe(false)
+  grant.policies.fileWrite = 'allow'
+  grant.policies.fileRead = 'approval'
+  remote.workspaces[0].policies.fileWrite = 'deny'
+  expect(grant.policies.fileWrite).toBe('allow')
+  expect(serverWorkspaces(config, remote)[0].policies.fileWrite).toBe('deny')
 })
 
 test('取消授权立即停止暴露工作区，重新授权保留 ID 但恢复只读审批', () => {
@@ -121,8 +148,40 @@ test('取消授权立即停止暴露工作区，重新授权保留 ID 但恢复�
   expect(serverWorkspaces(config)).toEqual([])
   const restored = authorizeWorkspace(server, config.workspaces[0].id)
   expect(restored.id).toBe('existing-workspace')
-  expect(restored.permissions).toEqual({ read: true, write: false })
-  expect(restored.policies).toEqual({ file: 'approval', git: 'allow', command: 'approval' })
+  expect(restored.policies).toEqual({
+    fileRead: 'allow',
+    fileWrite: 'deny',
+    gitRead: 'allow',
+    gitWrite: 'deny',
+    command: 'deny',
+  })
+})
+
+test('已登记工作区的旧权限缺失时保留身份与自定义命令，重新配置后按新权限同步', async () => {
+  const grant = activeServer(config).workspaces[0]
+  Reflect.deleteProperty(grant, 'policies')
+  const read = jest.spyOn(fs, 'readFile').mockResolvedValue(JSON.stringify(config))
+  try {
+    const loaded = await load()
+    expect(serverWorkspaces(loaded)[0]).toMatchObject({
+      id: 'existing-workspace',
+      commands: [{ id: 'check' }],
+      policies: {
+        fileRead: 'deny',
+        fileWrite: 'deny',
+        gitRead: 'deny',
+        gitWrite: 'deny',
+        command: 'deny',
+      },
+    })
+    activeServer(loaded).workspaces[0].policies = { ...defaultWorkspacePolicies }
+    expect(serverWorkspaces(loaded)[0]).toMatchObject({
+      id: 'existing-workspace',
+      policies: defaultWorkspacePolicies,
+    })
+  } finally {
+    read.mockRestore()
+  }
 })
 
 test('重复添加规范化后相同的地址复用原配置，不覆盖名称和配对凭据', () => {

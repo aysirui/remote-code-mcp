@@ -116,17 +116,24 @@ describe('MCP 输出契约', () => {
     expect(await client.callTool({ name: 'device_list' })).toMatchObject({
       structuredContent: { value: [{ ...device, online: true }] },
     })
-    const policies = { file: 'approval', git: 'allow', command: 'deny' }
+    const policies = {
+      fileRead: 'approval',
+      fileWrite: 'approval',
+      gitRead: 'allow',
+      gitWrite: 'allow',
+      command: 'deny',
+    }
     where.mockResolvedValueOnce([
       {
         id: 'workspace-1',
         name: '项目',
         deviceId: device.id,
         localEnabled: true,
-        localRead: true,
-        localWrite: false,
-        localFilePolicy: policies.file,
-        localGitPolicy: policies.git,
+
+        localFileReadPolicy: policies.fileRead,
+        localFileWritePolicy: policies.fileWrite,
+        localGitReadPolicy: policies.gitRead,
+        localGitWritePolicy: policies.gitWrite,
         localCommandPolicy: policies.command,
       },
     ])
@@ -138,8 +145,6 @@ describe('MCP 输出契约', () => {
             name: '项目',
             deviceId: device.id,
             enabled: true,
-            read: true,
-            write: false,
             policies,
             online: true,
           },

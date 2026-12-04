@@ -298,7 +298,9 @@ async function confirmUnbind(channel: ApprovalChannel) {
     <aside class="channel-note">
       <el-icon aria-hidden="true"><Bell /></el-icon>
       <span>
-        内置及白名单命令自动执行成功时不通知，失败时仍通知；其他自动执行命令及安全拦截均通知，人工审批后优先更新原卡片。审批及执行通知展示完整命令，可能包含敏感参数，消息可能被渠道平台留存。不会发送命令输出。
+        内置或自定义命令自动执行成功时静默，失败通知。临时命令和 Git 提交通知成功与失败，Git
+        暂存仅通知失败。Git
+        读取自动执行时静默。人工审批后优先更新原卡片，安全拦截另行通知。完整命令和提交说明可能含敏感信息，渠道平台可能留存消息。
       </span>
     </aside>
   </template>

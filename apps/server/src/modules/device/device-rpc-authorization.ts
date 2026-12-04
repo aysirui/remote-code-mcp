@@ -2,7 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common'
 
 import { and, eq } from 'drizzle-orm'
 
-import { operationRequiresWrite, resolveRuntimeSettings, type RpcRequest } from '@rcm/protocol'
+import { operationPolicyKey, resolveRuntimeSettings, type RpcRequest } from '@rcm/protocol'
 
 import * as S from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
@@ -28,8 +28,14 @@ export async function authorizeDeviceRpc(
       .limit(1),
   )
   if (!workspace) throw new NotFoundException('WORKSPACE_NOT_FOUND')
-  if (!workspace.localRead || (operationRequiresWrite(operation) && !workspace.localWrite))
-    throw new ForbiddenException('PERMISSION_DENIED')
+  const policy = {
+    fileRead: workspace.localFileReadPolicy,
+    fileWrite: workspace.localFileWritePolicy,
+    gitRead: workspace.localGitReadPolicy,
+    gitWrite: workspace.localGitWritePolicy,
+    command: workspace.localCommandPolicy,
+  }[operationPolicyKey[operation]]
+  if (policy !== 'allow' && policy !== 'approval') throw new ForbiddenException('PERMISSION_DENIED')
   const device = await store.one(
     store.db
       .select()

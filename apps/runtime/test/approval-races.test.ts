@@ -8,13 +8,18 @@ const workspace = (id: string): LocalWorkspace => ({
   name: '测试工作区',
   root: '/tmp/demo',
   enabled: true,
-  permissions: { read: true, write: true },
-  policies: { file: 'approval', git: 'approval', command: 'allow' },
+  policies: {
+    fileRead: 'approval',
+    fileWrite: 'approval',
+    gitRead: 'approval',
+    gitWrite: 'approval',
+    command: 'allow',
+  },
 })
 
 const request = (id: string): RpcRequest => ({
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'request-' + id,
   workspaceId: id,
   operation: 'file.write',

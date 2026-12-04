@@ -134,8 +134,8 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
       one: jest.fn().mockResolvedValue({
         id: 'device',
         deviceId: 'device',
-        localRead: true,
-        localWrite: true,
+        localFileReadPolicy: 'approval',
+        localCommandPolicy: 'allow',
         status: 'active',
         name: '办公室电脑',
       }),
@@ -312,9 +312,11 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
     enabled: true,
   }
   const notifyCommandResult = jest.fn().mockImplementation(() => new Promise(() => {}))
+  const notifyGitResult = jest.fn().mockRejectedValue(Error('bot unavailable'))
   const channels = {
     recipients: jest.fn().mockResolvedValue([recipient]),
     notifyCommandResult,
+    notifyGitResult,
     close: jest.fn(),
   }
   const query = { from: () => query, where: () => query, limit: () => query }
@@ -324,8 +326,9 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
       one: jest.fn().mockResolvedValue({
         id: 'device',
         deviceId: 'device',
-        localRead: true,
-        localWrite: true,
+        localFileWritePolicy: 'approval',
+        localGitWritePolicy: 'allow',
+        localCommandPolicy: 'allow',
         status: 'active',
         name: '项目',
       }),
@@ -377,7 +380,7 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
     expect(JSON.stringify(notifyCommandResult.mock.calls)).not.toContain('private-output')
 
     // 可信命令成功不通知；失败仍发送完整命令。审计保持独立。
-    for (const mode of ['builtin', 'allowlist'] as const) {
+    for (const mode of ['builtin', 'custom'] as const) {
       for (const success of [true, false]) {
         const before = notifyCommandResult.mock.calls.length
         const index = send.mock.calls.length
@@ -449,6 +452,38 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
       recipient,
       expect.objectContaining({ status: 'blocked', errorCode: 'COMMAND_SAFETY_DENIED' }),
       undefined,
+    )
+    const payload = { message: '仅通知使用的提交说明' }
+    const commitIndex = send.mock.calls.length
+    const commit = hub.execute('owner', 'client', randomUUID(), 'git.commit', payload)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const requestForCommit = JSON.parse(String(send.mock.calls[commitIndex][0]))
+    const receipt = { branch: 'main', hash: 'a'.repeat(40) }
+    const gitResponse = {
+      kind: 'response',
+      id: requestForCommit.id,
+      success: true,
+      data: { committed: ['sample.txt'], tree: 'a'.repeat(40), output: 'private-git-output' },
+      gitExecution: { receipt, durationMs: 25 },
+    }
+    socket.emit('message', JSON.stringify(gitResponse))
+    socket.emit('message', JSON.stringify(gitResponse))
+    await expect(commit).resolves.toMatchObject({ committed: ['sample.txt'] })
+    expect(notifyGitResult).toHaveBeenCalledTimes(1)
+    expect(notifyGitResult).toHaveBeenCalledWith(
+      recipient,
+      expect.objectContaining({
+        receipt,
+        operation: 'git.commit',
+        status: 'success',
+        fileCount: 1,
+        message: payload.message,
+      }),
+      undefined,
+    )
+    expect(JSON.stringify(notifyGitResult.mock.calls)).not.toContain('private-git-output')
+    expect(JSON.stringify((hub.store.logOperation as jest.Mock).mock.calls)).not.toContain(
+      payload.message,
     )
   } finally {
     socket.emit('close')

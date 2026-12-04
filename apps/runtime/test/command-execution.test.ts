@@ -22,64 +22,58 @@ const registered = {
   id: 'echo-test',
   name: '输出测试',
   executable: process.execPath,
-  args: ['-e', 'process.stdout.write("registered-ok")'],
+  args: ['registered.cjs'],
 }
 const workspace = (command: 'deny' | 'approval' | 'allow' = 'allow'): LocalWorkspace => ({
   id: 'test-workspace',
   name: '测试工作区',
   root,
   enabled: true,
-  permissions: { read: true, write: true },
-  policies: { file: 'allow', git: 'allow', command },
+  policies: { fileRead: 'allow', fileWrite: 'allow', gitRead: 'allow', gitWrite: 'allow', command },
   commands: [registered],
 })
 const rpc = (payload: unknown): RpcRequest => ({
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'test-request',
   workspaceId: 'test-workspace',
   operation: 'command.run',
   payload,
   deadlineAt: Date.now() + 10000,
 })
-const temporary = () => ({
-  executable: process.execPath,
-  args: ['-e', 'process.stdout.write("temporary-ok")'],
-})
+const temporary = () => ({ executable: 'node', args: ['--version'] })
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-'))
+  await fs.writeFile(path.join(root, 'registered.cjs'), 'process.stdout.write("registered-ok")')
 })
 afterEach(async () => {
   jest.useRealTimers()
   await fs.rm(root, { recursive: true, force: true })
 })
 
-test('内置和白名单命令在两种允许策略下免审批，未登记的动态代码强制审批', () => {
+test('内置、自定义和临时命令遵循同一审批策略', () => {
   for (const command of ['build', 'pnpm-lint', 'npm-lint', registered.id]) {
     expect(commandRequiresApproval(workspace('allow'), { command })).toBe(false)
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
   }
-  expect(commandRequiresApproval(workspace('allow'), temporary())).toBe(true)
+  expect(commandRequiresApproval(workspace('allow'), temporary())).toBe(false)
   expect(commandRequiresApproval(workspace('approval'), temporary())).toBe(true)
 })
 
-test('已登记命令在 allow 和 approval 下均可直接运行', async () => {
+test('已登记命令仅在 allow 下可直接运行', async () => {
   await expect(execute(workspace(), rpc({ command: registered.id }))).resolves.toMatchObject({
     exitCode: 0,
     output: 'registered-ok',
   })
-  await expect(
-    execute(workspace('approval'), rpc({ command: registered.id })),
-  ).resolves.toMatchObject({
-    exitCode: 0,
-    output: 'registered-ok',
-  })
+  await expect(execute(workspace('approval'), rpc({ command: registered.id }))).rejects.toThrow(
+    'COMMAND_APPROVAL_REQUIRED',
+  )
 })
 
 test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录', async () => {
   const record = jest.fn()
   await execute(workspace(), rpc({ command: registered.id }), undefined, record)
-  expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['[已隐藏]', '[已隐藏]'] })
+  expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['[已隐藏]'] })
   record.mockClear()
   await expect(execute(workspace('approval'), rpc(temporary()), undefined, record)).rejects.toThrow(
     'COMMAND_APPROVAL_REQUIRED',
@@ -87,8 +81,8 @@ test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录',
   expect(record).not.toHaveBeenCalled()
 })
 
-test('高风险临时命令必须先审批，展示完整命令和工作目录，批准只消费一次', async () => {
-  const w = workspace()
+test('普通临时命令逐次审批，展示完整命令且批准只消费一次', async () => {
+  const w = workspace('approval')
   const request = rpc(temporary())
   await expect(execute(w, request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
   const queue = new WriteApprovalQueue()
@@ -98,18 +92,14 @@ test('高风险临时命令必须先审批，展示完整命令和工作目录�
     cwd: root,
     registered: false,
   })
-  expect(item.command?.text).toContain(
-    temporary()
-      .args.map((arg) => JSON.stringify(arg))
-      .at(-1),
-  )
+  expect(item.command?.text).toBe('node --version')
   expect(queue.answer(item.id, true)).toBe(true)
   expect(queue.answer(item.id, true)).toBe(false)
   const decision = await pending
   expect(decision.approved).toBe(true)
   await expect(execute(w, request, decision.resourceHash)).resolves.toMatchObject({
     exitCode: 0,
-    output: 'temporary-ok',
+    output: expect.stringMatching(/^v\d/),
   })
   expect(w.commands).toEqual([registered])
   expect(queue.list()).toHaveLength(0)
@@ -132,16 +122,16 @@ test('已生成的审批指纹不能用于不同参数或程序，即便当前�
   ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
 })
 
-test('deny 和只读权限不能被本机审批指纹绕过', async () => {
+test('禁止和停用均不能被本机审批指纹绕过', async () => {
   const queue = new WriteApprovalQueue()
   const request = rpc(temporary())
   const pending = queue.request(request, workspace())
   queue.answer(queue.list()[0].id, true)
   const { resourceHash } = await pending
   await expect(execute(workspace('deny'), request, resourceHash)).rejects.toThrow('POLICY_DENIED')
-  await expect(
-    execute({ ...workspace(), permissions: { read: true, write: false } }, request, resourceHash),
-  ).rejects.toThrow('PERMISSION_DENIED')
+  await expect(execute({ ...workspace(), enabled: false }, request, resourceHash)).rejects.toThrow(
+    'WORKSPACE_DISABLED',
+  )
 })
 
 test.each(['拒绝', '超时', '断线', '撤销'] as const)(
@@ -150,7 +140,7 @@ test.each(['拒绝', '超时', '断线', '撤销'] as const)(
     jest.useFakeTimers()
     const queue = new WriteApprovalQueue()
     const request = rpc(temporary())
-    const w = workspace()
+    const w = workspace('approval')
     const pending = queue.request(request, w)
     const id = queue.list()[0].id
     if (action === '拒绝') queue.answer(id, false)
@@ -186,21 +176,10 @@ test('命令 ID 与临时程序参数互斥，不允许悄悄覆盖固定参数�
   })
 })
 
-test('命令保持参数数组语义，空格、引号与控制符按原样传递', async () => {
-  const args = ['space value', '"quoted"', 'a&b', '%PATH%', 'a|b', '']
+test('本地登记的动态代码也被拒绝', () => {
   const w = workspace()
-  const request = rpc({
-    executable: process.execPath,
-    args: ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', '--', ...args],
-  })
-  const queue = new WriteApprovalQueue()
-  const pending = queue.request(request, w)
-  queue.answer(queue.list()[0].id, true)
-  const { resourceHash } = await pending
-  await expect(execute(w, request, resourceHash)).resolves.toMatchObject({
-    exitCode: 0,
-    output: JSON.stringify(args),
-  })
+  w.commands = [{ ...registered, args: ['-e', '1+1'] }]
+  expect(() => commandDecision(w, { command: registered.id })).toThrow('COMMAND_SAFETY_DENIED')
 })
 
 test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', (executable) => {
@@ -222,14 +201,14 @@ test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', 
       timeoutMs: task.startsWith('format') ? 120_000 : 600_000,
     })
     expect(commandRequiresApproval(w, { command })).toBe(false)
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
     expect(
       commandDecision(workspace('approval'), { executable, args: ['run', task] }),
-    ).toMatchObject({ source: 'builtin', requiresApproval: false })
+    ).toMatchObject({ source: 'builtin', requiresApproval: true })
     if (['pnpm', 'yarn'].includes(executable))
       expect(commandDecision(workspace('approval'), { executable, args: [task] })).toMatchObject({
         source: 'builtin',
-        requiresApproval: false,
+        requiresApproval: true,
       })
     expect(
       commandDecision(workspace('approval'), { executable, args: ['run', task, '--extra'] })
@@ -303,34 +282,38 @@ test('执行器可运行设置独立时限的登记命令', async () => {
     {
       ...registered,
       timeoutMs: 1200,
-      args: ['-e', 'setTimeout(() => process.stdout.write("slow-ok"), 100)'],
+      args: ['slow.cjs'],
     },
   ]
+  await fs.writeFile(
+    path.join(root, 'slow.cjs'),
+    'setTimeout(() => process.stdout.write("slow-ok"), 100)',
+  )
   await expect(runCheckedCommand(w, { command: registered.id })).resolves.toMatchObject({
     exitCode: 0,
     output: 'slow-ok',
   })
 })
 
-test('三档命令策略、精确白名单、强制审批和安全禁止使用同一决策入口', () => {
+test('三档命令策略、登记项匹配和安全拒绝使用同一入口', () => {
   const normal = { executable: 'node', args: ['--version'] }
   const builtin = { executable: 'pnpm', args: ['run', 'test'] }
   const alias = { executable: 'pnpm', args: ['test'] }
-  const whitelist = { executable: registered.executable, args: registered.args }
-  for (const input of [normal, builtin, alias, whitelist, { command: 'test' }]) {
+  const custom = { executable: registered.executable, args: registered.args }
+  for (const input of [normal, builtin, alias, custom, { command: 'test' }]) {
     expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
   }
   expect(commandDecision(workspace('approval'), builtin)).toMatchObject({
     source: 'builtin',
-    requiresApproval: false,
+    requiresApproval: true,
   })
   expect(commandDecision(workspace('approval'), alias)).toMatchObject({
     source: 'builtin',
-    requiresApproval: false,
+    requiresApproval: true,
   })
-  expect(commandDecision(workspace('approval'), whitelist)).toMatchObject({
-    source: 'allowlist',
-    requiresApproval: false,
+  expect(commandDecision(workspace('approval'), custom)).toMatchObject({
+    source: 'custom',
+    requiresApproval: true,
   })
   expect(commandDecision(workspace('approval'), normal)).toMatchObject({
     source: 'temporary',
@@ -348,17 +331,16 @@ test('三档命令策略、精确白名单、强制审批和安全禁止使用�
     commandDecision(workspace('approval'), { executable: 'pnpm', args: ['run', 'test', '--watch'] })
       .requiresApproval,
   ).toBe(true)
-  expect(
-    commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] })
-      .requiresApproval,
-  ).toBe(true)
+  expect(() =>
+    commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] }),
+  ).toThrow('COMMAND_SAFETY_DENIED')
   for (const policy of ['approval', 'allow'] as const) {
     const w = workspace(policy)
     w.commands = [
       ...w.commands!,
       { id: 'risk', name: '高风险', executable: 'chmod', args: ['600', 'demo.txt'] },
     ]
-    expect(commandDecision(w, { command: 'risk' }).requiresApproval).toBe(true)
+    expect(() => commandDecision(w, { command: 'risk' })).toThrow('COMMAND_SAFETY_DENIED')
     expect(() => commandDecision(w, { executable: 'rm', args: ['-rf', '/'] })).toThrow(
       'COMMAND_SAFETY_DENIED',
     )
@@ -368,6 +350,66 @@ test('三档命令策略、精确白名单、强制审批和安全禁止使用�
     w.commands.push({ id: 'blocked', name: '危险登记项', executable: 'rm', args: ['-rf', '/'] })
     expect(() => commandDecision(w, { command: 'blocked' })).toThrow('COMMAND_SAFETY_DENIED')
   }
+})
+
+test('只读查询、项目脚本和脚本参数由工作区权限决定', () => {
+  const operations = [
+    { executable: 'chmod', args: ['--version'] },
+    { executable: 'chown', args: ['--help'] },
+    { executable: 'systemctl', args: ['--type', 'service', 'status', 'example.service'] },
+    { executable: 'reg', args: ['query', 'HKCU'] },
+    { executable: 'icacls', args: ['example.txt', '/verify'] },
+    { executable: 'sc', args: ['query', 'example'] },
+    { executable: 'node', args: ['--check', 'app.js'] },
+    { executable: 'node', args: ['app.js', '--eval', '-p', 'a|b&c'] },
+    { executable: 'python3', args: ['-W', 'ignore', 'app.py', '-c'] },
+    { executable: 'python3', args: ['-m', 'pytest', '-p', 'plugin'] },
+    { executable: 'npm', args: ['config', 'get', 'registry'] },
+    { executable: 'npm', args: ['run', 'config', '--', 'publish'] },
+    { executable: 'pnpm', args: ['--filter', 'publish', 'run', 'exec'] },
+    { executable: 'curl', args: ['--version'] },
+  ]
+  for (const input of operations) {
+    expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(false)
+    expect(commandDecision(workspace('approval'), input).requiresApproval).toBe(true)
+  }
+})
+
+test('直接动态执行、外部命令启动、配置写入和系统变更仍拒绝', () => {
+  const operations = [
+    { executable: 'node', args: ['--input-type', 'module', '--eval', '1 + 1'] },
+    { executable: 'python3', args: ['-W', 'ignore', '-Ic', 'print(1)'] },
+    { executable: 'deno', args: ['eval', '1 + 1'] },
+    { executable: 'npm', args: ['-w', 'tools', 'exec', 'example'] },
+    { executable: 'npm', args: ['config', '--global', 'set', 'color', 'false'] },
+    { executable: 'pnpm', args: ['--filter', 'tools', 'dlx', 'example'] },
+    { executable: 'yarn', args: ['publish'] },
+    { executable: 'chown', args: ['demo', 'sample.txt'] },
+    { executable: 'icacls', args: ['sample.txt', '/grant:r', 'demo:R'] },
+    { executable: 'reg', args: ['delete', 'HKCU\\Example'] },
+    { executable: 'systemctl', args: ['--type', 'service', 'restart', 'example.service'] },
+    { executable: 'sc', args: ['stop', 'example'] },
+  ]
+  for (const input of operations) {
+    expect(() => commandDecision(workspace('approval'), input)).toThrow('COMMAND_SAFETY_DENIED')
+    expect(() => commandDecision(workspace('allow'), input)).toThrow('COMMAND_SAFETY_DENIED')
+  }
+})
+
+test('执行器将脚本参数中的命令关键词和符号按原字符串传入', async () => {
+  await fs.writeFile(
+    path.join(root, 'arguments.cjs'),
+    'process.stdout.write(JSON.stringify(process.argv.slice(2)))',
+  )
+  const scriptArgs = ['-p', 'config', 'a|b&c']
+  const result = await execute(
+    workspace(),
+    rpc({
+      executable: 'node',
+      args: ['arguments.cjs', ...scriptArgs],
+    }),
+  )
+  expect(result).toMatchObject({ exitCode: 0, output: JSON.stringify(scriptArgs) })
 })
 
 test('普通命令在完全允许下自动执行，审批模式需要本机批准', async () => {
@@ -420,8 +462,9 @@ test('仅启用通知时返回完整命令，可信成功不传完整参数，�
     undefined,
     info,
   )
-  expect(info).toHaveBeenLastCalledWith({ mode: 'allowlist', durationMs: expect.any(Number) })
-  w.commands = [{ ...registered, args: ['-e', 'process.exit(1)'] }]
+  expect(info).toHaveBeenLastCalledWith({ mode: 'custom', durationMs: expect.any(Number) })
+  await fs.writeFile(path.join(root, 'fail.cjs'), 'process.exit(1)')
+  w.commands = [{ ...registered, args: ['fail.cjs'] }]
   await expect(
     execute(
       w,
@@ -433,9 +476,9 @@ test('仅启用通知时返回完整命令，可信成功不传完整参数，�
     ),
   ).rejects.toThrow('COMMAND_EXIT_NONZERO')
   expect(info).toHaveBeenLastCalledWith({
-    mode: 'allowlist',
+    mode: 'custom',
     durationMs: expect.any(Number),
-    commandText: expect.stringContaining('process.exit(1)'),
+    commandText: expect.stringContaining('fail.cjs'),
   })
-  expect(JSON.stringify(audit.mock.calls)).not.toContain('process.exit(1)')
+  expect(JSON.stringify(audit.mock.calls)).not.toContain('fail.cjs')
 })

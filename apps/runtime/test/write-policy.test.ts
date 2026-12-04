@@ -1,8 +1,4 @@
-import {
-  operationRequiresLocalApproval,
-  operationRequiresWrite,
-  type RpcRequest,
-} from '@rcm/protocol'
+import type { RpcRequest } from '@rcm/protocol'
 
 import { validateLocalCommand } from '../src/operations/command/command-operations'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
@@ -21,13 +17,12 @@ const workspace = (
   name: 'demo',
   root: '/tmp/demo',
   enabled: true,
-  permissions: { read: true, write: true },
   policies: { ...policies },
 })
 
 const request: RpcRequest = {
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'request-test',
   workspaceId: 'workspace-test',
   operation: 'file.write',
@@ -35,17 +30,25 @@ const request: RpcRequest = {
   deadlineAt: Date.now() + 60000,
 }
 
-test('File、Git、Command 三个工具域拥有独立的三档策略', () => {
-  const w = workspace({ file: 'deny', git: 'approval', command: 'allow' })
+test('五类操作各自使用对应权限', () => {
+  const w = workspace({
+    fileRead: 'deny',
+    fileWrite: 'allow',
+    gitRead: 'approval',
+    gitWrite: 'deny',
+    command: 'allow',
+  })
   expect(policyForOperation(w, 'file.read')).toBe('deny')
+  expect(policyForOperation(w, 'file.write')).toBe('allow')
+  expect(policyForOperation(w, 'git.add')).toBe('deny')
   expect(policyForOperation(w, 'git.log')).toBe('approval')
   expect(policyForOperation(w, 'command.run')).toBe('allow')
 })
 
 test('未知策略不应意外放行', () => {
   const w = workspace({
-    file: 'invalid' as 'deny',
-    git: 'invalid' as 'deny',
+    ...defaultWorkspacePolicies,
+    fileRead: 'invalid' as 'deny',
     command: 'invalid' as 'deny',
   })
   expect(policyForOperation(w, 'file.read')).toBe('deny')
@@ -59,7 +62,13 @@ test('审批详情只在待处理期间存在，结束后立即从队列移除',
   const queue = new WriteApprovalQueue()
   const pending = queue.request(
     { ...request, deadlineAt: Date.now() + WRITE_APPROVAL_TIMEOUT_MS + 2000 },
-    workspace({ file: 'approval', git: 'allow', command: 'approval' }),
+    workspace({
+      fileRead: 'approval',
+      fileWrite: 'approval',
+      gitRead: 'allow',
+      gitWrite: 'allow',
+      command: 'approval',
+    }),
   )
   const [approval] = queue.list()
   expect(approval.expiresAt - approval.createdAt).toBe(WRITE_APPROVAL_TIMEOUT_MS)
@@ -93,7 +102,13 @@ test('切换写入策略时可立即取消旧的人工审批请求', async () =>
   const queue = new WriteApprovalQueue()
   const pending = queue.request(
     request,
-    workspace({ file: 'approval', git: 'allow', command: 'approval' }),
+    workspace({
+      fileRead: 'approval',
+      fileWrite: 'approval',
+      gitRead: 'allow',
+      gitWrite: 'allow',
+      command: 'approval',
+    }),
   )
   expect(queue.list()).toHaveLength(1)
   queue.rejectWorkspace('workspace-test')
@@ -136,24 +151,6 @@ test('工作区根目录仅允许显式读取，不允许作为文件修改路�
   expect(() => assertSafeRelativePath('.', true)).not.toThrow()
 })
 
-test('Command 执行必须具备工作区写权限，Git 只读查询不需要', () => {
-  expect(operationRequiresWrite('file.write')).toBe(true)
-  expect(operationRequiresWrite('file.delete')).toBe(true)
-  expect(operationRequiresWrite('command.run')).toBe(true)
-  expect(operationRequiresWrite('git.log')).toBe(false)
-  expect(operationRequiresWrite('git.add')).toBe(true)
-  expect(operationRequiresWrite('git.commit')).toBe(true)
-})
-
-test('Command 是否逐次审批由 Command 策略决定，不再被固定操作规则强制审批', () => {
-  expect(operationRequiresLocalApproval('file.delete')).toBe(false)
-  expect(operationRequiresLocalApproval('command.run')).toBe(false)
-  expect(operationRequiresLocalApproval('git.add')).toBe(true)
-  expect(operationRequiresLocalApproval('git.commit')).toBe(true)
-  expect(operationRequiresLocalApproval('file.write')).toBe(false)
-  expect(operationRequiresLocalApproval('git.status')).toBe(false)
-})
-
 test('Command Registry 不允许直接调用 Git 可执行程序', () => {
   expect(() =>
     validateLocalCommand({
@@ -182,7 +179,13 @@ test('取消所有审批后旧请求立即失效且不能重复批准', async ()
 /** 登记命令的审批风险与提示不应和未登记的临时命令混淆。 */
 test('命令审批区分已登记与临时执行', async () => {
   const queue = new WriteApprovalQueue()
-  const w = workspace({ file: 'allow', git: 'allow', command: 'approval' })
+  const w = workspace({
+    fileRead: 'allow',
+    fileWrite: 'allow',
+    gitRead: 'allow',
+    gitWrite: 'allow',
+    command: 'approval',
+  })
   const registered = queue.request(
     {
       ...request,
@@ -203,13 +206,13 @@ test('命令审批区分已登记与临时执行', async () => {
     {
       ...request,
       operation: 'command.run',
-      payload: { executable: 'pnpm', args: ['run', 'typecheck'] },
+      payload: { executable: 'node', args: ['--version'] },
     },
     w,
   )
   try {
     const [item] = queue.list()
-    expect(item.command).toMatchObject({ text: 'pnpm run typecheck', registered: false })
+    expect(item.command).toMatchObject({ text: 'node --version', registered: false })
   } finally {
     queue.cancelAll()
     await temporary

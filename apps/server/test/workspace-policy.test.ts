@@ -25,10 +25,11 @@ const workspace = {
   userId: 'owner',
   name: '测试工作区',
   localEnabled: true,
-  localRead: true,
-  localWrite: true,
-  localFilePolicy: 'allow',
-  localGitPolicy: 'approval',
+
+  localFileReadPolicy: 'allow',
+  localFileWritePolicy: 'allow',
+  localGitReadPolicy: 'approval',
+  localGitWritePolicy: 'approval',
   localCommandPolicy: 'deny',
 }
 
@@ -43,42 +44,36 @@ function database(rows = [workspace]) {
   return { select: jest.fn(() => query) }
 }
 
-test.each([
-  [true, true, true, true, true],
-  [false, true, true, false, false],
-  [true, false, true, false, false],
-  [true, true, false, true, false],
-])(
-  '云端展示本地启用=%s、读=%s、写=%s的有效权限',
-  async (enabled, read, write, effectiveRead, effectiveWrite) => {
-    const identity = { requireUser: jest.fn().mockResolvedValue({ id: 'owner' }) }
-    const store = {
-      db: database([{ ...workspace, localEnabled: enabled, localRead: read, localWrite: write }]),
-    }
-    const controller = new AccountController(
-      identity as unknown as Identity,
-      new AccountService(
-        store as unknown as Store,
-        {} as DeviceHub,
-        new AccountRepository(store as unknown as Store),
-      ),
-      {} as never,
-    )
-    const request = {} as Request
-    await expect(controller.workspaces(request)).resolves.toEqual([
-      {
-        id: workspace.id,
-        deviceId: 'device',
-        name: '测试工作区',
-        enabled,
-        read: effectiveRead,
-        write: effectiveWrite,
-        policies: { file: 'allow', git: 'approval', command: 'deny' },
+test.each([true, false])('云端展示本地启用=%s及同步的五类权限', async (enabled) => {
+  const identity = { requireUser: jest.fn().mockResolvedValue({ id: 'owner' }) }
+  const store = { db: database([{ ...workspace, localEnabled: enabled }]) }
+  const controller = new AccountController(
+    identity as unknown as Identity,
+    new AccountService(
+      store as unknown as Store,
+      {} as DeviceHub,
+      new AccountRepository(store as unknown as Store),
+    ),
+    {} as never,
+  )
+  const request = {} as Request
+  await expect(controller.workspaces(request)).resolves.toEqual([
+    {
+      id: workspace.id,
+      deviceId: 'device',
+      name: '测试工作区',
+      enabled,
+      policies: {
+        fileRead: 'allow',
+        fileWrite: 'allow',
+        gitRead: 'approval',
+        gitWrite: 'approval',
+        command: 'deny',
       },
-    ])
-    expect(identity.requireUser).toHaveBeenCalledWith(request)
-  },
-)
+    },
+  ])
+  expect(identity.requireUser).toHaveBeenCalledWith(request)
+})
 
 test('云端工作区接口只读，修改策略或停用的请求返回 404', async () => {
   const app = await NestFactory.create(
@@ -105,12 +100,20 @@ test('云端工作区接口只读，修改策略或停用的请求返回 404', a
     const read = await fetch(base + '/api/me/workspaces')
     expect(read.status).toBe(200)
     expect(await read.json()).toEqual([
-      expect.objectContaining({ policies: { file: 'allow', git: 'approval', command: 'deny' } }),
+      expect.objectContaining({
+        policies: {
+          fileRead: 'allow',
+          fileWrite: 'allow',
+          gitRead: 'approval',
+          gitWrite: 'approval',
+          command: 'deny',
+        },
+      }),
     ])
     const update = await fetch(base + '/api/me/workspaces/' + workspace.id, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: false, policies: { file: 'deny' } }),
+      body: JSON.stringify({ enabled: false, policies: { fileWrite: 'deny' } }),
     })
     expect(update.status).toBe(404)
   } finally {
@@ -162,11 +165,12 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
         }),
       )
     })
-    // 三档策略都交给 Runtime 判断，Server 不另设审批或拒绝策略。
-    for (const policy of ['allow', 'approval', 'deny']) {
+    // 允许及审批请求都交给 Runtime，由本地执行审批。
+    for (const policy of ['allow', 'approval']) {
       store.one
-        .mockResolvedValueOnce({ ...workspace, localFilePolicy: policy })
+        .mockResolvedValueOnce({ ...workspace, localFileWritePolicy: policy })
         .mockResolvedValueOnce(device)
+        .mockResolvedValueOnce(undefined)
       await expect(
         hub.execute('owner', 'ai-client', workspace.id, 'file.write', {
           path: 'sample.txt',
@@ -174,11 +178,14 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
         }),
       ).resolves.toEqual({ done: true })
     }
-    expect(requests).toHaveLength(3)
+    expect(requests).toHaveLength(2)
     for (const [record] of store.logOperation.mock.calls) {
       expect(record.commandAudit).toBeUndefined()
     }
-    store.one.mockResolvedValueOnce(workspace).mockResolvedValueOnce(device)
+    store.one
+      .mockResolvedValueOnce({ ...workspace, localCommandPolicy: 'allow' })
+      .mockResolvedValueOnce(device)
+      .mockResolvedValueOnce(undefined)
     const beforeCommand = Date.now()
     await expect(
       hub.execute('owner', 'ai-client', workspace.id, 'command.run', { command: 'build' }),
@@ -186,7 +193,7 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
       message: 'COMMAND_TIMEOUT',
       commandResult,
     })
-    const commandRequest = requests[3]
+    const commandRequest = requests[2]
     expect(commandRequest.deadlineAt).toBeGreaterThanOrEqual(beforeCommand + COMMAND_RPC_TIMEOUT_MS)
     expect(store.logOperation).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -198,16 +205,16 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
       }),
     )
     expect(JSON.stringify(store.logOperation.mock.calls)).not.toContain('不可入库')
-    for (const request of requests.slice(0, 3)) {
+    for (const request of requests.slice(0, 2)) {
       expect(request).not.toHaveProperty('approvalRequired')
       expect(request).toMatchObject({ workspaceId: workspace.id, operation: 'file.write' })
       expect(request.deadlineAt).toBeLessThanOrEqual(beforeCommand + RPC_APPROVAL_TIMEOUT_MS)
     }
-    store.one.mockResolvedValueOnce({ ...workspace, localWrite: false })
+    store.one.mockResolvedValueOnce({ ...workspace, localFileWritePolicy: 'deny' })
     await expect(hub.execute('owner', 'ai-client', workspace.id, 'file.write', {})).rejects.toThrow(
       'PERMISSION_DENIED',
     )
-    expect(requests).toHaveLength(4)
+    expect(requests).toHaveLength(3)
   } finally {
     const closed = once(client, 'close')
     client.close()

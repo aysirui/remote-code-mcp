@@ -39,14 +39,14 @@ const capabilities = [
     index: '02',
     label: 'GIT WORKFLOW',
     title: '从理解变更到协作提交',
-    description: '查看工作区状态、提交历史和代码差异。Git 写入操作由本机进行审批，不通过 Shell 绕开策略。',
+    description: '查看工作区状态、提交历史和代码差异。暂存与提交使用独立的 Git 修改权限。',
     icon: 'git',
   },
   {
     index: '03',
     label: 'COMMANDS',
     title: '连接日常开发命令',
-    description: '运行测试、类型检查和构建等命令。普通命令按本机权限自动执行或审批，高风险操作需确认。',
+    description: '运行测试、类型检查和构建等命令。合法命令按本机权限自动执行或审批，危险命令直接拒绝。',
     icon: 'terminal',
   },
   {
@@ -203,7 +203,7 @@ const clients = [
 
       <section class="section security" id="security">
         <div class="container">
-          <div class="security-panel"><div class="security-symbol" aria-hidden="true">◎</div><div class="security-main"><span class="eyeline">DESIGNED FOR CONTROL</span><h2>AI 可以访问<br />哪些本地文件？</h2><p>Server 验证用户、设备和工作区归属；本地 Runtime 再执行读写权限、工具策略与审批规则。文件内容不会作为云端业务数据持久化。</p><p class="security-caution">安全说明：Server 可以接触转发内容；命令按 Runtime 进程账号权限执行，审批不等同于操作系统沙箱。</p><a class="security-link" href={permissionsGuideUrl}>查看工作区权限与数据流向 <span aria-hidden="true">↗</span></a></div><div class="security-decoration" aria-hidden="true"><div class="shield-rings"><div><span>✓</span></div></div><span>AUTHENTICATE → AUTHORIZE → EXECUTE</span></div></div>
+          <div class="security-panel"><div class="security-symbol" aria-hidden="true">◎</div><div class="security-main"><span class="eyeline">DESIGNED FOR CONTROL</span><h2>AI 可以访问<br />哪些本地文件？</h2><p>Server 验证用户、设备和工作区归属；本地 Runtime 再检查五类权限与操作安全规则。文件内容不会作为云端业务数据持久化。</p><p class="security-caution">安全说明：Server 可以接触转发内容；命令按 Runtime 进程账号权限执行，审批不等同于操作系统沙箱。</p><a class="security-link" href={permissionsGuideUrl}>查看工作区权限与数据流向 <span aria-hidden="true">↗</span></a></div><div class="security-decoration" aria-hidden="true"><div class="shield-rings"><div><span>✓</span></div></div><span>AUTHENTICATE → AUTHORIZE → EXECUTE</span></div></div>
         </div>
       </section>
 

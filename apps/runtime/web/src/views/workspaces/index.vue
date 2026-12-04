@@ -5,7 +5,6 @@ import {
   CircleCheck,
   Delete,
   FolderOpened,
-  Key,
   Lock,
   MoreFilled,
   Plus,
@@ -19,6 +18,7 @@ const {
   status,
   workspaces,
   toggleWorkspaceAuthorization,
+  toggleWorkspaceEnabled,
   showAdd,
   folder,
   folderName,
@@ -26,7 +26,6 @@ const {
   openBrowse,
   pickDir,
   addWorkspace,
-  toggleWrite,
   changePolicy,
   commandWorkspace,
   commandId,
@@ -39,11 +38,22 @@ const {
   remove,
 } = inject<RuntimeContext>('runtime')!
 
+const permissions = [
+  { key: 'fileRead', name: '文件读取', description: '浏览、搜索、读取与预览' },
+  { key: 'fileWrite', name: '文件修改', description: '创建、写入、移动与删除' },
+  { key: 'gitRead', name: 'Git 读取', description: '状态、差异与提交历史' },
+  { key: 'gitWrite', name: 'Git 修改', description: '暂存与本地提交' },
+  { key: 'command', name: '命令执行', description: '查看清单与运行命令' },
+] as const
+
 type Workspace = (typeof workspaces.value)[number]
 function onWorkspaceAction(action: string, workspace: Workspace) {
   switch (action) {
     case 'authorization':
       void toggleWorkspaceAuthorization(workspace)
+      break
+    case 'enabled':
+      void toggleWorkspaceEnabled(workspace)
       break
     case 'command':
       showCommandForm(workspace)
@@ -70,9 +80,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       <el-button type="primary" :icon="Plus" @click="showAdd = true">添加项目</el-button>
     </header>
     <p class="workspace-description">
-      管理当前服务器对本地项目的访问权限。File、Git、Command 策略分别配置，各服务器之间相互独立。Git
-      暂存和提交始终需要本机逐次确认。Command
-      禁止时拒绝所有命令；审批执行时内置及白名单命令免审批；完全允许时普通命令自动执行。高风险命令始终审批，禁止命令始终拒绝。已启用的机器人渠道接收执行通知，内置及白名单命令自动执行成功时静默，失败时通知。
+      五类权限独立设置：禁止拒绝所有操作，审批执行逐次确认，完全允许自动执行合法操作。安全禁止规则始终生效。
     </p>
 
     <el-empty v-if="!workspaces.length" description="尚未添加本地工作区" />
@@ -91,24 +99,8 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
             <el-tag
               size="small"
               effect="light"
-              :type="
-                !w.authorized
-                  ? 'info'
-                  : !w.enabled
-                    ? 'info'
-                    : w.permissions.write
-                      ? 'warning'
-                      : 'success'
-              ">
-              {{
-                !w.authorized
-                  ? '未授权'
-                  : !w.enabled
-                    ? '已停用'
-                    : w.permissions.write
-                      ? '可读写'
-                      : '只读'
-              }}
+              :type="w.authorized && w.enabled ? 'success' : 'info'">
+              {{ !w.authorized ? '未授权' : !w.enabled ? '已停用' : '已启用' }}
             </el-tag>
           </div>
           <el-dropdown
@@ -126,11 +118,14 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
                 <el-dropdown-item command="authorization" :icon="w.authorized ? Lock : Unlock">
                   {{ w.authorized ? '取消当前服务器授权' : '授权当前服务器' }}
                 </el-dropdown-item>
+                <el-dropdown-item v-if="w.authorized" command="enabled">
+                  {{ w.enabled ? '停用工作区' : '启用工作区' }}
+                </el-dropdown-item>
                 <el-dropdown-item
                   command="command"
                   :icon="Setting"
                   :disabled="!w.authorized || !w.enabled">
-                  添加白名单命令
+                  添加自定义命令
                 </el-dropdown-item>
                 <el-dropdown-item command="remove" :icon="Delete" divided class="workspace-danger">
                   从本地移除项目
@@ -140,22 +135,18 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
           </el-dropdown>
         </div>
         <div class="workspace-card-footer">
-          <div class="workspace-policy workspace-policy-grid">
-            <div
-              v-for="domain in ['file', 'git', 'command'] as const"
-              :key="domain"
-              class="policy-item">
-              <span class="workspace-field-label">
-                {{ { file: 'File', git: 'Git', command: 'Command' }[domain] }}
-              </span>
+          <div class="workspace-policy-grid">
+            <div v-for="permission in permissions" :key="permission.key" class="policy-item">
+              <strong class="workspace-field-label">{{ permission.name }}</strong>
+              <span class="workspace-policy-description">{{ permission.description }}</span>
               <el-select
-                :model-value="w.policies[domain]"
-                :disabled="!w.authorized || !w.enabled"
-                :aria-label="domain + ' 权限策略'"
+                :model-value="w.policies[permission.key]"
+                :disabled="!w.authorized"
+                :aria-label="permission.name + '权限策略'"
                 size="small"
                 class="workspace-policy-select"
                 @change="
-                  (policy: 'deny' | 'approval' | 'allow') => changePolicy(w, domain, policy)
+                  (policy: 'deny' | 'approval' | 'allow') => changePolicy(w, permission.key, policy)
                 ">
                 <el-option label="禁止" value="deny" />
                 <el-option label="审批执行" value="approval" />
@@ -163,28 +154,16 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
               </el-select>
             </div>
           </div>
-          <div class="workspace-card-actions">
-            <el-button
-              v-if="!w.authorized"
-              type="primary"
-              :icon="Unlock"
-              @click="toggleWorkspaceAuthorization(w)">
+          <div v-if="!w.authorized" class="workspace-card-actions">
+            <el-button type="primary" :icon="Unlock" @click="toggleWorkspaceAuthorization(w)">
               授权访问
-            </el-button>
-            <el-button
-              v-else
-              :type="w.permissions.write ? '' : 'primary'"
-              :icon="w.permissions.write ? Lock : Key"
-              :disabled="!w.enabled"
-              @click="toggleWrite(w)">
-              {{ w.permissions.write ? '设为只读' : '开启写入' }}
             </el-button>
           </div>
         </div>
         <div v-if="w.commands?.length" class="workspace-command-section">
           <div class="workspace-command-heading">
             <el-icon><CircleCheck /></el-icon>
-            命令白名单
+            自定义命令
             <span>{{ w.commands.length }}</span>
           </div>
           <div v-for="cmd in w.commands" :key="cmd.id" class="workspace-command-row">
@@ -204,11 +183,11 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   </section>
   <el-dialog
     :model-value="!!commandWorkspace"
-    title="添加白名单命令"
+    title="添加自定义命令"
     width="min(560px, 95vw)"
     @close="commandWorkspace = null">
     <el-alert
-      title="登记命令作为白名单使用，但不能绕过安全规则。命令以本机账号权限运行，可访问项目外文件与网络。"
+      title="登记命令仅用于快捷调用，不改变审批策略或安全规则。命令以本机账号权限运行，可访问项目外文件与网络。"
       type="warning"
       :closable="false"
       style="margin-bottom: 16px" />
@@ -236,7 +215,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         type="primary"
         :disabled="!commandId || !commandName || !commandExecutable"
         @click="addCommand">
-        保存白名单命令
+        保存自定义命令
       </el-button>
     </template>
   </el-dialog>
@@ -254,8 +233,8 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       </el-form-item>
     </el-form>
     <el-alert
-      title="默认只读"
-      description="仅向当前服务器授予只读权限，其他服务器不会自动获得访问权限。写入权限可稍后单独开启。"
+      title="初始权限"
+      description="当前服务器默认可以读取文件和 Git 信息。文件修改、Git 修改和命令执行默认禁止，可逐项调整。"
       type="info"
       :closable="false" />
     <template #footer>
@@ -397,6 +376,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   min-height: 32px;
   padding: 12px 20px;
@@ -405,7 +385,9 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 }
 .workspace-policy-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 1 1 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
   gap: 12px;
 }
 .policy-item {
@@ -414,21 +396,15 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   gap: 6px;
   min-width: 0;
 }
-.workspace-policy {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
 .workspace-field-label {
   color: #64748b;
   font-size: 12px;
   white-space: nowrap;
 }
 .workspace-policy-select {
-  width: 134px;
+  width: 100%;
 }
-.workspace-policy-disabled {
+.workspace-policy-description {
   font-size: 12px;
   color: #99a4b4;
 }
@@ -583,15 +559,12 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   background: #f8f9fb;
 }
 .workspace-command-code,
-.workspace-policy-disabled {
+.workspace-policy-description {
   color: var(--ui-muted);
 }
 @media (max-width: 760px) {
   .workspace-heading h1 {
     font-size: 21px;
-  }
-  .workspace-policy-grid {
-    grid-template-columns: 1fr;
   }
   .workspace-card-main {
     padding: 16px;

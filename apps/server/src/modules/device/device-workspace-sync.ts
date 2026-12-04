@@ -81,11 +81,12 @@ export async function synchronizeDeviceHello(
           .update(S.workspaces)
           .set({
             name: w.name,
-            localRead: w.permissions.read,
-            localWrite: w.permissions.write,
+
             localEnabled: w.enabled,
-            localFilePolicy: w.policies.file,
-            localGitPolicy: w.policies.git,
+            localFileReadPolicy: w.policies.fileRead,
+            localFileWritePolicy: w.policies.fileWrite,
+            localGitReadPolicy: w.policies.gitRead,
+            localGitWritePolicy: w.policies.gitWrite,
             localCommandPolicy: w.policies.command,
           })
           .where(and(eq(S.workspaces.id, w.id), eq(S.workspaces.deviceId, deviceId)))
@@ -95,11 +96,12 @@ export async function synchronizeDeviceHello(
           deviceId,
           userId: d.userId,
           name: w.name,
-          localRead: w.permissions.read,
-          localWrite: w.permissions.write,
+
           localEnabled: w.enabled,
-          localFilePolicy: w.policies.file,
-          localGitPolicy: w.policies.git,
+          localFileReadPolicy: w.policies.fileRead,
+          localFileWritePolicy: w.policies.fileWrite,
+          localGitReadPolicy: w.policies.gitRead,
+          localGitWritePolicy: w.policies.gitWrite,
           localCommandPolicy: w.policies.command,
         })
       }

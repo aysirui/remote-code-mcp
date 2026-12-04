@@ -60,8 +60,10 @@ export interface WorkspaceView {
   serverId: string
   authorized: boolean
   policies: {
-    file: 'deny' | 'approval' | 'allow'
-    git: 'deny' | 'approval' | 'allow'
+    fileRead: 'deny' | 'approval' | 'allow'
+    fileWrite: 'deny' | 'approval' | 'allow'
+    gitRead: 'deny' | 'approval' | 'allow'
+    gitWrite: 'deny' | 'approval' | 'allow'
     command: 'deny' | 'approval' | 'allow'
   }
   commands?: CommandView[]
@@ -69,7 +71,6 @@ export interface WorkspaceView {
   name: string
   root: string
   enabled: boolean
-  permissions: { read: boolean; write: boolean }
 }
 /** 本机目录选择器的数据；path 只在本地管理 API 和页面间流转。 */
 export interface DirectoryBrowser {

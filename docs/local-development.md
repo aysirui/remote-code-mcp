@@ -212,7 +212,7 @@ pnpm dev:runtime
 
 按 [ChatGPT](./connect-chatgpt.md)、[WorkBuddy](./connect-workbuddy.md) 或 [豆包](./connect-doubao.md) 的接入步骤完成授权，将其中官方地址替换为实际 ngrok 地址。客户端必须支持相应的远程 MCP 和 OAuth 能力。
 
-授权时浏览器应进入自己的 ngrok 域名。未登录时 Server 跳转到同域名的 `/console?returnTo=...`；登录成功或恢复已有会话后自动回到 `/oauth/authorize`，首次改密后使用新密码重新登录也会保留原授权参数。确认授权后返回客户端。首次调用建议使用 `device_list`、`workspace_list` 和 `file_read` 验证只读访问，然后再按需启用写入权限。
+授权时浏览器应进入自己的 ngrok 域名。未登录时 Server 跳转到同域名的 `/console?returnTo=...`；登录成功或恢复已有会话后自动回到 `/oauth/authorize`，首次改密后使用新密码重新登录也会保留原授权参数。确认授权后返回客户端。首次调用建议使用 `device_list`、`workspace_list` 和 `file_read` 验证只读访问，然后再按需设置文件修改权限。
 
 ## 8. 验证连接及文件流
 

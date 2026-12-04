@@ -66,7 +66,7 @@ export const RpcPublicErrorCodes = [
   'HARD_DENY_RUNTIME_DATA',
   'HARD_DENY_WORKSPACE_ROOT_CHANGED',
   'OUTSIDE_WORKSPACE',
-  'HIGH_RISK_DELETE_REQUIRES_APPROVAL',
+  'HIGH_RISK_DELETE_DENIED',
   'DELETE_TARGET_CHANGED_DURING_APPROVAL',
   'DELETE_SNAPSHOT_TOO_LARGE',
   'TOO_MANY_ENTRIES',
@@ -118,7 +118,8 @@ export function rpcPublicErrorCode(
  */
 export const RpcRequestSchema = z.object({
   kind: z.literal('request'),
-  version: z.literal(1),
+  /** 五类权限版本，旧 Runtime 必须拒绝此版本的执行请求。 */
+  version: z.literal(2),
   id: z.string().uuid(),
   workspaceId: z.string().uuid(),
   operation: z.enum(Operations),
@@ -169,12 +170,29 @@ export function formatApprovalCommand(executable: string, args: readonly string[
 
 /** 命令执行方式及实际执行耗时，仅用于临时结果通知。 */
 export const CommandExecutionInfoSchema = z.object({
-  mode: z.enum(['builtin', 'allowlist', 'automatic', 'approved']),
+  mode: z.enum(['builtin', 'custom', 'automatic', 'approved']),
   durationMs: z.number().int().nonnegative(),
   /** 仅启用通知时返回实际完整命令，不进入工具结果、审计或 Server 日志。 */
   commandText: z.string().max(62000).optional(),
 })
 export type CommandExecutionInfo = z.infer<typeof CommandExecutionInfoSchema>
+
+/** Git 提交成功后的实际分支和对象 ID，仅供临时结果通知。 */
+export const GitCommitReceiptSchema = z.object({
+  branch: z.string().max(1024).describe('Git 实际提交分支，分离 HEAD 时使用 HEAD'),
+  hash: z
+    .string()
+    .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+    .describe('完整提交对象 ID'),
+})
+export type GitCommitReceipt = z.infer<typeof GitCommitReceiptSchema>
+
+/** Git 结果通知使用的临时数据，执行耗时从本地进入执行阶段开始计算。 */
+export const GitExecutionInfoSchema = z.object({
+  durationMs: z.number().int().nonnegative().describe('Runtime 执行耗时，毫秒'),
+  receipt: GitCommitReceiptSchema.optional().describe('成功提交时的实际引用和对象 ID'),
+})
+export type GitExecutionInfo = z.infer<typeof GitExecutionInfoSchema>
 
 /**
  * Runtime 返回的 RPC 响应。
@@ -190,6 +208,7 @@ export const RpcResponseSchema = z.object({
     .object({ executable: z.string().max(260), args: z.array(z.string().max(500)).max(20) })
     .optional(),
   commandExecution: CommandExecutionInfoSchema.optional(),
+  gitExecution: GitExecutionInfoSchema.optional(),
   error: z.object({ code: z.string(), message: z.string() }).optional(),
 })
 

@@ -8,12 +8,11 @@ const workspace = (policies: LocalWorkspace['policies']): LocalWorkspace => ({
   name: 'demo',
   root: '/tmp/demo',
   enabled: true,
-  permissions: { read: true, write: true },
   policies,
 })
 const request = (operation: Operation, payload: unknown = {}): RpcRequest => ({
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'request',
   workspaceId: 'workspace',
   operation,
@@ -21,44 +20,22 @@ const request = (operation: Operation, payload: unknown = {}): RpcRequest => ({
   deadlineAt: Date.now() + 60000,
 })
 
-test('allow 下常规文件操作与已登记命令无需审批', async () => {
-  const w = workspace({ file: 'allow', git: 'allow', command: 'allow' })
-  await expect(
-    requiresApproval(w, request('file.write', { path: 'a', content: 'x' })),
-  ).resolves.toBe(false)
-  await expect(requiresApproval(w, request('command.run', { command: 'test' }))).resolves.toBe(
-    false,
-  )
-})
-
-test('approval 策略要求确认，Git 写操作即使 allow 也要求确认', async () => {
-  const w = workspace({ file: 'approval', git: 'allow', command: 'allow' })
-  await expect(requiresApproval(w, request('file.read', { path: 'a' }))).resolves.toBe(true)
-  await expect(requiresApproval(w, request('git.add', { paths: ['a'] }))).resolves.toBe(true)
-  await expect(requiresApproval(w, request('git.commit', { message: 'test' }))).resolves.toBe(true)
-})
-
-test('普通临时命令及非递归删除在 allow 下无需审批，高风险命令仍审批', async () => {
-  const w = workspace({ file: 'allow', git: 'allow', command: 'allow' })
-  await expect(
-    requiresApproval(
-      w,
-      request('command.run', {
-        executable: 'pnpm',
-        args: ['run', 'dev'],
-      }),
-    ),
-  ).resolves.toBe(false)
-  await expect(
-    requiresApproval(w, request('command.run', { executable: 'node', args: ['-e', '1+1'] })),
-  ).resolves.toBe(true)
-  await expect(
-    requiresApproval(
-      w,
-      request('file.delete', {
-        path: 'a',
-        recursive: false,
-      }),
-    ),
-  ).resolves.toBe(false)
+test.each<Operation>([
+  'file.read',
+  'file.write',
+  'git.status',
+  'git.add',
+  'command.list',
+  'command.run',
+])('%s 只有审批执行才需要确认', async (operation) => {
+  for (const policy of ['deny', 'approval', 'allow'] as const) {
+    const w = workspace({
+      fileRead: policy,
+      fileWrite: policy,
+      gitRead: policy,
+      gitWrite: policy,
+      command: policy,
+    })
+    await expect(requiresApproval(w, request(operation))).resolves.toBe(policy === 'approval')
+  }
 })

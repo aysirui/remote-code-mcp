@@ -27,12 +27,17 @@ const workspace = (): LocalWorkspace => ({
   name: '安全测试',
   root,
   enabled: true,
-  permissions: { read: true, write: true },
-  policies: { file: 'allow', git: 'allow', command: 'allow' },
+  policies: {
+    fileRead: 'allow',
+    fileWrite: 'allow',
+    gitRead: 'allow',
+    gitWrite: 'allow',
+    command: 'allow',
+  },
 })
 const rpc = (operation: RpcRequest['operation'], payload: unknown): RpcRequest => ({
   kind: 'request',
-  version: 1,
+  version: 2,
   id: 'test',
   workspaceId: 'security-test',
   operation,
@@ -315,7 +320,7 @@ test('底层目录创建和移动也拒绝 Windows ADS 与尾随点', async () =
   }
 })
 
-test('Command allow 策略允许已登记程序执行', async () => {
+test('Command allow 策略也禁止已登记的动态代码入口', async () => {
   const marker = path.join(root, 'command-marker.txt')
   const w = {
     ...workspace(),
@@ -328,8 +333,8 @@ test('Command allow 策略允许已登记程序执行', async () => {
       },
     ],
   }
-  await expect(execute(w, rpc('command.run', { command: 'unsafe' }))).resolves.toMatchObject({
-    exitCode: 0,
-  })
-  expect(await fs.readFile(marker, 'utf8')).toBe('executed')
+  await expect(execute(w, rpc('command.run', { command: 'unsafe' }))).rejects.toThrow(
+    'COMMAND_SAFETY_DENIED',
+  )
+  await expect(fs.stat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
 })

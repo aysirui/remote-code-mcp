@@ -5,13 +5,15 @@ import {
   type ApprovalEvent,
   type CommandAudit,
   type CommandExecutionInfo,
+  type GitCommitReceipt,
+  operationPolicyKey,
   rpcPublicErrorCode,
   RpcRequestSchema,
 } from '@rcm/protocol'
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
-import { CommandResultError } from '../operations/command/command-operations'
+import { CommandResultError, CommandSafetyError } from '../operations/command/command-operations'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
@@ -73,6 +75,13 @@ export async function handleGatewayMessage(
   let stage: 'authorization' | 'validation' | 'approval' | 'execution' = 'authorization'
   let commandAudit: CommandAudit | undefined
   let commandExecution: CommandExecutionInfo | undefined
+  let gitCommitReceipt: GitCommitReceipt | undefined
+  let gitStartedAt: number | undefined
+  /** 仅向配置通知渠道的 Server 返回 Git 执行耗时及提交回执。 */
+  const gitExecution = () =>
+    gitStartedAt === undefined
+      ? undefined
+      : { durationMs: Math.max(0, Date.now() - gitStartedAt), receipt: gitCommitReceipt }
   logger.debug('rpc.received', { ...logContext, payload: logPayload })
   try {
     const workspace = serverWorkspaces(context.config, context.server).find(
@@ -86,14 +95,14 @@ export async function handleGatewayMessage(
     stage = 'validation'
     await validateOperationSafety(workspace, req)
     let approvalResourceHash: string | undefined
+    const category = operationPolicyKey[req.operation]
+    const policy = workspace.policies[category]
     if (await requiresApproval(workspace, req)) {
       stage = 'approval'
       logger.debug('rpc.approval.waiting', { ...logContext, stage })
       const decision = await context.approvals.request(req, workspace, context.sendApproval)
       if (decision.errorCode) throw Error(decision.errorCode)
       approvalResourceHash = decision.resourceHash
-      // 审批展示与执行对象一致性由独立的资源指纹校验负责。
-      await verifyApprovalResource(workspace, req, approvalResourceHash)
       logger.debug('rpc.approval.granted', { ...logContext, stage })
     }
 
@@ -106,12 +115,12 @@ export async function handleGatewayMessage(
     if (!currentWorkspace) throw Error('WORKSPACE_PERMISSION_REVOKED')
     // 审批期间可能变更权限或策略，实际执行前必须重新校验最新授权。
     assertRequestAccess(currentWorkspace, req)
-    if (req.operation === 'command.run') {
-      if (currentWorkspace.root !== workspace.root) throw Error('WORKSPACE_PERMISSION_REVOKED')
-      if (approvalResourceHash)
-        await verifyApprovalResource(currentWorkspace, req, approvalResourceHash)
-    }
+    if (currentWorkspace.root !== workspace.root || currentWorkspace.policies[category] !== policy)
+      throw Error('WORKSPACE_PERMISSION_REVOKED')
+    if (approvalResourceHash)
+      await verifyApprovalResource(currentWorkspace, req, approvalResourceHash)
     stage = 'execution'
+    if (req.notifyApproval && req.operation.startsWith('git.')) gitStartedAt = Date.now()
     logger.debug('rpc.execution.started', { ...logContext, stage })
     // 长时间上传结束后再次检查授权与目录绑定，防止临时文件落到已撤销的工作区。
     const fileTransfer = usesFileContent
@@ -126,7 +135,11 @@ export async function handleGatewayMessage(
             const latest = serverWorkspaces(context.config, context.server).find(
               (item) => item.id === req.workspaceId,
             )
-            if (!latest || latest.root !== currentWorkspace.root)
+            if (
+              !latest ||
+              latest.root !== currentWorkspace.root ||
+              latest.policies[category] !== policy
+            )
               throw Error('WORKSPACE_PERMISSION_REVOKED')
             assertRequestAccess(latest, req)
           },
@@ -143,9 +156,20 @@ export async function handleGatewayMessage(
       (info) => {
         commandExecution = info
       },
+      (receipt) => {
+        gitCommitReceipt = receipt
+      },
     )
     logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
-    return { kind: 'response', id: req.id, success: true, data, commandAudit, commandExecution }
+    return {
+      kind: 'response',
+      id: req.id,
+      success: true,
+      data,
+      commandAudit,
+      commandExecution,
+      gitExecution: gitExecution(),
+    }
   } catch (error: unknown) {
     // 文件路径可能在校验、审批或读写时消失。统一返回缺失状态，绝对路径和系统异常留在本机日志。
     let code: string
@@ -163,6 +187,9 @@ export async function handleGatewayMessage(
       code = rpcPublicErrorCode(error instanceof Error ? error.message : undefined, fallback)
     }
     const result = error instanceof CommandResultError ? error.result : undefined
+    if (req.notifyApproval && error instanceof CommandSafetyError) {
+      commandExecution = { mode: 'automatic', durationMs: 0, commandText: error.commandText }
+    }
     logger.error('rpc.failed', {
       ...logContext,
       payload: logPayload,
@@ -180,6 +207,7 @@ export async function handleGatewayMessage(
       ...(result ? { data: result } : {}),
       commandAudit,
       commandExecution,
+      gitExecution: gitExecution(),
       error: {
         code,
         message: code,

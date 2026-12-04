@@ -5,6 +5,8 @@ import path from 'node:path'
 
 import type { Response, Router } from 'express'
 
+import { deniedWorkspacePolicies, WorkspacePoliciesSchema } from '@rcm/protocol'
+
 import { validateLocalCommand } from '../operations/command/command-operations'
 import { evaluateCommandRisk } from '../operations/command/command-risk'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
@@ -13,6 +15,7 @@ import {
   activeServer,
   authorizeWorkspace,
   type Config,
+  normalizePolicies,
   save,
   type ServerProfile,
   workspaceViews,
@@ -91,18 +94,9 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       const workspace = config.workspaces.find((item) => item.id === req.params.id)
       if (!workspace) throw Error('工作区不存在')
       const policyUpdates = req.body.policies
-      if (policyUpdates !== undefined) {
-        if (!policyUpdates || typeof policyUpdates !== 'object' || Array.isArray(policyUpdates))
-          throw Error('访问策略无效')
-        for (const domain of ['file', 'git', 'command'] as const) {
-          const value = policyUpdates[domain]
-          if (
-            value !== undefined &&
-            (typeof value !== 'string' || !['deny', 'approval', 'allow'].includes(value))
-          )
-            throw Error(domain + ' 策略无效')
-        }
-      }
+      const parsedPolicies = WorkspacePoliciesSchema.partial()
+        .strict()
+        .parse(policyUpdates ?? {})
       if (req.body.authorized !== undefined && typeof req.body.authorized !== 'boolean')
         throw Error('授权状态无效')
       let grant = server.workspaces.find((item) => item.workspaceId === workspace.id)
@@ -110,20 +104,18 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       if (!grant || (!grant.authorized && req.body.authorized !== false))
         throw Error('请先授权此服务器访问工作区')
       const next = {
-        ...grant,
-        permissions: { ...grant.permissions },
-        policies: { ...grant.policies },
+        workspaceId: grant.workspaceId,
+        id: grant.id,
+        authorized: grant.authorized,
+        enabled: grant.enabled,
+        policies: normalizePolicies(grant.policies),
       }
       if (req.body.authorized === false) next.authorized = false
       if (typeof req.body.enabled === 'boolean') next.enabled = req.body.enabled
-      if (typeof req.body.write === 'boolean') next.permissions.write = req.body.write
-      if (policyUpdates) {
-        for (const domain of ['file', 'git', 'command'] as const) {
-          const value = policyUpdates[domain]
-          if (value !== undefined) next.policies[domain] = value
-        }
-      }
-      if (!next.authorized) next.policies = { file: 'deny', git: 'deny', command: 'deny' }
+      next.policies = { ...next.policies, ...parsedPolicies }
+      next.policies = WorkspacePoliciesSchema.parse(
+        next.authorized ? next.policies : deniedWorkspacePolicies,
+      )
       server.workspaces[server.workspaces.indexOf(grant)] = next
       approvals.rejectWorkspace(grant.id)
       await save(config)
@@ -148,7 +140,7 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       const workspace = config.workspaces.find((w) => w.id === req.params.id)
       if (!workspace) return res.status(404).json({ error: 'Workspace not found' })
       const command = validateLocalCommand(req.body)
-      if (evaluateCommandRisk(command, true) === 'deny') throw Error('COMMAND_SAFETY_DENIED')
+      if (evaluateCommandRisk(command, true) !== 'normal') throw Error('COMMAND_SAFETY_DENIED')
       if ((workspace.commands || []).length >= 20) throw Error('TOO_MANY_COMMANDS')
       if ((workspace.commands || []).some((item) => item.id === command.id))
         throw Error('COMMAND_ALREADY_EXISTS')

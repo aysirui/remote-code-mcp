@@ -5,6 +5,7 @@ import {
   type CommandAudit,
   type CommandExecutionInfo,
   CommandResultErrorCodeSchema,
+  type GitExecutionInfo,
   rpcPublicErrorCode,
   type RpcRequest,
   RpcResponseSchema,
@@ -33,7 +34,11 @@ interface PendingRequest {
   /** 原始操作类型，仅命令执行允许在失败时携带部分结果。 */
   operation: RpcRequest['operation']
   notifyResult: boolean
-  onCommandAudit: (command?: CommandAudit, execution?: CommandExecutionInfo) => void
+  onCommandAudit: (
+    command?: CommandAudit,
+    execution?: CommandExecutionInfo,
+    gitExecution?: GitExecutionInfo,
+  ) => void
 }
 
 /** 管理 RPC 请求发送、超时、响应匹配及连接断开后的清理，不保存请求正文。 */
@@ -46,7 +51,11 @@ export class DeviceRpcPending {
     deviceId: string,
     request: RpcRequest,
     timeoutMs: number,
-    onCommandAudit: (command?: CommandAudit, execution?: CommandExecutionInfo) => void,
+    onCommandAudit: (
+      command?: CommandAudit,
+      execution?: CommandExecutionInfo,
+      gitExecution?: GitExecutionInfo,
+    ) => void,
   ): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -85,7 +94,8 @@ export class DeviceRpcPending {
         response.commandAudit,
         request.notifyResult ? response.commandExecution : undefined,
       )
-    else request.onCommandAudit()
+    else if (request.operation.startsWith('git.') && request.notifyResult)
+      request.onCommandAudit(undefined, undefined, response.gitExecution)
     if (response.success) {
       request.resolve(response.data)
       return

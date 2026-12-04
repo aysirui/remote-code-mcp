@@ -319,7 +319,7 @@ async function safeDestination(w: LocalWorkspace, requested: string) {
 }
 
 /** 删除审批阈值：递归删除超过 20 个目录项时，即使策略为 allow 也必须人工确认。 */
-export const HIGH_RISK_DELETE_THRESHOLD = DEFAULT_SETTINGS.fileDeleteApprovalThreshold
+export const HIGH_RISK_DELETE_THRESHOLD = DEFAULT_SETTINGS.fileDeleteMaxEntries
 
 /** 递归检查待删除树并生成稳定快照；快照用于审批前后校验资源未发生变化。 */
 export async function inspectDeleteTarget(
@@ -512,7 +512,7 @@ export async function moveChecked(
 
 /**
  * 删除文件必须提供内容 SHA-256；删除目录默认仅允许空目录。
- * 递归删除检查预算取有效配置；强制审批阈值默认 20 且只可收紧。
+ * 递归删除超过有效配置的目录项上限时直接拒绝。
  */
 export async function deleteChecked(
   w: LocalWorkspace,
@@ -528,11 +528,9 @@ export async function deleteChecked(
   const snapshot = await inspectDeleteTarget(target, settings)
   if (
     recursive &&
-    snapshot.entryCount >
-      Math.min(HIGH_RISK_DELETE_THRESHOLD, settings.fileDeleteApprovalThreshold) &&
-    !expectedResourceHash
+    snapshot.entryCount > Math.min(HIGH_RISK_DELETE_THRESHOLD, settings.fileDeleteMaxEntries)
   )
-    throw Error('HIGH_RISK_DELETE_REQUIRES_APPROVAL')
+    throw Error('HIGH_RISK_DELETE_DENIED')
   if (expectedResourceHash && snapshot.fingerprint !== expectedResourceHash)
     throw Error('DELETE_TARGET_CHANGED_DURING_APPROVAL')
   const st = await fs.lstat(target)

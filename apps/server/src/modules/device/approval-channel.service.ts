@@ -14,12 +14,7 @@ import { and, eq, gt, isNull, ne } from 'drizzle-orm'
 import type { CardRef } from '@rcm/bot-sdk/cards'
 import type { CardActionEvent } from '@rcm/bot-sdk/core'
 import type { Bot, BotAdapter, BotManager } from '@rcm/bot-sdk/core'
-import {
-  type ApprovalNotice,
-  type CommandAudit,
-  commandAuditSummary,
-  type CommandExecutionInfo,
-} from '@rcm/protocol'
+import { type ApprovalNotice, type CommandExecutionInfo } from '@rcm/protocol'
 
 import { hash } from '../../common/security'
 import { env } from '../../config/env'
@@ -497,14 +492,14 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
     return ref
   }
 
-  /** 命令结果只展示脱敏信息，不再提供任何审批动作，不写入持久化存储。 */
+  /** 命令结果展示临时完整命令，不提供审批动作，不写入持久化存储或诊断日志。 */
   async notifyCommandResult(
     recipient: ApprovalRecipient,
     notice: {
       requestId: string
       deviceName: string
       workspaceName: string
-      command?: CommandAudit
+      commandText?: string
       status: 'success' | 'failed' | 'blocked'
       errorCode?: string
       exitCode?: number | null
@@ -528,12 +523,20 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       automatic: '完全允许 · 自动执行',
       approved: '人工审批',
     }
+    // 与审批通知保持相同的显示安全边界；超长或含方向控制字符时引导本机查看。
+    const commandText = notice.commandText
+    const visibleCommand =
+      commandText &&
+      commandText.length <= 2600 &&
+      !/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(commandText)
+        ? commandText
+        : '请在 Runtime 查看完整命令'
     const body = [
       `请求编号：${notice.requestId.slice(0, 8)}`,
       `设备：${clean(notice.deviceName)}`,
       `工作区：${clean(notice.workspaceName)}`,
-      `命令（脱敏）：${notice.command ? commandAuditSummary(notice.command) : '请在 Runtime 查看'}`,
-      `执行方式：${notice.status === 'blocked' ? '未执行' : notice.mode ? modes[notice.mode] : '已执行（旧版 Runtime）'}`,
+      `完整命令：${visibleCommand}`,
+      `执行方式：${notice.status === 'blocked' ? '未执行' : notice.mode ? modes[notice.mode] : '已执行'}`,
       ...(notice.durationMs === undefined ? [] : [`执行耗时：${notice.durationMs} ms`]),
       ...(notice.exitCode === undefined ? [] : [`退出码：${notice.exitCode ?? '无'}`]),
       ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),

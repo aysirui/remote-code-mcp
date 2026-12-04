@@ -21,10 +21,10 @@ import {
   COMMAND_MAX_TIMEOUT_MS,
   type CommandAudit,
   type CommandExecutionInfo,
+  formatApprovalCommand,
   RPC_MESSAGE_LIMIT_BYTES,
   type RpcRequest,
   type RuntimeSettings,
-  sanitizeCommandAudit,
   ToolInputs,
   ToolOutputs,
 } from '@rcm/protocol'
@@ -543,21 +543,30 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       }
       if (status === 'failed') this.logger.warn(fields)
       else this.logger.log(fields)
-      // 结果通知只使用已关联的 RPC 和脱敏信息；绝不因机器人故障阻塞执行。
+      // 内置及白名单自动执行成功静默，失败、普通命令和安全拦截仍通知。完整命令仅用于临时投递。
       const blocked =
         errorCode === 'COMMAND_SAFETY_DENIED' || errorCode === 'SHELL_EXECUTABLE_DENIED'
-      if (operation === 'command.run' && (commandAudit || blocked) && this.channels) {
+      const trustedSuccess =
+        status === 'success' &&
+        (commandExecution?.mode === 'builtin' || commandExecution?.mode === 'allowlist')
+      if (
+        operation === 'command.run' &&
+        !trustedSuccess &&
+        (commandAudit || blocked) &&
+        this.channels &&
+        commandRecipients.length
+      ) {
         const channels = this.channels
         const parsed = blocked ? ToolInputs['command.run'].safeParse(payload) : undefined
-        const blockedAudit =
+        const blockedText =
           parsed?.success && 'executable' in parsed.data
-            ? sanitizeCommandAudit(parsed.data)
+            ? formatApprovalCommand(parsed.data.executable, parsed.data.args)
             : undefined
         const notice = {
           requestId: operationId,
           deviceName: commandDeviceName,
           workspaceName: commandWorkspaceName,
-          command: commandAudit ?? blockedAudit,
+          commandText: commandExecution?.commandText ?? blockedText,
           status: blocked ? ('blocked' as const) : status,
           errorCode,
           exitCode: commandExitCode,

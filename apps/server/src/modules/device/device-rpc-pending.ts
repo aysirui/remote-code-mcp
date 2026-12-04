@@ -32,6 +32,7 @@ interface PendingRequest {
   connection: WebSocket
   /** 原始操作类型，仅命令执行允许在失败时携带部分结果。 */
   operation: RpcRequest['operation']
+  notifyResult: boolean
   onCommandAudit: (command?: CommandAudit, execution?: CommandExecutionInfo) => void
 }
 
@@ -59,6 +60,7 @@ export class DeviceRpcPending {
         deviceId,
         connection: socket,
         operation: request.operation,
+        notifyResult: request.notifyApproval === true,
         onCommandAudit,
       })
       socket.send(JSON.stringify(request), (error) => {
@@ -79,7 +81,10 @@ export class DeviceRpcPending {
     clearTimeout(request.timer)
     this.pending.delete(response.id)
     if (request.operation === 'command.run')
-      request.onCommandAudit(response.commandAudit, response.commandExecution)
+      request.onCommandAudit(
+        response.commandAudit,
+        request.notifyResult ? response.commandExecution : undefined,
+      )
     else request.onCommandAudit()
     if (response.success) {
       request.resolve(response.data)

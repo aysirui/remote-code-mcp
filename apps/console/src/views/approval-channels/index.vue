@@ -298,7 +298,7 @@ async function confirmUnbind(channel: ApprovalChannel) {
     <aside class="channel-note">
       <el-icon aria-hidden="true"><Bell /></el-icon>
       <span>
-        审批通知会发送完整命令和操作说明；自动执行及审批后的结果通知仅展示脱敏命令、状态和耗时，不发送命令输出。消息可能被渠道平台留存。
+        内置及白名单命令自动执行成功时不通知，失败时仍通知；其他自动执行命令及安全拦截均通知，人工审批后优先更新原卡片。审批及执行通知展示完整命令，可能包含敏感参数，消息可能被渠道平台留存。不会发送命令输出。
       </span>
     </aside>
   </template>

@@ -72,7 +72,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
     <p class="workspace-description">
       管理当前服务器对本地项目的访问权限。File、Git、Command 策略分别配置，各服务器之间相互独立。Git
       暂存和提交始终需要本机逐次确认。Command
-      禁止时拒绝所有命令；审批执行时内置及白名单命令免审批；完全允许时普通命令自动执行。高风险命令始终审批，禁止命令始终拒绝。已启用的机器人渠道接收执行通知。
+      禁止时拒绝所有命令；审批执行时内置及白名单命令免审批；完全允许时普通命令自动执行。高风险命令始终审批，禁止命令始终拒绝。已启用的机器人渠道接收执行通知，内置及白名单命令自动执行成功时静默，失败时通知。
     </p>
 
     <el-empty v-if="!workspaces.length" description="尚未添加本地工作区" />

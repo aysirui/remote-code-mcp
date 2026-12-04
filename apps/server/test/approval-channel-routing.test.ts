@@ -235,7 +235,7 @@ test('未配置机器人时不访问绑定表、不返回渠道也不启动适�
 })
 
 test.each(['feishu', 'wecom', 'dingtalk'] as const)(
-  '%s 自动执行结果无审批按钮、仅展示脱敏信息；原审批卡可更新',
+  '%s 自动执行结果无审批按钮、展示完整命令；原审批卡可更新',
   async (channel) => {
     const service = new ApprovalChannelService({} as never)
     const ref = { botId: channel, cardId: 'test-card', userId: 'test-user' }
@@ -258,10 +258,7 @@ test.each(['feishu', 'wecom', 'dingtalk'] as const)(
       requestId: randomUUID(),
       deviceName: '电脑',
       workspaceName: '项目',
-      command: {
-        executable: '/private/bin/node',
-        args: ['--version', '--token', 'private-secret'],
-      },
+      commandText: 'node --version --token example-value',
       status: 'success' as const,
       exitCode: 0,
       durationMs: 10,
@@ -276,8 +273,8 @@ test.each(['feishu', 'wecom', 'dingtalk'] as const)(
         body: expect.stringContaining('完全允许 · 自动执行'),
       }),
     )
-    expect(JSON.stringify(cards.send.mock.calls)).not.toMatch(
-      /private-secret|\/private\/bin|--token/,
+    expect(JSON.stringify(cards.send.mock.calls)).toContain(
+      '完整命令：node --version --token example-value',
     )
     await service.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
     expect(cards.update).toHaveBeenCalledWith(
@@ -360,7 +357,7 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
       success: true,
       data: { command: 'node', exitCode: 0, output: 'private-output', truncated: false },
       commandAudit: { executable: 'node', args: ['--version'] },
-      commandExecution: { mode: 'automatic', durationMs: 25 },
+      commandExecution: { mode: 'automatic', durationMs: 25, commandText: 'node --version' },
     }
     socket.emit('message', JSON.stringify(response))
     socket.emit('message', JSON.stringify(response))
@@ -372,12 +369,63 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
         status: 'success',
         mode: 'automatic',
         durationMs: 25,
+        commandText: 'node --version',
         exitCode: 0,
       }),
       undefined,
     )
     expect(JSON.stringify(notifyCommandResult.mock.calls)).not.toContain('private-output')
 
+    // 可信命令成功不通知；失败仍发送完整命令。审计保持独立。
+    for (const mode of ['builtin', 'allowlist'] as const) {
+      for (const success of [true, false]) {
+        const before = notifyCommandResult.mock.calls.length
+        const index = send.mock.calls.length
+        const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+          command: 'test',
+        })
+        const settled = success
+          ? expect(completion).resolves.toMatchObject({ exitCode: 0 })
+          : expect(completion).rejects.toThrow('COMMAND_EXIT_NONZERO')
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        const req = JSON.parse(String(send.mock.calls[index][0]))
+        socket.emit(
+          'message',
+          JSON.stringify({
+            ...response,
+            id: req.id,
+            success,
+            commandAudit: { executable: 'pnpm', args: ['[已隐藏]'] },
+            commandExecution: {
+              mode,
+              durationMs: 20,
+              commandText: 'pnpm run test --example-value',
+            },
+            data: { ...response.data, exitCode: success ? 0 : 1 },
+            ...(success
+              ? {}
+              : { error: { code: 'COMMAND_EXIT_NONZERO', message: 'COMMAND_EXIT_NONZERO' } }),
+          }),
+        )
+        await settled
+        expect(notifyCommandResult).toHaveBeenCalledTimes(before + (success ? 0 : 1))
+        if (!success)
+          expect(notifyCommandResult).toHaveBeenLastCalledWith(
+            recipient,
+            expect.objectContaining({
+              mode,
+              status: 'failed',
+              commandText: 'pnpm run test --example-value',
+            }),
+            undefined,
+          )
+      }
+    }
+    expect(JSON.stringify((hub.store.logOperation as jest.Mock).mock.calls)).not.toContain(
+      'example-value',
+    )
+    const beforeBlocked = notifyCommandResult.mock.calls.length
+    const blockedIndex = send.mock.calls.length
     notifyCommandResult.mockRejectedValueOnce(Error('bot unavailable'))
     const blocked = hub.execute('owner', 'client', randomUUID(), 'command.run', {
       executable: 'rm',
@@ -385,7 +433,7 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
     })
     const rejected = expect(blocked).rejects.toThrow('COMMAND_SAFETY_DENIED')
     await new Promise<void>((resolve) => setImmediate(resolve))
-    const next = JSON.parse(String(send.mock.calls[1][0]))
+    const next = JSON.parse(String(send.mock.calls[blockedIndex][0]))
     socket.emit(
       'message',
       JSON.stringify({
@@ -396,7 +444,7 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
       }),
     )
     await rejected
-    expect(notifyCommandResult).toHaveBeenCalledTimes(2)
+    expect(notifyCommandResult).toHaveBeenCalledTimes(beforeBlocked + 1)
     expect(notifyCommandResult).toHaveBeenLastCalledWith(
       recipient,
       expect.objectContaining({ status: 'blocked', errorCode: 'COMMAND_SAFETY_DENIED' }),

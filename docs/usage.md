@@ -122,7 +122,7 @@ Git 暂存、提交、高危递归删除及高风险命令保留强制审批。�
 { "workspaceId": "你的工作区 ID", "executable": "pnpm", "args": ["run", "check"] }
 ```
 
-第一种形式选择内置或本机登记命令，不能覆盖其固定参数。第二种形式请求临时命令，不会自动登记。完整程序及参数精确匹配白名单时可自动执行；pnpm、npm、Yarn 的 test 快捷方式也匹配对应内置测试任务。命令执行需要工作区写权限，未知命令 ID 会被拒绝。
+第一种形式选择内置或本机登记命令，不能覆盖其固定参数。第二种形式请求临时命令，不会自动登记。完整程序及参数精确匹配白名单时可自动执行；pnpm、Yarn 的内置项目脚本快捷方式及 npm test 也匹配对应内置任务；Bun 使用 run 形式，避免混淆独立测试运行器。命令执行需要工作区写权限，未知命令 ID 会被拒绝。
 
 | Command 策略           | 内置 / 白名单（普通风险） | 未登记普通命令 | 高风险命令 | 安全禁止命令 |
 | ---------------------- | ------------------------- | -------------- | ---------- | ------------ |
@@ -134,21 +134,24 @@ Git 暂存、提交、高危递归删除及高风险命令保留强制审批。�
 
 安全禁止规则高于白名单及工作区策略。直接文件删除、磁盘管理、权限提升、Shell 和 Git 程序入口不开放；文件删除应通过 `file_delete`，由路径规则及实际条目数决定强制审批，Git 使用独立工具。系统级权限修改、服务操作、复杂命令入口及未经登记的动态代码等需人工审批。审批展示实际程序、参数、工作目录和审批原因，批准不会自动登记命令。
 
-命令以 Runtime 账号权限执行，没有文件系统、网络或 CPU / 内存隔离；白名单和风险识别不是操作系统沙箱，不能检查任意程序内部行为，也不能保证脚本和依赖不变。完全允许仅用于可信项目及客户端。启用机器人渠道后，自动执行的命令也会收到脱敏结果通知，人工审批后的结果优先更新原审批卡片。
+命令以 Runtime 账号权限执行，没有文件系统、网络或 CPU / 内存隔离；白名单和风险识别不是操作系统沙箱，不能检查任意程序内部行为，也不能保证脚本和依赖不变。完全允许仅用于可信项目及客户端。启用机器人渠道后，内置及白名单命令自动执行成功时静默，失败仍通知；其他自动执行命令发送结果通知，人工审批后的结果优先更新原审批卡片。通知展示完整命令（超长或不安全显示时引导至 Runtime），可能含敏感参数；持久化审计仍只保留脱敏摘要。
 
-内置任务支持 pnpm、npm、Yarn 和 Bun，统一使用 `<包管理器>-<任务>` 作为命令 ID，执行对应的 `<包管理器> run <任务>`：
+内置任务支持 pnpm、npm、Yarn 和 Bun，统一使用 `<包管理器>-<任务>` 作为命令 ID（任务中的冒号替换为连字符），执行对应的 `<包管理器> run <任务>`：
 
-| 任务     | pnpm             | npm             | Yarn             | Bun             |
-| -------- | ---------------- | --------------- | ---------------- | --------------- |
-| 类型检查 | `pnpm-typecheck` | `npm-typecheck` | `yarn-typecheck` | `bun-typecheck` |
-| 运行测试 | `pnpm-test`      | `npm-test`      | `yarn-test`      | `bun-test`      |
-| 项目构建 | `pnpm-build`     | `npm-build`     | `yarn-build`     | `bun-build`     |
-| 代码检查 | `pnpm-lint`      | `npm-lint`      | `yarn-lint`      | `bun-lint`      |
-| 格式化   | `pnpm-format`    | `npm-format`    | `yarn-format`    | `bun-format`    |
+| 任务     | pnpm                | npm                | Yarn                | Bun                |
+| -------- | ------------------- | ------------------ | ------------------- | ------------------ |
+| 类型检查 | `pnpm-typecheck`    | `npm-typecheck`    | `yarn-typecheck`    | `bun-typecheck`    |
+| 运行测试 | `pnpm-test`         | `npm-test`         | `yarn-test`         | `bun-test`         |
+| 项目构建 | `pnpm-build`        | `npm-build`        | `yarn-build`        | `bun-build`        |
+| 代码检查 | `pnpm-lint`         | `npm-lint`         | `yarn-lint`         | `bun-lint`         |
+| 格式化   | `pnpm-format`       | `npm-format`       | `yarn-format`       | `bun-format`       |
+| 规范修复 | `pnpm-lint-fix`     | `npm-lint-fix`     | `yarn-lint-fix`     | `bun-lint-fix`     |
+| 格式检查 | `pnpm-format-check` | `npm-format-check` | `yarn-format-check` | `bun-format-check` |
+| 综合检查 | `pnpm-check`        | `npm-check`        | `yarn-check`        | `bun-check`        |
 
 按项目实际使用的包管理器选择命令，本机须已安装对应工具，且项目须定义相应脚本。无前缀 ID（如 `build`、`lint`）默认使用 pnpm，以兼容原有调用；已存在的同名自定义命令仍优先使用其原定义，不允许新增与内置 ID 重名的登记项。不自动安装包管理器、不自动切换执行失败的命令，也不自动添加 `--fix`。同一任务的不同包管理器共用 Console 超时配置。
 
-普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
+普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。`lint:fix`、`format:check`、`check` 分别复用 lint、format、typecheck 的超时配置。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
 
 Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
 

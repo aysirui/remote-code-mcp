@@ -205,15 +205,36 @@ test('命令保持参数数组语义，空格、引号与控制符按原样传�
 
 test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', (executable) => {
   const w = workspace()
-  for (const task of ['typecheck', 'test', 'build', 'lint', 'format']) {
-    const command = executable + '-' + task
+  for (const task of [
+    'typecheck',
+    'test',
+    'build',
+    'lint',
+    'format',
+    'lint:fix',
+    'format:check',
+    'check',
+  ]) {
+    const command = executable + '-' + task.replace(':', '-')
     expect(listCommands(w).find((item) => item.id === command)).toMatchObject({
       executable,
       args: ['run', task],
-      timeoutMs: task === 'format' ? 120_000 : 600_000,
+      timeoutMs: task.startsWith('format') ? 120_000 : 600_000,
     })
     expect(commandRequiresApproval(w, { command })).toBe(false)
     expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
+    expect(
+      commandDecision(workspace('approval'), { executable, args: ['run', task] }),
+    ).toMatchObject({ source: 'builtin', requiresApproval: false })
+    if (['pnpm', 'yarn'].includes(executable))
+      expect(commandDecision(workspace('approval'), { executable, args: [task] })).toMatchObject({
+        source: 'builtin',
+        requiresApproval: false,
+      })
+    expect(
+      commandDecision(workspace('approval'), { executable, args: ['run', task, '--extra'] })
+        .requiresApproval,
+    ).toBe(true)
   }
 })
 
@@ -372,4 +393,49 @@ test('安全禁止的命令即使传入审批指纹也不能启动', async () =>
     ),
   ).rejects.toThrow('COMMAND_SAFETY_DENIED')
   expect(record).not.toHaveBeenCalled()
+})
+
+test('仅启用通知时返回完整命令，可信成功不传完整参数，失败仍传', async () => {
+  const w = workspace('allow')
+  const audit = jest.fn()
+  const info = jest.fn()
+  await execute(
+    w,
+    { ...rpc({ executable: 'node', args: ['--version'] }), notifyApproval: true },
+    undefined,
+    audit,
+    undefined,
+    info,
+  )
+  expect(info).toHaveBeenLastCalledWith({
+    mode: 'automatic',
+    durationMs: expect.any(Number),
+    commandText: 'node --version',
+  })
+  await execute(
+    w,
+    { ...rpc({ command: registered.id }), notifyApproval: true },
+    undefined,
+    audit,
+    undefined,
+    info,
+  )
+  expect(info).toHaveBeenLastCalledWith({ mode: 'allowlist', durationMs: expect.any(Number) })
+  w.commands = [{ ...registered, args: ['-e', 'process.exit(1)'] }]
+  await expect(
+    execute(
+      w,
+      { ...rpc({ command: registered.id }), notifyApproval: true },
+      undefined,
+      audit,
+      undefined,
+      info,
+    ),
+  ).rejects.toThrow('COMMAND_EXIT_NONZERO')
+  expect(info).toHaveBeenLastCalledWith({
+    mode: 'allowlist',
+    durationMs: expect.any(Number),
+    commandText: expect.stringContaining('process.exit(1)'),
+  })
+  expect(JSON.stringify(audit.mock.calls)).not.toContain('process.exit(1)')
 })

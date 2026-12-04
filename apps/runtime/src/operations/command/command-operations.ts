@@ -9,6 +9,7 @@ import {
   type CommandRunInput,
   CommandRunInputSchema,
   DEFAULT_SETTINGS,
+  formatApprovalCommand,
   type RuntimeSettings,
   sanitizeCommandAudit,
   type ToolOutput,
@@ -29,6 +30,9 @@ const builtinTasks = {
   build: { name: '项目构建', timeoutKey: 'buildTimeoutMs' },
   lint: { name: '代码检查', timeoutKey: 'lintTimeoutMs' },
   format: { name: '格式化代码', timeoutKey: 'formatTimeoutMs' },
+  'lint:fix': { name: '修复代码规范', timeoutKey: 'lintTimeoutMs' },
+  'format:check': { name: '格式检查', timeoutKey: 'formatTimeoutMs' },
+  check: { name: '综合检查', timeoutKey: 'typecheckTimeoutMs' },
 } as const
 
 /** 只允许固定的包管理器及项目脚本组合；Git 操作仍由独立工具处理。 */
@@ -38,7 +42,7 @@ const builtinTimeoutKeys: Record<string, keyof RuntimeSettings> = {}
 
 for (const [task, definition] of Object.entries(builtinTasks)) {
   for (const executable of packageManagers) {
-    const id = `${executable}-${task}`
+    const id = `${executable}-${task.replace(':', '-')}`
     builtins[id] = {
       id,
       name: `${definition.name}（${executable}）`,
@@ -49,16 +53,12 @@ for (const [task, definition] of Object.entries(builtinTasks)) {
     builtinTimeoutKeys[id] = definition.timeoutKey
   }
   // 无前缀 ID 保持原有 pnpm 执行语义；历史自定义同名命令优先。
-  builtins[task] = { ...builtins[`pnpm-${task}`], id: task, name: definition.name }
-  builtinTimeoutKeys[task] = definition.timeoutKey
+  const id = task.replace(':', '-')
+  builtins[id] = { ...builtins[`pnpm-${id}`], id, name: definition.name }
+  builtinTimeoutKeys[id] = definition.timeoutKey
 }
 
-/** 将程序和参数按原顺序显示为一行；有空格或特殊字符的参数以引号区分，不作为 Shell 脚本执行。 */
-export function formatApprovalCommand(executable: string, args: readonly string[]): string {
-  return [executable, ...args]
-    .map((part) => (/^[a-zA-Z0-9_./:@=-]+$/.test(part) ? part : JSON.stringify(part)))
-    .join(' ')
-}
+export { formatApprovalCommand } from '@rcm/protocol'
 
 /** 自定义登记命令通过本地管理接口保存；仅加载历史登记项时允许与新增内置 ID 同名。远程临时命令不写入注册表。 */
 export function validateLocalCommand(input: unknown, existing = false): LocalCommand {
@@ -155,17 +155,18 @@ export function resolveCommandRequest(
       JSON.stringify(item.args) === JSON.stringify(command.args),
   )
   if (match) return { command: match, registered: false, source: sourceFor(match.id) }
-  // 仅接受明确等价的 test 快捷方式，不把 bun test（独立测试运行器）视为内置脚本。
+  // pnpm/Yarn 支持直接执行项目脚本；npm 仅 test 为这里的等价快捷方式。
+  // Bun 的 test 是独立测试运行器，不把其快捷形式认作项目脚本。
   if (
-    ['pnpm', 'npm', 'yarn'].includes(command.executable) &&
     command.args.length === 1 &&
-    command.args[0] === 'test'
+    (['pnpm', 'yarn'].includes(command.executable) ||
+      (command.executable === 'npm' && command.args[0] === 'test'))
   ) {
     const alias = listCommands(w).find(
       (item) =>
         item.executable === command.executable &&
         sourceFor(item.id) === 'builtin' &&
-        JSON.stringify(item.args) === '["run","test"]',
+        JSON.stringify(item.args) === JSON.stringify(['run', command.args[0]]),
     )
     if (alias)
       return { command: { ...alias, args: command.args }, registered: false, source: 'builtin' }
@@ -231,6 +232,7 @@ export async function runCheckedCommand(
   requestId?: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
   onExecutionInfo?: (info: CommandExecutionInfo) => void,
+  notifyResult = false,
 ) {
   if (!w.enabled || !w.permissions.read || !w.permissions.write) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
@@ -282,6 +284,7 @@ export async function runCheckedCommand(
   const mode =
     approvalResourceHash !== undefined ? 'approved' : source === 'temporary' ? 'automatic' : source
   logger.info('command.started', logContext)
+  let executionFailed = true
   const result = await commandExecutionProvider
     .run({
       executable: selected.executable,
@@ -290,6 +293,10 @@ export async function runCheckedCommand(
       env,
       timeoutMs: effectiveTimeoutMs,
       outputLimitBytes: settings.commandOutputLimitBytes,
+    })
+    .then((result) => {
+      executionFailed = result.timedOut || result.exitCode !== 0
+      return result
     })
     .catch((cause: unknown) => {
       logger.error('command.start_failed', {
@@ -300,7 +307,15 @@ export async function runCheckedCommand(
       })
       throw Error('COMMAND_START_FAILED', { cause })
     })
-    .finally(() => onExecutionInfo?.({ mode, durationMs: Date.now() - startedAt }))
+    .finally(() =>
+      onExecutionInfo?.({
+        mode,
+        durationMs: Date.now() - startedAt,
+        ...(notifyResult && (mode === 'automatic' || mode === 'approved' || executionFailed)
+          ? { commandText: formatApprovalCommand(selected.executable, selected.args) }
+          : {}),
+      }),
+    )
   const details = { ...logContext, ...result, durationMs: Date.now() - startedAt }
   if (result.timedOut || result.exitCode !== 0) logger.error('command.failed', details)
   else logger.info('command.completed', details)

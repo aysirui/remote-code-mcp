@@ -126,7 +126,7 @@ export const RpcRequestSchema = z.object({
   deadlineAt: z.number(),
   /** Server 解析的本次请求有效运行配置，旧请求沿用默认值。 */
   settings: RpcRuntimeSettingsSchema.optional(),
-  /** 仅有已启用的通知渠道时，允许 Runtime 回传限长的审批详情。 */
+  /** 仅有已启用的通知渠道时，允许 Runtime 回传限长的审批及命令通知详情。 */
   notifyApproval: z.literal(true).optional(),
 })
 
@@ -160,10 +160,19 @@ export type ApprovalNotice = z.infer<typeof ApprovalNoticeSchema>
 /** 共享审批事件；仅在启用通知时通过设备连接转发。 */
 export type ApprovalEvent = ApprovalNotice | z.infer<typeof ApprovalClosedSchema>
 
+/** 与审批卡片共用的命令展示格式，不用于 Shell 执行或持久化审计。 */
+export function formatApprovalCommand(executable: string, args: readonly string[]): string {
+  return [executable, ...args]
+    .map((part) => (/^[a-zA-Z0-9_./:@=-]+$/.test(part) ? part : JSON.stringify(part)))
+    .join(' ')
+}
+
 /** 命令执行方式及实际执行耗时，仅用于临时结果通知。 */
 export const CommandExecutionInfoSchema = z.object({
   mode: z.enum(['builtin', 'allowlist', 'automatic', 'approved']),
   durationMs: z.number().int().nonnegative(),
+  /** 仅启用通知时返回实际完整命令，不进入工具结果、审计或 Server 日志。 */
+  commandText: z.string().max(62000).optional(),
 })
 export type CommandExecutionInfo = z.infer<typeof CommandExecutionInfoSchema>
 

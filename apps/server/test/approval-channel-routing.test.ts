@@ -324,16 +324,14 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
   const hub = new DeviceHub(
     {
       db: { select: () => query },
-      one: jest
-        .fn()
-        .mockResolvedValue({
-          id: 'device',
-          deviceId: 'device',
-          localRead: true,
-          localWrite: true,
-          status: 'active',
-          name: '项目',
-        }),
+      one: jest.fn().mockResolvedValue({
+        id: 'device',
+        deviceId: 'device',
+        localRead: true,
+        localWrite: true,
+        status: 'active',
+        name: '项目',
+      }),
       logOperation: jest.fn().mockResolvedValue(undefined),
     } as never,
     undefined,

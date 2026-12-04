@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/aysirui/remote-code-mcp/compare/v0.7.0...v0.8.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* 移除旧工作区权限结构，不提供历史权限自动转换机制。 升级后需在 Runtime 中重新配置并保存工作区权限，同时完成数据库结构迁移。
+
+### Features
+
+* **command:** 优化命令执行通知策略及完整命令展示 ([de74b4f](https://github.com/aysirui/remote-code-mcp/commit/de74b4f431d10b8209af007e1ad75da53e377362))
+
+
+### Bug Fixes
+
+* **console:** 完善安全审计中文描述及 AI 客户端通用文案 ([e1beaa2](https://github.com/aysirui/remote-code-mcp/commit/e1beaa2e7f6535c0dcefd209bed1867620b8fa11))
+
+
+### Refactoring
+
+* 统一工作区权限模型及审批执行机制 ([b8a8efb](https://github.com/aysirui/remote-code-mcp/commit/b8a8efb0bba2b351ce92cdef75d7a326f7e01f14))
+
 ## [0.7.0](https://github.com/aysirui/remote-code-mcp/compare/v0.6.0...v0.7.0) (2026-12-04)
 
 

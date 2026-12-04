@@ -26,10 +26,14 @@ export const resourceLabel = (value?: string | null) =>
   )[value || ''] ||
   value ||
   '未记录'
+/** 将 Server 安全审计事件标识转换为中文名称；未知事件保留原标识。 */
 export const eventLabel = (value: string) =>
   (
     ({
+      'settings.update': '更新运行配置',
+      'workspace.revoke': '撤销工作区授权',
       'device.revoke': '撤销设备授权',
+      'oauth.grant.created': '创建 AI 授权',
       'oauth.grant.revoke': '撤销 AI 授权',
       'user.status.change': '变更用户状态',
     }) as Record<string, string>

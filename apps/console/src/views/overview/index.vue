@@ -24,8 +24,8 @@ const { devices, workspaces, navigate } = inject<ConsoleContext>('console')!
   <div class="notice">
     <strong>连接你的开发环境</strong>
     <br />
-    安装 Runtime，完成设备绑定和工作区授权，然后在 ChatGPT 中添加 MCP Server
-    URL。云端默认不持久化源码内容。
+    安装 Runtime，完成设备绑定和工作区授权，然后在支持远程 MCP 和 OAuth 的 AI 客户端中添加 MCP
+    Server URL。Server 不将源码内容作为业务数据持久化。
   </div>
   <div class="card">
     <div class="row-between">

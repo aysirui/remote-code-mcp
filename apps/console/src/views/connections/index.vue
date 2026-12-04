@@ -36,9 +36,10 @@ const { rows, page, pageSize, total, resize } = useLocalPage(grants)
 </script>
 <template>
   <div class="card connections-card">
-    <h2 class="card-title">ChatGPT MCP 连接</h2>
+    <h2 class="card-title">MCP 服务连接</h2>
     <p class="connection-description">
-      在 ChatGPT 插件管理页面创建自定义 MCP Server，填写下面的 URL，并使用当前账号完成 OAuth 授权。
+      在支持远程 MCP 和 OAuth 的 AI 客户端中添加自定义 MCP Server，填写下方 URL，并使用当前 RCM
+      账号完成 OAuth 授权。
     </p>
     <div class="connection-url">
       <el-input aria-label="MCP Server URL" readonly :model-value="mcpUrl" />
@@ -113,7 +114,7 @@ const { rows, page, pageSize, total, resize } = useLocalPage(grants)
       type="info"
       :closable="false"
       title="授权说明"
-      description="ChatGPT 只能操作你当前账号下的设备和工作区。文件写入仍受本地 Runtime 权限约束。" />
+      description="AI 客户端仅能访问当前 RCM 账号下已授权的设备和工作区。文件操作、Git 操作及命令执行均受本地 Runtime 权限策略和安全规则约束。" />
     <ListFooter
       v-if="total > 10"
       :page="page"

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/aysirui/remote-code-mcp/compare/v0.6.0...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* **command:** 重构命令权限审批模型及机器人通知机制 ([472858a](https://github.com/aysirui/remote-code-mcp/commit/472858a560e84ad1fb078190fc89108efea6e4ca))
+
+
+### Bug Fixes
+
+* **ci:** 修复代码格式检查失败并完善项目验收规范 ([9aec48c](https://github.com/aysirui/remote-code-mcp/commit/9aec48c09b15c3f5b9b422013e02bda22a999847))
+
 ## [0.6.0](https://github.com/aysirui/remote-code-mcp/compare/v0.5.1...v0.6.0) (2026-12-03)
 
 

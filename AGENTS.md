@@ -4,7 +4,7 @@
 
 ## 一、项目定位与架构
 
-Remote Code MCP（RCM）是基于 pnpm workspace 的 TypeScript monorepo。其目标是在用户授权下，让 ChatGPT 等 MCP 客户端通过远程 Server 安全调用用户本地工作区的文件、Git 和已登记命令。当前采用 **Server + Console + Website + Docs + Runtime + Protocol** 六部分，而非通用 OS 沙箱平台。
+Remote Code MCP（RCM）是基于 pnpm workspace 的 TypeScript monorepo。其目标是在用户授权下，让 ChatGPT 等 MCP 客户端通过远程 Server 安全调用用户本地工作区的文件、Git 和命令。当前采用 **Server + Console + Website + Docs + Runtime + Protocol** 六部分，而非通用 OS 沙箱平台。
 
 主要调用链：
 
@@ -48,7 +48,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 3. **工作区授权隔离**：本地目录定义与各 Server 的工作区授权分离。设备或授权撤销必须使后续请求失效。
 4. **文件 IO 与传输**：工具复用 Runtime 的基础 IO。二进制字节流与 RPC 控制信令分离，协议编码集中在边界层。文件流领取时复查授权，临时凭据限定传输对象和有效期；覆盖文件前检查传输完整性、当前权限和目标版本。
 5. **Git 操作**：使用独立的 Git 工具及对应权限策略，不通过临时 Shell 命令绕过。
-6. **命令执行**：命令遵循本机权限和审批策略，未登记命令必须逐次审批。执行使用 Runtime 进程账号的系统权限，审批与超时属于应用层控制。
+6. **命令执行**：命令遵循本机权限、风险规则与审批策略；审批执行模式允许内置及白名单命令自动执行，完全允许模式允许普通命令自动执行，高风险及禁止规则优先。执行使用 Runtime 进程账号的系统权限，审批与超时属于应用层控制。
 7. **数据库**：Server 使用 Drizzle ORM 与 MySQL；Schema 是数据库结构变更的来源。部署执行已提交的迁移，不在部署环境自动生成迁移文件。
 
 ## 二、强制开发约束

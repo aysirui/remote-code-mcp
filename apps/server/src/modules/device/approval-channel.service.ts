@@ -14,7 +14,12 @@ import { and, eq, gt, isNull, ne } from 'drizzle-orm'
 import type { CardRef } from '@rcm/bot-sdk/cards'
 import type { CardActionEvent } from '@rcm/bot-sdk/core'
 import type { Bot, BotAdapter, BotManager } from '@rcm/bot-sdk/core'
-import type { ApprovalNotice } from '@rcm/protocol'
+import {
+  type ApprovalNotice,
+  type CommandAudit,
+  commandAuditSummary,
+  type CommandExecutionInfo,
+} from '@rcm/protocol'
 
 import { hash } from '../../common/security'
 import { env } from '../../config/env'
@@ -490,6 +495,62 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       answer,
     })
     return ref
+  }
+
+  /** 命令结果只展示脱敏信息，不再提供任何审批动作，不写入持久化存储。 */
+  async notifyCommandResult(
+    recipient: ApprovalRecipient,
+    notice: {
+      requestId: string
+      deviceName: string
+      workspaceName: string
+      command?: CommandAudit
+      status: 'success' | 'failed' | 'blocked'
+      errorCode?: string
+      exitCode?: number | null
+      durationMs?: number
+      mode?: CommandExecutionInfo['mode']
+    },
+    original?: CardRef,
+  ) {
+    const manager = this.manager
+    if (!manager || !(await this.isCurrent(recipient))) return
+    const clean = (value: string) => value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+    const title =
+      notice.status === 'blocked'
+        ? 'RCM 安全拦截'
+        : notice.status === 'success'
+          ? 'RCM 命令执行成功'
+          : 'RCM 命令执行失败'
+    const modes = {
+      builtin: '系统内置命令 · 自动执行',
+      allowlist: '白名单命令 · 自动执行',
+      automatic: '完全允许 · 自动执行',
+      approved: '人工审批',
+    }
+    const body = [
+      `请求编号：${notice.requestId.slice(0, 8)}`,
+      `设备：${clean(notice.deviceName)}`,
+      `工作区：${clean(notice.workspaceName)}`,
+      `命令（脱敏）：${notice.command ? commandAuditSummary(notice.command) : '请在 Runtime 查看'}`,
+      `执行方式：${notice.status === 'blocked' ? '未执行' : notice.mode ? modes[notice.mode] : '已执行（旧版 Runtime）'}`,
+      ...(notice.durationMs === undefined ? [] : [`执行耗时：${notice.durationMs} ms`]),
+      ...(notice.exitCode === undefined ? [] : [`退出码：${notice.exitCode ?? '无'}`]),
+      ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),
+    ].join('\n')
+    const target = { botId: recipient.channel, userId: recipient.platformUserId }
+    const card = { title, body, buttons: [] }
+    if (original) {
+      const updated = await manager.cards.update(original, card).catch(() => 'unavailable' as const)
+      if (updated !== 'unavailable') return
+      if (await this.isCurrent(recipient)) await manager.messages.send(target, `${title}\n${body}`)
+      return
+    }
+    try {
+      await manager.cards.send(target, card)
+    } catch {
+      if (await this.isCurrent(recipient)) await manager.messages.send(target, `${title}\n${body}`)
+    }
   }
 
   /** 清除决策路由并更新原卡；无法更新时，仅向仍有效的绑定补发结算文本。 */

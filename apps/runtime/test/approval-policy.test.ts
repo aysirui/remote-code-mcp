@@ -38,16 +38,19 @@ test('approval 策略要求确认，Git 写操作即使 allow 也要求确认', 
   await expect(requiresApproval(w, request('git.commit', { message: 'test' }))).resolves.toBe(true)
 })
 
-test('未登记临时命令必须审批，非递归删除在 allow 下无需审批', async () => {
+test('普通临时命令及非递归删除在 allow 下无需审批，高风险命令仍审批', async () => {
   const w = workspace({ file: 'allow', git: 'allow', command: 'allow' })
   await expect(
     requiresApproval(
       w,
       request('command.run', {
         executable: 'pnpm',
-        args: ['test'],
+        args: ['run', 'dev'],
       }),
     ),
+  ).resolves.toBe(false)
+  await expect(
+    requiresApproval(w, request('command.run', { executable: 'node', args: ['-e', '1+1'] })),
   ).resolves.toBe(true)
   await expect(
     requiresApproval(

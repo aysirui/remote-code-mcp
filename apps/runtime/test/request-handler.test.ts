@@ -678,7 +678,7 @@ test('文件读取失败的绝对路径和系统错误只进入本地日志', as
   }
 })
 
-test('接近审批期限批准后，本机登记命令仍有完整的二十分钟执行预算', async () => {
+test('接近审批期限批准后，高风险登记命令仍有完整的二十分钟执行预算', async () => {
   jest.useFakeTimers()
   const provider = jest.spyOn(commandExecutionProvider, 'run')
   try {
@@ -687,8 +687,8 @@ test('接近审批期限批准后，本机登记命令仍有完整的二十分�
       {
         id: 'long-task',
         name: '长任务',
-        executable: 'node',
-        args: ['--version'],
+        executable: 'chmod',
+        args: ['600', 'demo.txt'],
         timeoutMs: COMMAND_MAX_TIMEOUT_MS,
       },
     ]

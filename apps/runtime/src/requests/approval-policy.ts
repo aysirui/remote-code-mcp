@@ -13,9 +13,10 @@ export async function requiresApproval(
   workspace: LocalWorkspace,
   req: RpcRequest,
 ): Promise<boolean> {
+  if (req.operation === 'command.run') return commandRequiresApproval(workspace, req.payload)
+  if (req.operation === 'command.list') return false
   if (policyForOperation(workspace, req.operation) === 'approval') return true
   if (operationRequiresLocalApproval(req.operation)) return true
-  if (req.operation === 'command.run') return commandRequiresApproval(workspace, req.payload)
   if (req.operation === 'file.delete') {
     const payload = req.payload as { path: string; recursive: boolean }
     if (!payload.recursive) return false

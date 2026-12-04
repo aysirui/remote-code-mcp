@@ -127,7 +127,7 @@ export const FileWriteInputSchema = FileWriteFields.extend({
   validateFileWrite({ encoding, content, size }, context)
 })
 
-/** 登记命令使用 ID；临时命令使用程序和完整参数，必须单次审批。两种形式不能混用。 */
+/** 登记命令使用 ID；临时命令使用程序和完整参数，遵循本地命令权限及安全规则。两种形式不能混用。 */
 export const CommandRunInputSchema = z.union([
   z
     .object({
@@ -145,7 +145,7 @@ export const CommandRunInputSchema = z.union([
         .min(1)
         .max(260)
         .regex(/^[^\r\n\0]+$/)
-        .describe('临时命令的可执行程序；此形式始终需要本机单次审批'),
+        .describe('临时命令的可执行程序；是否审批由本机命令策略与风险规则决定'),
       args: z
         .array(
           z

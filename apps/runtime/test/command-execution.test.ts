@@ -6,6 +6,7 @@ import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
 
 import {
   COMMAND_TIMEOUT_MS,
+  commandDecision,
   commandRequiresApproval,
   listCommands,
   resolveCommandRequest,
@@ -53,23 +54,26 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true })
 })
 
-test('内置和已登记命令遵循策略，临时命令在 allow 下仍需审批', () => {
+test('内置和白名单命令在两种允许策略下免审批，未登记的动态代码强制审批', () => {
   for (const command of ['build', 'pnpm-lint', 'npm-lint', registered.id]) {
     expect(commandRequiresApproval(workspace('allow'), { command })).toBe(false)
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
   }
   expect(commandRequiresApproval(workspace('allow'), temporary())).toBe(true)
   expect(commandRequiresApproval(workspace('approval'), temporary())).toBe(true)
 })
 
-test('已登记命令 allow 下直接运行，approval 下没有本机批准不能运行', async () => {
+test('已登记命令在 allow 和 approval 下均可直接运行', async () => {
   await expect(execute(workspace(), rpc({ command: registered.id }))).resolves.toMatchObject({
     exitCode: 0,
     output: 'registered-ok',
   })
-  await expect(execute(workspace('approval'), rpc({ command: registered.id }))).rejects.toThrow(
-    'COMMAND_APPROVAL_REQUIRED',
-  )
+  await expect(
+    execute(workspace('approval'), rpc({ command: registered.id })),
+  ).resolves.toMatchObject({
+    exitCode: 0,
+    output: 'registered-ok',
+  })
 })
 
 test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录', async () => {
@@ -77,13 +81,13 @@ test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录',
   await execute(workspace(), rpc({ command: registered.id }), undefined, record)
   expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['[已隐藏]', '[已隐藏]'] })
   record.mockClear()
-  await expect(
-    execute(workspace('approval'), rpc({ command: registered.id }), undefined, record),
-  ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+  await expect(execute(workspace('approval'), rpc(temporary()), undefined, record)).rejects.toThrow(
+    'COMMAND_APPROVAL_REQUIRED',
+  )
   expect(record).not.toHaveBeenCalled()
 })
 
-test('临时命令必须先审批，展示完整命令和工作目录，批准只消费一次', async () => {
+test('高风险临时命令必须先审批，展示完整命令和工作目录，批准只消费一次', async () => {
   const w = workspace()
   const request = rpc(temporary())
   await expect(execute(w, request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
@@ -111,7 +115,7 @@ test('临时命令必须先审批，展示完整命令和工作目录，批准�
   expect(queue.list()).toHaveLength(0)
 })
 
-test('已登记命令也能经审批后执行，审批指纹不能用于不同参数或程序', async () => {
+test('已生成的审批指纹不能用于不同参数或程序，即便当前策略免审批', async () => {
   const w = workspace('approval')
   const request = rpc({ command: registered.id })
   const queue = new WriteApprovalQueue()
@@ -209,7 +213,7 @@ test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', 
       timeoutMs: task === 'format' ? 120_000 : 600_000,
     })
     expect(commandRequiresApproval(w, { command })).toBe(false)
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
   }
 })
 
@@ -285,4 +289,87 @@ test('执行器可运行设置独立时限的登记命令', async () => {
     exitCode: 0,
     output: 'slow-ok',
   })
+})
+
+test('三档命令策略、精确白名单、强制审批和安全禁止使用同一决策入口', () => {
+  const normal = { executable: 'node', args: ['--version'] }
+  const builtin = { executable: 'pnpm', args: ['run', 'test'] }
+  const alias = { executable: 'pnpm', args: ['test'] }
+  const whitelist = { executable: registered.executable, args: registered.args }
+  for (const input of [normal, builtin, alias, whitelist, { command: 'test' }]) {
+    expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
+  }
+  expect(commandDecision(workspace('approval'), builtin)).toMatchObject({
+    source: 'builtin',
+    requiresApproval: false,
+  })
+  expect(commandDecision(workspace('approval'), alias)).toMatchObject({
+    source: 'builtin',
+    requiresApproval: false,
+  })
+  expect(commandDecision(workspace('approval'), whitelist)).toMatchObject({
+    source: 'allowlist',
+    requiresApproval: false,
+  })
+  expect(commandDecision(workspace('approval'), normal)).toMatchObject({
+    source: 'temporary',
+    requiresApproval: true,
+  })
+  expect(commandDecision(workspace('allow'), normal)).toMatchObject({
+    source: 'temporary',
+    requiresApproval: false,
+  })
+  expect(
+    commandDecision(workspace('allow'), { executable: 'pnpm', args: ['run', 'dev'] })
+      .requiresApproval,
+  ).toBe(false)
+  expect(
+    commandDecision(workspace('approval'), { executable: 'pnpm', args: ['run', 'test', '--watch'] })
+      .requiresApproval,
+  ).toBe(true)
+  expect(
+    commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] })
+      .requiresApproval,
+  ).toBe(true)
+  for (const policy of ['approval', 'allow'] as const) {
+    const w = workspace(policy)
+    w.commands = [
+      ...w.commands!,
+      { id: 'risk', name: '高风险', executable: 'chmod', args: ['600', 'demo.txt'] },
+    ]
+    expect(commandDecision(w, { command: 'risk' }).requiresApproval).toBe(true)
+    expect(() => commandDecision(w, { executable: 'rm', args: ['-rf', '/'] })).toThrow(
+      'COMMAND_SAFETY_DENIED',
+    )
+    expect(() => commandDecision(w, { executable: 'format.com', args: ['C:'] })).toThrow(
+      'COMMAND_SAFETY_DENIED',
+    )
+    w.commands.push({ id: 'blocked', name: '危险登记项', executable: 'rm', args: ['-rf', '/'] })
+    expect(() => commandDecision(w, { command: 'blocked' })).toThrow('COMMAND_SAFETY_DENIED')
+  }
+})
+
+test('普通命令在完全允许下自动执行，审批模式需要本机批准', async () => {
+  const request = rpc({ executable: 'node', args: ['--version'] })
+  const record = jest.fn()
+  const info = jest.fn()
+  await expect(
+    execute(workspace('allow'), request, undefined, record, undefined, info),
+  ).resolves.toMatchObject({ exitCode: 0 })
+  expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['--version'] })
+  expect(info).toHaveBeenCalledWith({ mode: 'automatic', durationMs: expect.any(Number) })
+  await expect(execute(workspace('approval'), request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+})
+
+test('安全禁止的命令即使传入审批指纹也不能启动', async () => {
+  const record = jest.fn()
+  await expect(
+    execute(
+      workspace('allow'),
+      rpc({ executable: 'rm', args: ['--version'] }),
+      'fake-approval',
+      record,
+    ),
+  ).rejects.toThrow('COMMAND_SAFETY_DENIED')
+  expect(record).not.toHaveBeenCalled()
 })

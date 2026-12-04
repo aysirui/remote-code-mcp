@@ -13,7 +13,7 @@ import type { RpcResponse } from '@rcm/protocol'
 import type { WriteApprovalInfo } from '../src/requests/write-approvals'
 
 /** 启动真正的 Runtime，用临时 Server 与本机审批 API 验证完整执行路径。 */
-test('远程临时命令必须经本机审批；拒绝、过期和权限撤销均不执行', async () => {
+test('普通命令可自动执行，高风险命令必须审批；拒绝、过期和权限撤销均不执行', async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-flow-'))
   const root = path.join(base, 'project')
   const data = path.join(base, 'runtime-data')
@@ -149,6 +149,30 @@ test('远程临时命令必须经本机审批；拒绝、过期和权限撤销�
       success: true,
       data: { output: 'registered' },
     })
+    const automaticId = send({ executable: 'node', args: ['--version'] })
+    expect(await waitFor(() => responses.get(automaticId))).toMatchObject({
+      success: true,
+      commandExecution: { mode: 'automatic' },
+    })
+    expect(await api('write-approvals')).toEqual([])
+    await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
+    const whiteId = send({ command: 'registered-echo' })
+    expect(await waitFor(() => responses.get(whiteId))).toMatchObject({
+      success: true,
+      commandExecution: { mode: 'allowlist' },
+    })
+    const ordinaryId = send({ executable: 'node', args: ['--version'] })
+    await api('write-approvals/' + (await approval()).id, { approve: true })
+    expect(await waitFor(() => responses.get(ordinaryId))).toMatchObject({
+      success: true,
+      commandExecution: { mode: 'approved' },
+    })
+    const blockedId = send({ executable: 'rm', args: ['--version'] })
+    expect(await waitFor(() => responses.get(blockedId))).toMatchObject({
+      success: false,
+      error: { code: 'COMMAND_SAFETY_DENIED' },
+    })
+    expect(await api('write-approvals')).toEqual([])
     const approvedId = send(payload('approved.txt'))
     const item = await approval()
     expect(item.command?.text).toContain('approved.txt')

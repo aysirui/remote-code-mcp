@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Response, Router } from 'express'
 
 import { validateLocalCommand } from '../operations/command/command-operations'
+import { evaluateCommandRisk } from '../operations/command/command-risk'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
 import { resolveSafe } from '../workspace/path-safety'
 import {
@@ -147,6 +148,7 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       const workspace = config.workspaces.find((w) => w.id === req.params.id)
       if (!workspace) return res.status(404).json({ error: 'Workspace not found' })
       const command = validateLocalCommand(req.body)
+      if (evaluateCommandRisk(command, true) === 'deny') throw Error('COMMAND_SAFETY_DENIED')
       if ((workspace.commands || []).length >= 20) throw Error('TOO_MANY_COMMANDS')
       if ((workspace.commands || []).some((item) => item.id === command.id))
         throw Error('COMMAND_ALREADY_EXISTS')

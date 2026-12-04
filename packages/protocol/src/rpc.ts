@@ -81,6 +81,7 @@ export const RpcPublicErrorCodes = [
   'COMMAND_CONFIGURATION_FAILED',
   'COMMAND_NOT_ALLOWED',
   'COMMAND_APPROVAL_REQUIRED',
+  'COMMAND_SAFETY_DENIED',
   'INVALID_COMMAND',
   'INVALID_COMMAND_TIMEOUT',
   'SHELL_EXECUTABLE_DENIED',
@@ -159,6 +160,13 @@ export type ApprovalNotice = z.infer<typeof ApprovalNoticeSchema>
 /** 共享审批事件；仅在启用通知时通过设备连接转发。 */
 export type ApprovalEvent = ApprovalNotice | z.infer<typeof ApprovalClosedSchema>
 
+/** 命令执行方式及实际执行耗时，仅用于临时结果通知。 */
+export const CommandExecutionInfoSchema = z.object({
+  mode: z.enum(['builtin', 'allowlist', 'automatic', 'approved']),
+  durationMs: z.number().int().nonnegative(),
+})
+export type CommandExecutionInfo = z.infer<typeof CommandExecutionInfoSchema>
+
 /**
  * Runtime 返回的 RPC 响应。
  * 使用请求 ID 关联待处理请求；Server 仍需验证连接归属。
@@ -172,6 +180,7 @@ export const RpcResponseSchema = z.object({
   commandAudit: z
     .object({ executable: z.string().max(260), args: z.array(z.string().max(500)).max(20) })
     .optional(),
+  commandExecution: CommandExecutionInfoSchema.optional(),
   error: z.object({ code: z.string(), message: z.string() }).optional(),
 })
 

@@ -20,9 +20,13 @@ import {
   ApprovalNoticeSchema,
   COMMAND_MAX_TIMEOUT_MS,
   type CommandAudit,
+  type CommandExecutionInfo,
   RPC_MESSAGE_LIMIT_BYTES,
   type RpcRequest,
   type RuntimeSettings,
+  sanitizeCommandAudit,
+  ToolInputs,
+  ToolOutputs,
 } from '@rcm/protocol'
 
 import { uid } from '../../common/security'
@@ -48,6 +52,8 @@ interface ApprovalRoute {
   approvalId?: string
   expiresAt?: number
   deliveries?: Array<Promise<CardRef | undefined>>
+  closedStatus?: Extract<ApprovalEvent, { kind: 'approval-closed' }>['status']
+  settlements?: Array<Promise<CardRef | undefined>>
   /** 当前卡片决定等待 Runtime 结算的回调，同一审批只允许一次转发在途。 */
   confirm?: (status?: Extract<ApprovalEvent, { kind: 'approval-closed' }>['status']) => void
 }
@@ -385,12 +391,19 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     if (!route) return
     this.approvalRoutes.delete(requestId)
     route.confirm?.(confirmedByRuntime ? status : undefined)
-    for (const delivery of route.deliveries ?? [])
-      void delivery
-        .then((ref) => ref && this.channels?.close(ref, status))
+    route.closedStatus = status
+    route.settlements = (route.deliveries ?? []).map((delivery) =>
+      delivery
+        .then(async (ref) => {
+          if (!ref) return undefined
+          await this.channels?.close(ref, status)
+          return ref
+        })
         .catch(() => {
           this.logger.warn({ event: 'approval.update_failed', requestId })
-        })
+          return undefined
+        }),
+    )
   }
 
   /**
@@ -411,6 +424,12 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     let status: 'success' | 'failed' = 'failed'
     let errorCode: string | undefined
     let commandAudit: CommandAudit | undefined
+    let commandExecution: CommandExecutionInfo | undefined
+    let commandExitCode: number | null | undefined
+    let commandRecipients: ApprovalRecipient[] = []
+    let commandDeviceName = ''
+    let commandWorkspaceName = workspaceId
+    let commandRoute: ApprovalRoute | undefined
     // 与 Runtime requestId 使用相同编号，不记录工具参数和结果。
     this.logger.debug({ event: 'rpc.started', requestId: operationId, workspaceId, operation })
     try {
@@ -453,7 +472,12 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         settings,
         ...(recipients.length ? { notifyApproval: true } : {}),
       }
-      if (recipients.length)
+      if (operation === 'command.run') {
+        commandRecipients = recipients
+        commandDeviceName = device.name
+        commandWorkspaceName = device.workspaceName ?? workspaceId
+      }
+      if (recipients.length) {
         this.approvalRoutes.set(request.id, {
           socket,
           deviceName: device.name,
@@ -462,6 +486,8 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           workspaceId,
           operation,
         })
+        if (operation === 'command.run') commandRoute = this.approvalRoutes.get(request.id)
+      }
       this.logger.debug({
         event: 'rpc.dispatched',
         requestId: operationId,
@@ -470,14 +496,28 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         timeoutMs,
         commandTimeoutMs: settings.commandTimeoutMs,
       })
-      const result = await this.rpc.send(socket, deviceId, request, timeoutMs, (command) => {
-        if (operation === 'command.run') commandAudit = command
-      })
+      const result = await this.rpc.send(
+        socket,
+        deviceId,
+        request,
+        timeoutMs,
+        (command, execution) => {
+          if (operation === 'command.run') {
+            commandAudit = command
+            commandExecution = execution
+          }
+        },
+      )
+      if (operation === 'command.run') {
+        const parsed = ToolOutputs['command.run'].safeParse(result)
+        if (parsed.success) commandExitCode = parsed.data.exitCode
+      }
       status = 'success'
       return result
     } catch (error) {
       if (error instanceof DeviceRpcError) {
         errorCode = error.message
+        commandExitCode = error.commandResult?.exitCode
         throw error
       }
       const candidate = error instanceof HttpException ? error.message : ''
@@ -503,6 +543,46 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       }
       if (status === 'failed') this.logger.warn(fields)
       else this.logger.log(fields)
+      // 结果通知只使用已关联的 RPC 和脱敏信息；绝不因机器人故障阻塞执行。
+      const blocked =
+        errorCode === 'COMMAND_SAFETY_DENIED' || errorCode === 'SHELL_EXECUTABLE_DENIED'
+      if (operation === 'command.run' && (commandAudit || blocked) && this.channels) {
+        const channels = this.channels
+        const parsed = blocked ? ToolInputs['command.run'].safeParse(payload) : undefined
+        const blockedAudit =
+          parsed?.success && 'executable' in parsed.data
+            ? sanitizeCommandAudit(parsed.data)
+            : undefined
+        const notice = {
+          requestId: operationId,
+          deviceName: commandDeviceName,
+          workspaceName: commandWorkspaceName,
+          command: commandAudit ?? blockedAudit,
+          status: blocked ? ('blocked' as const) : status,
+          errorCode,
+          exitCode: commandExitCode,
+          durationMs: commandExecution?.durationMs,
+          mode:
+            commandExecution?.mode ??
+            (commandRoute?.closedStatus === 'approved' ? ('approved' as const) : undefined),
+        }
+        commandRecipients.forEach((recipient, index) => {
+          // 原审批卡先失效，再更新为执行结果；没有可更新的卡片则独立通知。
+          const settled =
+            commandRoute?.closedStatus === 'approved'
+              ? commandRoute.settlements?.[index]
+              : undefined
+          void Promise.resolve(settled)
+            .then((ref) => channels.notifyCommandResult(recipient, notice, ref))
+            .catch(() => {
+              this.logger.warn({
+                event: 'command.notification_failed',
+                requestId: operationId,
+                channel: recipient.channel,
+              })
+            })
+        })
+      }
       // 保留在响应前等待一次审计写入的既有行为。
       await recordDeviceOperation(this.store, {
         operationId,

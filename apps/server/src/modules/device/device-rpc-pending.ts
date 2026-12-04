@@ -3,6 +3,7 @@ import { WebSocket } from 'ws'
 import {
   COMMAND_OUTPUT_LIMIT_BYTES,
   type CommandAudit,
+  type CommandExecutionInfo,
   CommandResultErrorCodeSchema,
   rpcPublicErrorCode,
   type RpcRequest,
@@ -31,7 +32,7 @@ interface PendingRequest {
   connection: WebSocket
   /** 原始操作类型，仅命令执行允许在失败时携带部分结果。 */
   operation: RpcRequest['operation']
-  onCommandAudit: (command?: CommandAudit) => void
+  onCommandAudit: (command?: CommandAudit, execution?: CommandExecutionInfo) => void
 }
 
 /** 管理 RPC 请求发送、超时、响应匹配及连接断开后的清理，不保存请求正文。 */
@@ -44,7 +45,7 @@ export class DeviceRpcPending {
     deviceId: string,
     request: RpcRequest,
     timeoutMs: number,
-    onCommandAudit: (command?: CommandAudit) => void,
+    onCommandAudit: (command?: CommandAudit, execution?: CommandExecutionInfo) => void,
   ): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -77,7 +78,9 @@ export class DeviceRpcPending {
     if (!request || request.deviceId !== deviceId || request.connection !== socket) return
     clearTimeout(request.timer)
     this.pending.delete(response.id)
-    request.onCommandAudit(response.commandAudit)
+    if (request.operation === 'command.run')
+      request.onCommandAudit(response.commandAudit, response.commandExecution)
+    else request.onCommandAudit()
     if (response.success) {
       request.resolve(response.data)
       return

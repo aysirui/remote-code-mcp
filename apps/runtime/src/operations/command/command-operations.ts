@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import {
   COMMAND_MAX_TIMEOUT_MS,
   type CommandAudit,
+  type CommandExecutionInfo,
   type CommandResultErrorCode,
   type CommandRunInput,
   CommandRunInputSchema,
@@ -15,10 +15,12 @@ import {
 } from '@rcm/protocol'
 
 import { logger, summarizeError } from '../../logger'
+import { resolveSafe } from '../../workspace/path-safety'
 import type { LocalCommand, LocalWorkspace } from '../../workspace/state'
 import { policyForOperation } from '../../workspace/state'
 
 import { commandExecutionProvider } from './command-provider'
+import { evaluateCommandRisk } from './command-risk'
 
 /** 内置任务共享名称及超时配置，不因包管理器不同而重复定义。 */
 const builtinTasks = {
@@ -87,8 +89,9 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     !args.every((arg) => typeof arg === 'string' && arg.length <= 500 && !/[\r\n\0]/.test(arg))
   )
     throw Error('INVALID_COMMAND')
-  // 禁止 Shell、脚本解释器和 Git 作为自定义入口，避免通过命令白名单绕过独立 Git 工具域。
-  const base = path.basename(executable).toLowerCase()
+  // 禁止直接调用 Shell 和 Git；禁止 Windows 可能重新解释的尾部字符。
+  const base = path.win32.basename(executable.trim()).toLowerCase()
+  if (!base || /[.\s:]$/.test(base)) throw Error('INVALID_COMMAND')
   if (
     /\.(?:bat|cmd|ps1|sh)$/i.test(base) ||
     /^(?:sh|bash|zsh|fish|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?|git(?:\.exe|\.cmd)?)$/.test(
@@ -119,25 +122,74 @@ export function resolveCommand(w: LocalWorkspace, id: string): LocalCommand {
   return command
 }
 
-/** 临时命令即使与登记项相同，也必须审批，且不能覆盖登记命令的程序或参数。 */
-export function resolveCommandRequest(w: LocalWorkspace, input: unknown) {
+/** 命令来源只由 Runtime 本地登记表确定，远程调用不能自行声明信任。 */
+type CommandSource = 'builtin' | 'allowlist' | 'temporary'
+
+export function resolveCommandRequest(
+  w: LocalWorkspace,
+  input: unknown,
+): {
+  command: LocalCommand
+  registered: boolean
+  source: CommandSource
+} {
   const payload = CommandRunInputSchema.parse(input)
-  if ('command' in payload) return { command: resolveCommand(w, payload.command), registered: true }
+  const sourceFor = (id: string): CommandSource =>
+    Object.hasOwn(builtins, id) && !w.commands?.some((item) => item.id === id)
+      ? 'builtin'
+      : 'allowlist'
+  if ('command' in payload) {
+    const command = resolveCommand(w, payload.command)
+    return { command, registered: true, source: sourceFor(command.id) }
+  }
   const command = validateLocalCommand({
     id: 'one-time',
     name: '未登记命令（仅本次）',
     executable: payload.executable,
     args: payload.args,
   })
-  return { command, registered: false }
+  // 精确匹配整个参数数组，不能以命令前缀获得信任。
+  const match = listCommands(w).find(
+    (item) =>
+      item.executable === command.executable &&
+      JSON.stringify(item.args) === JSON.stringify(command.args),
+  )
+  if (match) return { command: match, registered: false, source: sourceFor(match.id) }
+  // 仅接受明确等价的 test 快捷方式，不把 bun test（独立测试运行器）视为内置脚本。
+  if (
+    ['pnpm', 'npm', 'yarn'].includes(command.executable) &&
+    command.args.length === 1 &&
+    command.args[0] === 'test'
+  ) {
+    const alias = listCommands(w).find(
+      (item) =>
+        item.executable === command.executable &&
+        sourceFor(item.id) === 'builtin' &&
+        JSON.stringify(item.args) === '["run","test"]',
+    )
+    if (alias)
+      return { command: { ...alias, args: command.args }, registered: false, source: 'builtin' }
+  }
+  return { command, registered: false, source: 'temporary' }
 }
 
-/** 本地禁止优先；临时命令在 allow 下仍需逐次审批。 */
+/** 安全规则优先于工作区策略及白名单；审批与执行复用同一决策入口。 */
+export function commandDecision(w: LocalWorkspace, input: unknown) {
+  const policy = policyForOperation(w, 'command.run')
+  if (policy === 'deny') throw Error('POLICY_DENIED')
+  const resolved = resolveCommandRequest(w, input)
+  const trusted = resolved.source !== 'temporary'
+  const risk = evaluateCommandRisk(resolved.command, trusted)
+  if (risk === 'deny') throw Error('COMMAND_SAFETY_DENIED')
+  return {
+    ...resolved,
+    risk,
+    requiresApproval: risk === 'approval' || (policy === 'approval' && !trusted),
+  }
+}
+
 export function commandRequiresApproval(w: LocalWorkspace, input: unknown): boolean {
-  return (
-    policyForOperation(w, 'command.run') === 'approval' ||
-    !resolveCommandRequest(w, input).registered
-  )
+  return commandDecision(w, input).requiresApproval
 }
 
 /** 在等待审批期间禁止本地用户替换命令定义（TOCTOU）。 */
@@ -160,7 +212,7 @@ export class CommandResultError extends Error {
 }
 
 /**
- * 以 Runtime 账号权限执行登记命令或经过单次审批的临时命令，不提供 OS 隔离。
+ * 以 Runtime 账号权限执行通过本地策略的命令，不提供 OS 隔离。
  *
  * @param w 已授权的本地工作区，命令工作目录固定为其真实根目录
  * @param input 登记命令 ID 或临时程序及参数
@@ -178,19 +230,18 @@ export async function runCheckedCommand(
   onExecution?: (command: CommandAudit) => void,
   requestId?: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
+  onExecutionInfo?: (info: CommandExecutionInfo) => void,
 ) {
   if (!w.enabled || !w.permissions.read || !w.permissions.write) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
-  const { command: selected } = resolveCommandRequest(w, input)
-  if (commandRequiresApproval(w, input) && approvalResourceHash !== commandFingerprint(selected))
+  const { command: selected, requiresApproval, source } = commandDecision(w, input)
+  if (
+    (requiresApproval || approvalResourceHash !== undefined) &&
+    approvalResourceHash !== commandFingerprint(selected)
+  )
     throw Error('COMMAND_APPROVAL_REQUIRED')
   // 内置命令使用 Console 配置，自定义登记命令仍优先尊重本机显式超时。
-  const timeoutKey =
-    'command' in input &&
-    Object.hasOwn(builtins, input.command) &&
-    !w.commands?.some((command) => command.id === input.command)
-      ? builtinTimeoutKeys[input.command]
-      : undefined
+  const timeoutKey = source === 'builtin' ? builtinTimeoutKeys[selected.id] : undefined
   const configuredTimeout = timeoutKey
     ? settings[timeoutKey]
     : (selected.timeoutMs ?? settings.commandTimeoutMs)
@@ -201,8 +252,7 @@ export async function runCheckedCommand(
     effectiveTimeoutMs > COMMAND_MAX_TIMEOUT_MS
   )
     throw Error('INVALID_COMMAND_TIMEOUT')
-  const root = await fs.realpath(w.root)
-  if (!(await fs.stat(root)).isDirectory()) throw Error('WORKSPACE_NOT_DIRECTORY')
+  const root = await resolveSafe(w, '.')
   // 只向命令传递必要的运行环境变量，避免继承 Runtime 的凭据及代理等敏感配置。
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
@@ -229,6 +279,8 @@ export async function runCheckedCommand(
     },
   }
   const startedAt = Date.now()
+  const mode =
+    approvalResourceHash !== undefined ? 'approved' : source === 'temporary' ? 'automatic' : source
   logger.info('command.started', logContext)
   const result = await commandExecutionProvider
     .run({
@@ -248,6 +300,7 @@ export async function runCheckedCommand(
       })
       throw Error('COMMAND_START_FAILED', { cause })
     })
+    .finally(() => onExecutionInfo?.({ mode, durationMs: Date.now() - startedAt }))
   const details = { ...logContext, ...result, durationMs: Date.now() - startedAt }
   if (result.timedOut || result.exitCode !== 0) logger.error('command.failed', details)
   else logger.info('command.completed', details)

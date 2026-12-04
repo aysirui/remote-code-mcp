@@ -111,7 +111,7 @@ export function useWorkspaces(
       if (policy === 'allow') {
         const description =
           domain === 'command'
-            ? '内置及已登记命令将免逐次审批，以本机账号权限执行，可访问项目外文件和网络。未登记命令仍需单次审批。'
+            ? '普通命令将自动执行，高风险命令仍需审批，禁止命令始终拒绝。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。'
             : domain === 'file'
               ? '文件工具将在不逐次确认的情况下执行；工作区读写开关及路径 Hard Deny 仍然生效。'
               : 'Git 工具将在不逐次确认的情况下执行；Git 固定子命令及环境隔离仍然生效。'
@@ -140,7 +140,7 @@ export function useWorkspaces(
     commandArgs.value = '[]'
   }
 
-  /** 保存本地固定命令定义；临时命令通过单次审批执行，不会自动登记。 */
+  /** 保存本地固定命令定义；临时命令按权限及风险规则执行，不会自动登记。 */
   async function addCommand() {
     const workspace = commandWorkspace.value
     if (!workspace) return

@@ -10,7 +10,7 @@ export interface WriteApprovalView {
   truncated: boolean
   itemCount: number
   /** 本机审批显示的完整命令、实际工作目录和命令登记状态。 */
-  command?: { text: string; cwd: string; registered: boolean }
+  command?: { text: string; cwd: string; registered: boolean; reason?: string }
   createdAt: number
   expiresAt: number
 }

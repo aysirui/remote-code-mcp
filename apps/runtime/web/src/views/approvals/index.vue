@@ -135,6 +135,10 @@ function formatBytes(bytes: number) {
             <code class="command-text">{{ approval.command.text }}</code>
           </div>
           <dl class="command-details">
+            <div v-if="approval.command.reason">
+              <dt>审批原因</dt>
+              <dd>{{ approval.command.reason }}</dd>
+            </div>
             <div>
               <dt>工作目录</dt>
               <dd>
@@ -207,7 +211,7 @@ function formatBytes(bytes: number) {
     </section>
 
     <p class="privacy-note">
-      启用渠道通知时，机器人会收到完整命令和操作说明。文件正文仅在 Runtime 查看。
+      启用渠道通知时，机器人会收到审批详情及脱敏命令执行结果。文件正文仅在 Runtime 查看。
     </p>
   </main>
 </template>

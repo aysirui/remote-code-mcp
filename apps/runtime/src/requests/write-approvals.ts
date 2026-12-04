@@ -10,9 +10,9 @@ import {
 
 import { logger } from '../logger'
 import {
+  commandDecision,
   commandFingerprint,
   formatApprovalCommand,
-  resolveCommandRequest,
 } from '../operations/command/command-operations'
 import { inspectDeleteTarget } from '../operations/file/file-operations'
 import { gitApprovalContext } from '../operations/git/git-operations'
@@ -40,6 +40,7 @@ export interface WriteApprovalInfo {
     cwd: string
     /** 命令是否已登记；未登记命令的批准仅对本次有效。 */
     registered: boolean
+    reason?: string
   }
   createdAt: number
   expiresAt: number
@@ -168,15 +169,17 @@ export class WriteApprovalQueue {
         : '删除文件或空目录（不可撤销）'
       externalDetails = `路径：${payload.path}\n${preview}\n影响项数：${itemCount}`
     } else if (req.operation === 'command.run') {
-      const { command: selected, registered } = resolveCommandRequest(workspace, req.payload)
+      const { command: selected, registered, risk } = commandDecision(workspace, req.payload)
       resourceHash = commandFingerprint(selected)
       const text = formatApprovalCommand(selected.executable, selected.args)
-      command = { text, cwd: workspace.root, registered }
+      const reason = risk === 'approval' ? '高风险命令，必须人工确认' : '工作区策略要求人工确认'
+      command = { text, cwd: workspace.root, registered, reason }
       // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
       externalDetails = [
         `完整命令：${text}`,
         '工作目录：工作区根目录',
         ...(!registered ? ['授权范围：仅本次，不会登记到命令列表。'] : []),
+        `审批原因：${reason}`,
       ].join('\n')
     } else if (req.operation === 'file.list') {
       const payload = ToolInputs['file.list'].parse(req.payload)

@@ -48,6 +48,7 @@ export async function authorizeDeviceRpc(
   return {
     id: device.id,
     name: device.name,
+    workspaceName: workspace.name,
     settings: resolveRuntimeSettings(user?.settings, workspace.settings),
   }
 }

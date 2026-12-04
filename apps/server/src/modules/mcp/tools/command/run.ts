@@ -6,7 +6,7 @@ import type { McpToolDefinition } from '../register'
 export const commandRun = {
   name: 'command_run',
   description:
-    '在已授权工作区内运行登记命令或临时程序；登记命令遵循本机策略，临时程序始终需要本机单次审批',
+    '在已授权工作区内运行登记命令或临时程序；审批执行允许内置和白名单自动执行，完全允许还可自动执行普通命令；高风险须审批，安全禁止规则始终生效',
   inputSchema: McpToolInputs['command.run'],
   outputSchema: McpToolOutputs['command.run'],
   readOnly: false,

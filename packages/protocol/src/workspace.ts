@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-/** 每个工具域的独立访问策略。deny 永远拒绝；approval 要求本地用户确认；allow 免逐次确认。 */
+/** 每个工具域的独立访问策略。deny 永远拒绝；approval 按工具域审批（命令内置及白名单免审批）；allow 免常规逐次确认，强制安全规则始终生效。 */
 export const AccessPolicySchema = z.enum(['deny', 'approval', 'allow'])
 export const WorkspacePoliciesSchema = z.object({
   file: AccessPolicySchema,

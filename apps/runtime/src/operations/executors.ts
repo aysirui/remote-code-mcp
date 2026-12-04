@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 
 import {
   type CommandAudit,
+  type CommandExecutionInfo,
   DEFAULT_SETTINGS,
   operationRequiresWrite,
   type RpcRequest,
@@ -14,9 +15,9 @@ import { assertSafeRelativePath, isSensitive, resolveSafe } from '../workspace/p
 import { type LocalWorkspace, policyForOperation } from '../workspace/state'
 
 import {
+  commandRequiresApproval,
   CommandResultError,
   listCommands,
-  resolveCommandRequest,
   runCheckedCommand,
 } from './command/command-operations'
 import {
@@ -140,7 +141,8 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
       ToolInputs['command.list'].parse(req.payload)
       return
     case 'command.run': {
-      resolveCommandRequest(w, req.payload)
+      commandRequiresApproval(w, req.payload)
+      await resolveSafe(w, '.')
       return
     }
   }
@@ -162,6 +164,7 @@ export async function execute(
   approvalResourceHash?: string,
   onCommandExecution?: (command: CommandAudit) => void,
   fileTransfer?: FileTransferContext,
+  onCommandExecutionInfo?: (info: CommandExecutionInfo) => void,
 ): Promise<ToolOutput> {
   assertRequestAccess(w, req)
   await validateOperationSafety(w, req)
@@ -277,6 +280,7 @@ export async function execute(
         onCommandExecution,
         req.id,
         settings,
+        onCommandExecutionInfo,
       )
       // 只向调用方返回已校验的业务字段；超时优先于进程给出的退出码。
       const commandResult = ToolOutputs['command.run'].safeParse(result)

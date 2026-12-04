@@ -47,7 +47,7 @@ const descriptions: Record<string, string> = {
   devices: '管理已绑定设备及其连接状态',
   workspaces: '查看 Runtime 同步的工作区权限与工具策略',
   connections: '连接 AI 客户端，管理持久授权',
-  'approval-channels': '绑定消息机器人，选择接收待审批请求的渠道',
+  'approval-channels': '绑定消息机器人，接收审批请求、命令执行结果和安全拦截通知',
   settings: '配置用户默认运行限制及工作区覆盖项',
   history: '追踪工具执行结果与耗时',
   'admin-users': '管理平台账户及访问状态',
@@ -83,7 +83,7 @@ const pageDescription = computed(() => descriptions[page.value] || '管理设备
             { id: 'devices', name: '我的设备', icon: Monitor },
             { id: 'workspaces', name: '工作区', icon: FolderOpened },
             { id: 'connections', name: 'AI 连接', icon: Connection },
-            ...(channels.length ? [{ id: 'approval-channels', name: '审批通知', icon: Bell }] : []),
+            ...(channels.length ? [{ id: 'approval-channels', name: '操作通知', icon: Bell }] : []),
             { id: 'history', name: '操作记录', icon: Warning },
             { id: 'settings', name: '运行配置', icon: Setting },
           ]"

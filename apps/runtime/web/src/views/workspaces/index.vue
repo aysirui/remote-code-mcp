@@ -71,8 +71,8 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
     </header>
     <p class="workspace-description">
       管理当前服务器对本地项目的访问权限。File、Git、Command 策略分别配置，各服务器之间相互独立。Git
-      暂存和提交始终需要本机逐次确认。未登记命令即使在 Command
-      完全允许时也需单次审批；禁止策略会拒绝所有命令。
+      暂存和提交始终需要本机逐次确认。Command
+      禁止时拒绝所有命令；审批执行时内置及白名单命令免审批；完全允许时普通命令自动执行。高风险命令始终审批，禁止命令始终拒绝。已启用的机器人渠道接收执行通知。
     </p>
 
     <el-empty v-if="!workspaces.length" description="尚未添加本地工作区" />
@@ -130,7 +130,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
                   command="command"
                   :icon="Setting"
                   :disabled="!w.authorized || !w.enabled">
-                  添加本地命令
+                  添加白名单命令
                 </el-dropdown-item>
                 <el-dropdown-item command="remove" :icon="Delete" divided class="workspace-danger">
                   从本地移除项目
@@ -184,7 +184,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         <div v-if="w.commands?.length" class="workspace-command-section">
           <div class="workspace-command-heading">
             <el-icon><CircleCheck /></el-icon>
-            已配置命令
+            命令白名单
             <span>{{ w.commands.length }}</span>
           </div>
           <div v-for="cmd in w.commands" :key="cmd.id" class="workspace-command-row">
@@ -204,14 +204,14 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   </section>
   <el-dialog
     :model-value="!!commandWorkspace"
-    title="添加工作区命令"
+    title="添加白名单命令"
     width="min(560px, 95vw)"
     @close="commandWorkspace = null">
     <el-alert
-      title="登记命令遵循 Command 策略；未登记命令需单次审批。命令以本机账号权限运行，可访问项目外文件与网络。"
+      title="登记命令作为白名单使用，但不能绕过安全规则。命令以本机账号权限运行，可访问项目外文件与网络。"
       type="warning"
       :closable="false"
-      style="margin-bottom: 18px" />
+      style="margin-bottom: 16px" />
     <el-form label-position="top" @submit.prevent="addCommand">
       <el-form-item label="命令 ID（英文小写，唯一）">
         <el-input v-model="commandId" placeholder="lint-check" maxlength="40" />
@@ -236,7 +236,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         type="primary"
         :disabled="!commandId || !commandName || !commandExecutable"
         @click="addCommand">
-        保存本地命令
+        保存白名单命令
       </el-button>
     </template>
   </el-dialog>

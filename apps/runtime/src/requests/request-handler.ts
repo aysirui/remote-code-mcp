@@ -4,6 +4,7 @@ import {
   ApprovalAnswerSchema,
   type ApprovalEvent,
   type CommandAudit,
+  type CommandExecutionInfo,
   rpcPublicErrorCode,
   RpcRequestSchema,
 } from '@rcm/protocol'
@@ -71,6 +72,7 @@ export async function handleGatewayMessage(
       : 'COMMAND_CONFIGURATION_FAILED'
   let stage: 'authorization' | 'validation' | 'approval' | 'execution' = 'authorization'
   let commandAudit: CommandAudit | undefined
+  let commandExecution: CommandExecutionInfo | undefined
   logger.debug('rpc.received', { ...logContext, payload: logPayload })
   try {
     const workspace = serverWorkspaces(context.config, context.server).find(
@@ -104,6 +106,11 @@ export async function handleGatewayMessage(
     if (!currentWorkspace) throw Error('WORKSPACE_PERMISSION_REVOKED')
     // 审批期间可能变更权限或策略，实际执行前必须重新校验最新授权。
     assertRequestAccess(currentWorkspace, req)
+    if (req.operation === 'command.run') {
+      if (currentWorkspace.root !== workspace.root) throw Error('WORKSPACE_PERMISSION_REVOKED')
+      if (approvalResourceHash)
+        await verifyApprovalResource(currentWorkspace, req, approvalResourceHash)
+    }
     stage = 'execution'
     logger.debug('rpc.execution.started', { ...logContext, stage })
     // 长时间上传结束后再次检查授权与目录绑定，防止临时文件落到已撤销的工作区。
@@ -133,9 +140,12 @@ export async function handleGatewayMessage(
         commandAudit = command
       },
       fileTransfer,
+      (info) => {
+        commandExecution = info
+      },
     )
     logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
-    return { kind: 'response', id: req.id, success: true, data, commandAudit }
+    return { kind: 'response', id: req.id, success: true, data, commandAudit, commandExecution }
   } catch (error: unknown) {
     // 文件路径可能在校验、审批或读写时消失。统一返回缺失状态，绝对路径和系统异常留在本机日志。
     let code: string
@@ -169,6 +179,7 @@ export async function handleGatewayMessage(
       success: false,
       ...(result ? { data: result } : {}),
       commandAudit,
+      commandExecution,
       error: {
         code,
         message: code,

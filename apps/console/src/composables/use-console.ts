@@ -100,7 +100,7 @@ export function useConsole() {
     devices: '我的设备',
     workspaces: '工作区',
     connections: 'AI 连接',
-    'approval-channels': '审批通知',
+    'approval-channels': '操作通知',
     history: '操作记录',
     settings: '运行配置',
     activate: '绑定新设备',

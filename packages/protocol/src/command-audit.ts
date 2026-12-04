@@ -29,6 +29,23 @@ const programs = new Set([
   'jest',
   'eslint',
   'prettier',
+  'echo',
+  'ls',
+  'pwd',
+  'whoami',
+  'git',
+  'rm',
+  'rmdir',
+  'del',
+  'erase',
+  'mkfs',
+  'diskpart',
+  'format',
+  'chmod',
+  'chown',
+  'find',
+  'curl',
+  'wget',
 ])
 const argumentsAllowed = new Set([
   'run',
@@ -55,6 +72,9 @@ const argumentsAllowed = new Set([
   '--help',
   '-v',
   '-h',
+  '-r',
+  '-f',
+  '-rf',
 ])
 
 export interface CommandAudit {
@@ -68,7 +88,7 @@ export function sanitizeCommandAudit(command: CommandAudit): CommandAudit {
     command.executable
       .split(/[\\/]/)
       .pop()
-      ?.replace(/\.(?:exe|cmd)$/i, '')
+      ?.replace(/\.(?:exe|com|cmd)$/i, '')
       .toLowerCase() || ''
   // 未知参数可能声明后续值的含义（如 --token 或 -e），从此处起全部隐藏。
   let hideRest = !programs.has(base)

@@ -139,7 +139,7 @@ async function confirm() {
       confirmation: confirmation.value,
     })
     dialog.value = false
-    ElMessage.success('绑定成功，已开启审批通知')
+    ElMessage.success('绑定成功，已开启操作通知')
     await reload()
   } catch (failure) {
     dialogError.value = failure instanceof Error ? failure.message : '绑定失败，请重试'
@@ -194,7 +194,7 @@ async function update(channel: ApprovalChannel, enabled?: unknown) {
       channel.enabled = enabled
     }
     ElMessage.success(
-      enabled === undefined ? '已解除绑定' : enabled ? '已开启审批通知' : '已暂停审批通知',
+      enabled === undefined ? '已解除绑定' : enabled ? '已开启操作通知' : '已暂停操作通知',
     )
     await reload()
   } catch (failure) {
@@ -209,7 +209,7 @@ async function confirmUnbind(channel: ApprovalChannel) {
   const name = profiles[channel.channel].name
   try {
     await ElMessageBox.confirm(
-      `解除后，${name}将不再接收审批通知，已发送的卡片也不能再审批。其他渠道和 Runtime 不受影响。`,
+      `解除后，${name}将不再接收审批、命令执行结果和安全拦截通知，已发送的卡片也不能再审批。其他渠道和 Runtime 不受影响。`,
       `解除${name}绑定？`,
       {
         type: 'warning',
@@ -250,7 +250,9 @@ async function confirmUnbind(channel: ApprovalChannel) {
       <div class="channel-heading">
         <div>
           <h2 id="channel-list-title" class="card-title">接收渠道</h2>
-          <p>可同时开启多个渠道。同一请求以第一个有效决定为准。</p>
+          <p>
+            可同时开启多个渠道，接收审批请求、命令执行结果及安全拦截。同一审批以第一个有效决定为准。
+          </p>
         </div>
         <el-tag effect="plain">{{ enabledCount }} 个已开启</el-tag>
       </div>
@@ -295,7 +297,9 @@ async function confirmUnbind(channel: ApprovalChannel) {
     </section>
     <aside class="channel-note">
       <el-icon aria-hidden="true"><Bell /></el-icon>
-      <span>审批通知会发送完整命令和操作说明，消息可能被渠道平台留存。</span>
+      <span>
+        审批通知会发送完整命令和操作说明；自动执行及审批后的结果通知仅展示脱敏命令、状态和耗时，不发送命令输出。消息可能被渠道平台留存。
+      </span>
     </aside>
   </template>
 
@@ -380,7 +384,7 @@ async function confirmUnbind(channel: ApprovalChannel) {
               autocomplete="off"
               :disabled="!remaining || bindingBusy" />
           </el-form>
-          <p>确认码不是上一步的绑定指令。确认后开启审批通知。</p>
+          <p>确认码不是上一步的绑定指令。确认后开启操作通知。</p>
         </div>
       </li>
     </ol>

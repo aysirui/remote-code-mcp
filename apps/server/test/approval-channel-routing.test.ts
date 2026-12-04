@@ -233,3 +233,178 @@ test('未配置机器人时不访问绑定表、不返回渠道也不启动适�
     jest.restoreAllMocks()
   }
 })
+
+test.each(['feishu', 'wecom', 'dingtalk'] as const)(
+  '%s 自动执行结果无审批按钮、仅展示脱敏信息；原审批卡可更新',
+  async (channel) => {
+    const service = new ApprovalChannelService({} as never)
+    const ref = { botId: channel, cardId: 'test-card', userId: 'test-user' }
+    const cards = {
+      send: jest.fn().mockResolvedValue(ref),
+      update: jest.fn().mockResolvedValue('updated'),
+    }
+    const sendText = jest.fn().mockResolvedValue(undefined)
+    Object.assign(service, { manager: { cards, messages: { send: sendText } } })
+    const current = jest.spyOn(service, 'isCurrent').mockResolvedValue(true)
+    const recipient: ApprovalRecipient = {
+      channel,
+      userId: 'owner',
+      appId: 'app',
+      platformUserId: 'test-user',
+      revision: 'revision',
+      enabled: true,
+    }
+    const notice = {
+      requestId: randomUUID(),
+      deviceName: '电脑',
+      workspaceName: '项目',
+      command: {
+        executable: '/private/bin/node',
+        args: ['--version', '--token', 'private-secret'],
+      },
+      status: 'success' as const,
+      exitCode: 0,
+      durationMs: 10,
+      mode: 'automatic' as const,
+    }
+    await service.notifyCommandResult(recipient, notice)
+    expect(cards.send).toHaveBeenCalledWith(
+      { botId: channel, userId: 'test-user' },
+      expect.objectContaining({
+        title: 'RCM 命令执行成功',
+        buttons: [],
+        body: expect.stringContaining('完全允许 · 自动执行'),
+      }),
+    )
+    expect(JSON.stringify(cards.send.mock.calls)).not.toMatch(
+      /private-secret|\/private\/bin|--token/,
+    )
+    await service.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
+    expect(cards.update).toHaveBeenCalledWith(
+      ref,
+      expect.objectContaining({ buttons: [], body: expect.stringContaining('人工审批') }),
+    )
+    expect(cards.send).toHaveBeenCalledTimes(1)
+    cards.update.mockResolvedValue('unavailable')
+    await service.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
+    expect(sendText).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('退出码：0'))
+    cards.send.mockRejectedValue(Error('card unavailable'))
+    await service.notifyCommandResult(recipient, {
+      ...notice,
+      status: 'blocked',
+      errorCode: 'COMMAND_SAFETY_DENIED',
+      mode: undefined,
+    })
+    expect(sendText).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('RCM 安全拦截'),
+    )
+    current.mockResolvedValue(false)
+    await service.notifyCommandResult(recipient, notice)
+    expect(cards.send).toHaveBeenCalledTimes(2)
+  },
+)
+
+test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC，安全拦截也通知', async () => {
+  const recipient: ApprovalRecipient = {
+    channel: 'dingtalk',
+    userId: 'owner',
+    appId: 'app',
+    platformUserId: 'test-user',
+    revision: 'revision',
+    enabled: true,
+  }
+  const notifyCommandResult = jest.fn().mockImplementation(() => new Promise(() => {}))
+  const channels = {
+    recipients: jest.fn().mockResolvedValue([recipient]),
+    notifyCommandResult,
+    close: jest.fn(),
+  }
+  const query = { from: () => query, where: () => query, limit: () => query }
+  const hub = new DeviceHub(
+    {
+      db: { select: () => query },
+      one: jest
+        .fn()
+        .mockResolvedValue({
+          id: 'device',
+          deviceId: 'device',
+          localRead: true,
+          localWrite: true,
+          status: 'active',
+          name: '项目',
+        }),
+      logOperation: jest.fn().mockResolvedValue(undefined),
+    } as never,
+    undefined,
+    channels as unknown as ApprovalChannelService,
+  )
+  const socket = new EventEmitter() as WebSocket
+  Object.defineProperty(socket, 'readyState', { value: WebSocket.OPEN })
+  const send = jest.fn(
+    (_message: unknown, optionsOrCallback?: unknown, callback?: (error?: Error) => void) => {
+      if (typeof optionsOrCallback === 'function') optionsOrCallback()
+      else callback?.()
+    },
+  )
+  socket.send = send
+  hub['accept'](socket, 'device')
+  try {
+    const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+      executable: 'node',
+      args: ['--version'],
+    })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const request = JSON.parse(String(send.mock.calls[0][0]))
+    const response = {
+      kind: 'response',
+      id: request.id,
+      success: true,
+      data: { command: 'node', exitCode: 0, output: 'private-output', truncated: false },
+      commandAudit: { executable: 'node', args: ['--version'] },
+      commandExecution: { mode: 'automatic', durationMs: 25 },
+    }
+    socket.emit('message', JSON.stringify(response))
+    socket.emit('message', JSON.stringify(response))
+    await expect(completion).resolves.toMatchObject({ exitCode: 0 })
+    expect(notifyCommandResult).toHaveBeenCalledTimes(1)
+    expect(notifyCommandResult).toHaveBeenCalledWith(
+      recipient,
+      expect.objectContaining({
+        status: 'success',
+        mode: 'automatic',
+        durationMs: 25,
+        exitCode: 0,
+      }),
+      undefined,
+    )
+    expect(JSON.stringify(notifyCommandResult.mock.calls)).not.toContain('private-output')
+
+    notifyCommandResult.mockRejectedValueOnce(Error('bot unavailable'))
+    const blocked = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+      executable: 'rm',
+      args: ['--version'],
+    })
+    const rejected = expect(blocked).rejects.toThrow('COMMAND_SAFETY_DENIED')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const next = JSON.parse(String(send.mock.calls[1][0]))
+    socket.emit(
+      'message',
+      JSON.stringify({
+        kind: 'response',
+        id: next.id,
+        success: false,
+        error: { code: 'COMMAND_SAFETY_DENIED', message: 'COMMAND_SAFETY_DENIED' },
+      }),
+    )
+    await rejected
+    expect(notifyCommandResult).toHaveBeenCalledTimes(2)
+    expect(notifyCommandResult).toHaveBeenLastCalledWith(
+      recipient,
+      expect.objectContaining({ status: 'blocked', errorCode: 'COMMAND_SAFETY_DENIED' }),
+      undefined,
+    )
+  } finally {
+    socket.emit('close')
+  }
+})

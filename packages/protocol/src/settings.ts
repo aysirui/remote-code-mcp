@@ -51,7 +51,7 @@ export const runtimeSettingDefinitions = {
     label: 'Git Status 输出上限',
   },
   gitLogMaxEntries: { default: 50, min: 10, max: 200, label: 'Git Log 最大提交数' },
-  gitDiffMaxFiles: { default: 2000, min: 100, max: 5000, label: 'Git Diff 最大检查文件数' },
+  gitDiffMaxFiles: { default: 2000, min: 100, max: 5000, label: 'Git Diff 最大差异文件数' },
   gitAddMaxFiles: { default: 50, min: 1, max: 100, label: 'Git Add 单次文件数' },
   gitCommitMaxFiles: { default: 100, min: 1, max: 500, label: 'Git Commit 暂存文件数' },
   gitReadTimeoutMs: { default: 10000, min: 5000, max: 120000, label: 'Git 读取超时' },

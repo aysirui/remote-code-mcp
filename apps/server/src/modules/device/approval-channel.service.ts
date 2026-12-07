@@ -19,6 +19,8 @@ import {
   type CommandExecutionInfo,
   type GitCommitReceipt,
   type Operation,
+  type OperationOutcome,
+  rpcErrorCategory,
 } from '@rcm/protocol'
 
 import { hash } from '../../common/security'
@@ -557,12 +559,13 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       deviceName: string
       workspaceName: string
       operation: Operation
-      status: 'success' | 'failed' | 'blocked'
+      status: OperationOutcome
       approved: boolean
       durationMs?: number
       errorCode?: string
       message?: string
       fileCount?: number
+      skippedFileCount?: number
       receipt?: GitCommitReceipt
     },
     original?: CardRef,
@@ -577,8 +580,13 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       'git.add': '暂存文件',
       'git.commit': '创建提交',
     }
-    const result =
-      notice.status === 'blocked' ? '安全拦截' : notice.status === 'success' ? '成功' : '失败'
+    const result = {
+      success: '成功',
+      partial: '部分成功',
+      blocked: '安全拦截',
+      denied: '权限拒绝',
+      failed: rpcErrorCategory(notice.errorCode) === 'resource' ? '资源限制' : '失败',
+    }[notice.status]
     const title = 'RCM Git ' + result
     const message = notice.message?.split(/\r?\n/).map(clean).join('\n')
     const body = [
@@ -586,13 +594,17 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       `设备：${clean(notice.deviceName)}`,
       `工作区：${clean(notice.workspaceName)}`,
       `操作：${actions[notice.operation]}`,
-      `执行方式：${notice.status === 'blocked' ? '未执行' : notice.approved ? '人工审批' : '自动执行'}`,
+      `执行方式：${notice.status === 'blocked' || notice.status === 'denied' ? '已拒绝' : notice.approved ? '人工审批' : '自动执行'}`,
       `结果：${result}`,
       ...(notice.receipt
         ? [`分支：${clean(notice.receipt.branch)}`, `Commit Hash：${notice.receipt.hash}`]
         : []),
       ...(message ? [`提交说明：${message}`] : []),
       ...(notice.fileCount === undefined ? [] : [`文件数：${notice.fileCount}`]),
+      ...(notice.skippedFileCount ? [`跳过候选文件：${notice.skippedFileCount}`] : []),
+      ...(notice.status === 'partial'
+        ? ['部分结果受安全筛选或输出限制影响，请查看工具结果。']
+        : []),
       ...(notice.durationMs === undefined ? [] : [`耗时：${notice.durationMs} ms`]),
       ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),
     ].join('\n')

@@ -23,6 +23,8 @@ import {
   type CommandExecutionInfo,
   formatApprovalCommand,
   type GitExecutionInfo,
+  operationOutcome,
+  PARTIAL_RESULT_CODE,
   RPC_MESSAGE_LIMIT_BYTES,
   type RpcRequest,
   type RuntimeSettings,
@@ -433,6 +435,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     let commandRoute: ApprovalRoute | undefined
     let gitExecution: GitExecutionInfo | undefined
     let gitFileCount: number | undefined
+    let gitSkippedFileCount: number | undefined
     const isGitOperation = operation.startsWith('git.')
     let gitRecipients: ApprovalRecipient[] = []
     let gitDeviceName = ''
@@ -527,6 +530,18 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         const parsed = ToolOutputs['command.run'].safeParse(result)
         if (parsed.success) commandExitCode = parsed.data.exitCode
       }
+      if (operation === 'file.search') {
+        const parsed = ToolOutputs['file.search'].safeParse(result)
+        if (parsed.success && !parsed.data.complete) errorCode = PARTIAL_RESULT_CODE
+      }
+      if (operation === 'git.diff') {
+        const parsed = ToolOutputs['git.diff'].safeParse(result)
+        if (parsed.success) {
+          gitFileCount = parsed.data.fileCount
+          gitSkippedFileCount = parsed.data.skippedFileCount
+          if (!parsed.data.complete) errorCode = PARTIAL_RESULT_CODE
+        }
+      }
       if (operation === 'git.commit') {
         const parsed = ToolOutputs['git.commit'].safeParse(result)
         if (parsed.success) gitFileCount = parsed.data.committed.length
@@ -613,24 +628,12 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       }
       // Git 只发送结果摘要，提交正文从本次已校验的参数读取，不进入持久化日志。
       const gitApproved = gitRoute?.closedStatus === 'approved'
-      const gitBlocked =
-        errorCode?.startsWith('HARD_DENY_') ||
-        errorCode === 'GIT_REPOSITORY_OUTSIDE_WORKSPACE' ||
-        errorCode === 'GIT_FILTERS_NOT_ALLOWED' ||
-        errorCode === 'SYMLINK_DENIED' ||
-        errorCode === 'OUTSIDE_WORKSPACE' ||
-        errorCode === 'SENSITIVE_PATH_DENIED' ||
-        errorCode === 'INVALID_PATH' ||
-        errorCode === 'GIT_ADD_REGULAR_FILES_ONLY' ||
-        errorCode === 'GIT_TOO_MANY_FILES' ||
-        errorCode === 'GIT_TOO_MANY_STAGED_FILES' ||
-        errorCode === 'GIT_ADD_FILE_TOO_LARGE' ||
-        errorCode === 'GIT_ADD_TOTAL_TOO_LARGE'
+      const gitOutcome = operationOutcome(status, errorCode)
       if (
         isGitOperation &&
         this.channels &&
         (gitApproved ||
-          gitBlocked ||
+          gitOutcome === 'blocked' ||
           operation === 'git.commit' ||
           (operation === 'git.add' && status === 'failed'))
       ) {
@@ -643,10 +646,11 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           deviceName: gitDeviceName,
           workspaceName: gitWorkspaceName,
           operation,
-          status: gitBlocked ? ('blocked' as const) : status,
+          status: gitOutcome,
           approved: gitApproved,
           durationMs: gitExecution?.durationMs,
-          errorCode,
+          errorCode: errorCode === PARTIAL_RESULT_CODE ? undefined : errorCode,
+          skippedFileCount: gitSkippedFileCount,
           message: input?.success ? input.data.message.trim() : undefined,
           fileCount: gitFileCount ?? (files?.success ? files.data.paths.length : undefined),
           receipt:

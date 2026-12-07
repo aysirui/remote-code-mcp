@@ -186,6 +186,9 @@ test('硬链接不能被读取、搜索、写入、移动、递归检查或 Git 
   const outside = path.join(base, 'private.txt')
   await fs.writeFile(outside, 'PRIVATE_CANARY')
   await fs.link(outside, path.join(root, 'alias.txt'))
+  await expect(
+    execute(workspace(), rpc('file.stat', { path: 'alias.txt' })),
+  ).resolves.toMatchObject({ type: 'file' })
   await expect(readFileBytes(workspace(), 'alias.txt', 512 * 1024)).rejects.toThrow(
     'HARD_DENY_HARDLINK',
   )
@@ -196,7 +199,12 @@ test('硬链接不能被读取、搜索、写入、移动、递归检查或 Git 
     workspace(),
     rpc('file.search', { path: '.', query: 'PRIVATE_CANARY' }),
   )
-  expect(matches).toEqual([])
+  expect(matches).toMatchObject({
+    value: [],
+    complete: false,
+    skippedCount: 1,
+    warnings: [{ code: 'HARD_DENY_HARDLINK', count: 1 }],
+  })
   await expect(
     execute(workspace(), rpc('file.write', { path: 'alias.txt', content: 'changed' })),
   ).rejects.toThrow('HARD_DENY_HARDLINK')
@@ -214,7 +222,14 @@ test('Git diff 不能通过受跟踪的硬链接泄露工作区外内容', async
   const outside = path.join(base, 'private.txt')
   await fs.writeFile(outside, 'PRIVATE_CANARY')
   await fs.link(outside, path.join(root, 'sample.txt'))
-  await expect(gitDiff(workspace())).rejects.toThrow('HARD_DENY_HARDLINK')
+  await fs.writeFile(path.join(root, 'ordinary.txt'), 'baseline')
+  git('add', 'ordinary.txt')
+  await fs.writeFile(path.join(root, 'ordinary.txt'), 'safe change')
+  const result = await gitDiff(workspace())
+  expect(result).toMatchObject({ complete: false, skippedFileCount: 1 })
+  expect(result.diff).toContain('safe change')
+  expect(result.diff).not.toContain('PRIVATE_CANARY')
+  expect(result.warnings).toContainEqual({ path: 'sample.txt', code: 'HARD_DENY_HARDLINK' })
 })
 
 test('Git 暂存安全检查保留二进制内容，正常文件 Diff 仍然可用', async () => {
@@ -225,7 +240,7 @@ test('Git 暂存安全检查保留二进制内容，正常文件 Diff 仍然可�
   const staged = execFileSync('git', ['show', ':asset.bin'], { cwd: root })
   expect(staged).toEqual(content)
   await fs.writeFile(path.join(root, 'sample.txt'), 'ordinary changed')
-  expect(await gitDiff(workspace())).toContain('ordinary changed')
+  expect((await gitDiff(workspace())).diff).toContain('ordinary changed')
 })
 
 test.each([false, true])('所有 Git 查询拒绝外部 filter，包括 include 配置：%s', async (include) => {

@@ -90,7 +90,7 @@ export const McpToolOutputs = {
       method: z.literal('GET').optional().describe('下载文件时使用的 HTTP 方法'),
       expiresAt,
     }),
-  'file.search': z.object({ value: ToolOutputs['file.search'].describe('搜索匹配结果列表') }),
+  'file.search': ToolOutputs['file.search'],
   'file.write': ToolOutputs['file.write'].partial({ sha256: true, written: true }).extend({
     url: z
       .string()
@@ -104,7 +104,7 @@ export const McpToolOutputs = {
   'file.delete': ToolOutputs['file.delete'],
   'git.status': z.object({ value: ToolOutputs['git.status'] }),
   'git.log': z.object({ value: ToolOutputs['git.log'].describe('最近的 Git 提交列表') }),
-  'git.diff': z.object({ value: ToolOutputs['git.diff'] }),
+  'git.diff': ToolOutputs['git.diff'],
   'git.add': ToolOutputs['git.add'],
   'git.commit': ToolOutputs['git.commit'],
   'command.list': z.object({

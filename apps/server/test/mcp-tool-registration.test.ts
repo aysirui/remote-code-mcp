@@ -221,7 +221,13 @@ describe('MCP 输出契约', () => {
       {
         operation: 'file.search',
         args: { query: '正文' },
-        data: [{ path: 'a.ts', line: 1, text: '正文' }],
+        data: {
+          value: [{ path: 'a.ts', line: 1, text: '正文' }],
+          complete: true,
+          truncated: false,
+          skippedCount: 0,
+          warnings: [],
+        },
       },
       {
         operation: 'file.write',
@@ -245,7 +251,19 @@ describe('MCP 输出契约', () => {
         args: {},
         data: [{ hash: 'abc1234', date: '2026-11-17', author: '开发者', subject: '修复问题' }],
       },
-      { operation: 'git.diff', args: {}, data: '' },
+      {
+        operation: 'git.diff',
+        args: {},
+        data: {
+          diff: '',
+          mode: 'unstaged',
+          complete: true,
+          truncated: false,
+          fileCount: 0,
+          skippedFileCount: 0,
+          warnings: [],
+        },
+      },
       { operation: 'git.add', args: { paths: ['a.ts'] }, data: { staged: ['a.ts'], output: '' } },
       {
         operation: 'git.commit',
@@ -430,7 +448,13 @@ describe('MCP 输出契约', () => {
   })
 
   test('MCP 转发保留普通输入默认值，并按共享命令契约补齐临时命令参数', async () => {
-    execute.mockResolvedValueOnce([])
+    execute.mockResolvedValueOnce({
+      value: [],
+      complete: true,
+      truncated: false,
+      skippedCount: 0,
+      warnings: [],
+    })
     const search = await client.callTool({
       name: 'file_search',
       arguments: { workspaceId: 'workspace-1', query: '正文' },

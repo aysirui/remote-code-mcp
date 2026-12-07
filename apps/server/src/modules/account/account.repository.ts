@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 
 import { and, count, desc, eq, isNull } from 'drizzle-orm'
 
-import type { RuntimeSettings } from '@rcm/protocol'
+import { operationOutcome, rpcErrorCategory, type RuntimeSettings } from '@rcm/protocol'
 
 import * as S from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
@@ -198,11 +198,22 @@ export class AccountRepository {
       .from(S.operationLogs)
       .where(filter)
       .orderBy(desc(S.operationLogs.createdAt), desc(S.operationLogs.id))
-    if (!paging) return query.limit(100)
+    // 共享协议定义结果语义，数据库继续只保存原有执行状态及脱敏结果码。
+    const present = (row: typeof S.operationLogs.$inferSelect) => ({
+      ...row,
+      outcome: operationOutcome(row.status === 'success' ? 'success' : 'failed', row.errorCode),
+      errorCategory: row.status === 'failed' ? rpcErrorCategory(row.errorCode) : null,
+    })
+    if (!paging) return (await query.limit(100)).map(present)
     const [items, totals] = await Promise.all([
       query.limit(paging.pageSize).offset(paging.offset),
       this.store.db.select({ total: count() }).from(S.operationLogs).where(filter),
     ])
-    return { items, total: Number(totals[0].total), page: paging.page, pageSize: paging.pageSize }
+    return {
+      items: items.map(present),
+      total: Number(totals[0].total),
+      page: paging.page,
+      pageSize: paging.pageSize,
+    }
   }
 }

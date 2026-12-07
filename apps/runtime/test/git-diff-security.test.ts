@@ -1,9 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { DEFAULT_SETTINGS } from '@rcm/protocol'
+
 import { gitAdd, gitCommit, gitDiff, gitStatus } from '../src/operations/git/git-operations'
+import { readFileBytes } from '../src/workspace/io'
 import { isSensitive } from '../src/workspace/path-safety'
 
 let workspaceRoot: string
@@ -83,7 +86,7 @@ test('Git diff excludes sensitive directories, filenames and extensions', async 
   await writeFile(path.join(workspaceRoot, 'private.PEM'), 'PEM_PRIVATE_KEY_CHANGED')
   await writeFile(path.join(workspaceRoot, 'README.md'), 'ordinary changed')
 
-  const diff = await gitDiff(workspace())
+  const { diff } = await gitDiff(workspace())
   expect(diff).toContain('ordinary changed')
   for (const secret of [
     'AWS_SECRET_CHANGED',
@@ -109,7 +112,7 @@ test('Git 支持公开环境模板且不展示真实环境文件 Diff', async ()
     await writeFile(path.join(workspaceRoot, file), 'PUBLIC_TEMPLATE_CHANGED')
   for (const file of secrets)
     await writeFile(path.join(workspaceRoot, file), 'SECRET_VALUE_CHANGED')
-  const diff = await gitDiff(workspace())
+  const { diff } = await gitDiff(workspace())
   expect(diff).toContain('PUBLIC_TEMPLATE_CHANGED')
   expect(diff).not.toContain('SECRET_VALUE_CHANGED')
   const status = await gitStatus(workspace())
@@ -123,4 +126,88 @@ test('Git 支持公开环境模板且不展示真实环境文件 Diff', async ()
     committed: expect.arrayContaining(templates),
   })
   await expect(gitAdd(writable, ['.env.local'])).rejects.toThrow('SENSITIVE_PATH_DENIED')
+})
+
+test('pnpm 注入的工作区内硬链接可以读取并获取差异', async () => {
+  await mkdir(path.join(workspaceRoot, 'packages/protocol'), { recursive: true })
+  const source = path.join(workspaceRoot, 'packages/protocol/package.json')
+  await writeFile(source, '{"name":"@example/protocol"}')
+  execFileSync('git', ['add', '.'], { cwd: workspaceRoot })
+  execFileSync('git', ['commit', '-m', 'Baseline'], { cwd: workspaceRoot })
+  const dependency = path.join(
+    workspaceRoot,
+    'node_modules/.pnpm/protocol/node_modules/@example/protocol',
+  )
+  await mkdir(dependency, { recursive: true })
+  await link(source, path.join(dependency, 'package.json'))
+  await writeFile(source, '{"name":"@example/protocol","version":"1.0.1"}')
+  expect(
+    (await readFileBytes(workspace(), 'packages/protocol/package.json', 4096)).toString(),
+  ).toContain('1.0.1')
+  const result = await gitDiff(workspace())
+  expect(result).toMatchObject({ complete: true, fileCount: 1, skippedFileCount: 0 })
+  expect(result.diff).toContain('1.0.1')
+  await expect(
+    readFileBytes(
+      workspace(),
+      'node_modules/.pnpm/protocol/node_modules/@example/protocol/package.json',
+      4096,
+    ),
+  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+})
+
+test('首次提交前分别读取已暂存、未暂存及全部差异，支持指定路径', async () => {
+  await writeFile(path.join(workspaceRoot, 'one.txt'), 'STAGED')
+  await writeFile(path.join(workspaceRoot, 'two.txt'), 'SECOND')
+  execFileSync('git', ['add', '.'], { cwd: workspaceRoot })
+  await writeFile(path.join(workspaceRoot, 'one.txt'), 'WORKTREE')
+  const staged = await gitDiff(workspace(), DEFAULT_SETTINGS, { mode: 'staged' })
+  expect(staged.diff).toContain('STAGED')
+  expect(staged.diff).not.toContain('WORKTREE')
+  const unstaged = await gitDiff(workspace())
+  expect(unstaged.diff).toContain('WORKTREE')
+  expect(unstaged.diff).not.toContain('SECOND')
+  const all = await gitDiff(workspace(), DEFAULT_SETTINGS, { mode: 'all', paths: ['one.txt'] })
+  expect(all.diff).toContain('WORKTREE')
+  expect(all.diff).not.toContain('STAGED')
+  expect(all.diff).not.toContain('SECOND')
+})
+
+test('文件数上限只统计实际差异，删除整个目录仍返回删除补丁', async () => {
+  await mkdir(path.join(workspaceRoot, 'old/nested'), { recursive: true })
+  await writeFile(path.join(workspaceRoot, 'old/nested/removed.txt'), 'DELETE_ME')
+  await writeFile(path.join(workspaceRoot, 'unchanged.txt'), 'UNCHANGED')
+  execFileSync('git', ['add', '.'], { cwd: workspaceRoot })
+  execFileSync('git', ['commit', '-m', 'Baseline'], { cwd: workspaceRoot })
+  await rm(path.join(workspaceRoot, 'old'), { recursive: true })
+  const result = await gitDiff(workspace(), { ...DEFAULT_SETTINGS, gitDiffMaxFiles: 1 })
+  expect(result).toMatchObject({ complete: true, fileCount: 1 })
+  expect(result.diff).toContain('-DELETE_ME')
+})
+
+test('已暂存文件与目录替换不通过路径前缀泄露敏感后代', async () => {
+  await writeFile(path.join(workspaceRoot, 'foo'), 'old file')
+  execFileSync('git', ['add', '.'], { cwd: workspaceRoot })
+  execFileSync('git', ['commit', '-m', 'Baseline'], { cwd: workspaceRoot })
+  await rm(path.join(workspaceRoot, 'foo'))
+  await mkdir(path.join(workspaceRoot, 'foo'))
+  await writeFile(path.join(workspaceRoot, 'foo/.env'), 'SECRET_CANARY')
+  await writeFile(path.join(workspaceRoot, 'foo/allowed.txt'), 'PUBLIC_CONTENT')
+  execFileSync('git', ['add', '-A'], { cwd: workspaceRoot })
+  const result = await gitDiff(workspace(), DEFAULT_SETTINGS, { mode: 'staged' })
+  expect(result.diff).toContain('-old file')
+  expect(result.diff).toContain('PUBLIC_CONTENT')
+  expect(result.diff).not.toContain('SECRET_CANARY')
+  expect(result).toMatchObject({ complete: false, skippedFileCount: 1 })
+  expect(result.warnings).toContainEqual({ code: 'SENSITIVE_PATH_DENIED' })
+})
+
+test('超大补丁明确返回截断状态，不返回半截补丁', async () => {
+  await writeFile(path.join(workspaceRoot, 'large.txt'), 'base')
+  execFileSync('git', ['add', '.'], { cwd: workspaceRoot })
+  execFileSync('git', ['commit', '-m', 'Baseline'], { cwd: workspaceRoot })
+  await writeFile(path.join(workspaceRoot, 'large.txt'), 'large content\n'.repeat(1000))
+  const result = await gitDiff(workspace(), { ...DEFAULT_SETTINGS, gitDiffLimitBytes: 100 })
+  expect(result).toMatchObject({ complete: false, truncated: true, diff: '' })
+  expect(result.warnings).toContainEqual({ code: 'GIT_DIFF_OUTPUT_LIMIT' })
 })

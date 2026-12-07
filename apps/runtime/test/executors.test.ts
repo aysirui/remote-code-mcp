@@ -70,9 +70,15 @@ test('搜索通过文件执行器递归匹配文本，并跳过敏感和超限�
     payload: { path: '.', query: 'hello' },
     deadlineAt: Date.now() + 10000,
   })
-  expect(result).toEqual([
-    { path: 'README.md', line: 1, text: 'hello' },
-    { path: 'src/sample.txt', line: 2, text: 'hello' },
-    { path: 'src/sample.txt', line: 3, text: 'hello'.repeat(50) },
-  ])
+  expect(result).toMatchObject({
+    value: [
+      { path: 'README.md', line: 1, text: 'hello' },
+      { path: 'src/sample.txt', line: 2, text: 'hello' },
+      { path: 'src/sample.txt', line: 3, text: 'hello'.repeat(50) },
+    ],
+    complete: false,
+    truncated: true,
+    skippedCount: 1,
+    warnings: [{ code: 'FILE_TOO_LARGE', count: 1 }],
+  })
 })

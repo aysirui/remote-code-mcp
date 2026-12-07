@@ -8,7 +8,7 @@ import { filetypemime } from 'magic-bytes.js'
 
 import { logger, summarizeError } from '../logger'
 
-import { resolveSafe } from './path-safety'
+import { assertSafeHardlinks, resolveSafe } from './path-safety'
 import type { LocalWorkspace } from './state'
 
 /** 同一目标在本机 Runtime 内按顺序写入，避免并发请求通过同一个旧版本校验。 */
@@ -20,7 +20,7 @@ export function hashFileBytes(bytes: Uint8Array): string {
 }
 
 /**
- * 分块读取工作区内普通文件的原始字节，拒绝链接和读取期间发生变化的文件。
+ * 分块读取工作区内普通文件的原始字节，拒绝无法验证的链接和读取期间发生变化的文件。
  * @param workspace 当前操作授权的工作区。
  * @param relative 工作区相对路径。
  * @param maxBytes 本次读取允许的最大原始字节数。
@@ -38,7 +38,7 @@ export async function* readFileChunks(
   )
   try {
     const before = await fd.stat()
-    if (before.nlink > 1) throw Error('HARD_DENY_HARDLINK')
+    await assertSafeHardlinks(workspace, filename, before)
     if (!before.isFile()) throw Error('NOT_REGULAR_FILE')
     if (before.size > maxBytes) throw Error('FILE_TOO_LARGE')
     const named = await fs.stat(await resolveSafe(workspace, relative))
@@ -56,7 +56,8 @@ export async function* readFileChunks(
     }
     const after = await fd.stat()
     const finalStat = await fs.lstat(await resolveSafe(workspace, relative))
-    if (after.nlink > 1 || finalStat.nlink > 1) throw Error('HARD_DENY_HARDLINK')
+    await assertSafeHardlinks(workspace, filename, after)
+    if (before.nlink !== after.nlink || after.nlink !== finalStat.nlink) throw Error('FILE_CHANGED')
     if (
       length !== before.size ||
       after.size !== before.size ||

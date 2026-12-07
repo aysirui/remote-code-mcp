@@ -10,8 +10,17 @@ import { resolveSafe } from '../workspace/path-safety'
 import type { LocalWorkspace } from '../workspace/state'
 
 /** 用安全解析后的项目标识及元数据绑定审批的文件或目录，不读取正文。 */
-export async function fileApprovalFingerprint(workspace: LocalWorkspace, requested: string) {
-  const target = await resolveSafe(workspace, requested)
+export async function fileApprovalFingerprint(
+  workspace: LocalWorkspace,
+  requested: string,
+  metadataOnly = false,
+) {
+  const target = await resolveSafe(
+    workspace,
+    requested,
+    false,
+    metadataOnly ? 'metadata' : 'content',
+  )
   const stat = await fs.lstat(target, { bigint: true })
   return createHash('sha256')
     .update(
@@ -47,7 +56,7 @@ export async function verifyApprovalResource(
     req.operation === 'file.search'
   ) {
     const { path } = ToolInputs[req.operation].parse(req.payload)
-    currentHash = await fileApprovalFingerprint(workspace, path)
+    currentHash = await fileApprovalFingerprint(workspace, path, req.operation === 'file.stat')
   } else {
     currentHash = (await gitApprovalContext(workspace, req.operation, req.payload, req.settings))
       .fingerprint

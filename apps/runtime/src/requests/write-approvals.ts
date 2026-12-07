@@ -192,7 +192,7 @@ export class WriteApprovalQueue {
       externalDetails = `路径：${payload.path}\n${preview}`
     } else if (req.operation === 'file.stat') {
       const payload = ToolInputs['file.stat'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
+      resourceHash = await fileApprovalFingerprint(workspace, payload.path, true)
       pathLabel = payload.path
       preview = '读取文件属性'
       externalDetails = `路径：${payload.path}\n${preview}`
@@ -217,8 +217,11 @@ export class WriteApprovalQueue {
       preview = '读取最近 ' + payload.limit + ' 条提交记录'
       externalDetails = preview
     } else if (req.operation === 'git.diff') {
+      const payload = ToolInputs['git.diff'].parse(req.payload)
       pathLabel = 'Git 工作区 Diff'
-      preview = '读取当前未暂存变更差异'
+      const mode = { unstaged: '未暂存', staged: '已暂存', all: '全部' }[payload.mode]
+      preview = `读取${mode}变更差异${payload.paths ? '（' + payload.paths.length + ' 个指定文件）' : ''}`
+      externalDetails = preview
     } else if (req.operation === 'git.add' || req.operation === 'git.commit') {
       const context = await gitApprovalContext(workspace, req.operation, req.payload, req.settings)
       pathLabel = context.path

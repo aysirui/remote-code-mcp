@@ -49,10 +49,9 @@ export async function statWorkspaceFile(
   w: LocalWorkspace,
   relative: string,
 ): Promise<ToolOutput<'file.stat'>> {
-  const stat = await fs.lstat(await resolveSafe(w, relative))
+  const stat = await fs.lstat(await resolveSafe(w, relative, false, 'metadata'))
   if (stat.isDirectory()) return { path: relative, type: 'directory' }
   if (!stat.isFile()) throw Error('NOT_REGULAR_FILE')
-  if (stat.nlink > 1) throw Error('HARD_DENY_HARDLINK')
   return { path: relative, type: 'file', size: stat.size }
 }
 
@@ -203,13 +202,28 @@ export async function searchChecked(
   }> = []
   const visited = new Set<string>()
   let count = 0
+  let truncated = false
+  let skippedCount = 0
+  const warnings = new Map<string, number>()
+  function skip(code: string) {
+    skippedCount++
+    warnings.set(code, (warnings.get(code) ?? 0) + 1)
+  }
   /** 遍历工作区相对路径，跳过不允许读取的文件并遵守搜索数量限制。 */
   async function visit(relative: string) {
-    if (++count > settings.searchMaxPaths || matches.length >= settings.searchMaxResults) return
+    if (++count > settings.searchMaxPaths || matches.length >= settings.searchMaxResults) {
+      truncated = true
+      return
+    }
     let current: string
     try {
       current = await resolveSafe(w, relative)
-    } catch {
+    } catch (error) {
+      skip(
+        error instanceof Error && error.message === 'HARD_DENY_HARDLINK'
+          ? 'HARD_DENY_HARDLINK'
+          : 'FILE_SEARCH_SKIPPED',
+      )
       return
     }
     if (visited.has(current)) return
@@ -219,28 +233,48 @@ export async function searchChecked(
       let source: string
       try {
         source = decodeUtf8(await readFileBytes(w, relative, settings.searchMaxFileBytes))
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message === 'INVALID_UTF8') return
+        skip(
+          error instanceof Error && error.message === 'FILE_TOO_LARGE'
+            ? 'FILE_TOO_LARGE'
+            : 'FILE_SEARCH_SKIPPED',
+        )
         return
       }
       for (const [i, line] of source.split('\n').entries()) {
-        if (line.includes(query))
+        if (line.includes(query)) {
+          if (line.length > settings.searchMaxLineLength) truncated = true
           matches.push({
             path: relative,
             line: i + 1,
             text: line.slice(0, settings.searchMaxLineLength),
           })
-        if (matches.length >= settings.searchMaxResults) break
+        }
+        if (matches.length >= settings.searchMaxResults) {
+          truncated = true
+          break
+        }
       }
     } else if (stat.isDirectory()) {
       for (const child of await fs.readdir(current, { withFileTypes: true })) {
         if (isSensitive(child.name) || child.isSymbolicLink()) continue
         await visit(path.posix.join(relative, child.name))
-        if (matches.length >= settings.searchMaxResults || count > settings.searchMaxPaths) break
+        if (matches.length >= settings.searchMaxResults || count > settings.searchMaxPaths) {
+          truncated = true
+          break
+        }
       }
     }
   }
   await visit(relative)
-  return matches
+  return {
+    value: matches,
+    complete: !truncated && skippedCount === 0,
+    truncated,
+    skippedCount,
+    warnings: [...warnings].map(([code, count]) => ({ code, count })),
+  }
 }
 
 /** 将文本字节或 Server 转发的上传流写入临时文件，通过版本校验后发布。 */

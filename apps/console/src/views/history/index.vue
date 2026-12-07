@@ -26,6 +26,16 @@ const workspaceName = (id: string) =>
   workspaces.value.find((w) => w.id === id)?.name || '工作区 · ' + shortId(id)
 const deviceName = (id?: string | null) =>
   devices.value.find((d) => d.id === id)?.name || '设备 · ' + shortId(id)
+/** 用共享错误语义显示结果，不将正常资源上限误报为安全违规。 */
+function resultLabel(row: OperationLog) {
+  return {
+    success: '成功',
+    partial: '部分成功',
+    blocked: '安全拦截',
+    denied: '权限拒绝',
+    failed: row.errorCategory === 'resource' ? '资源限制' : '失败',
+  }[row.outcome]
+}
 const fields = computed(() =>
   selected.value
     ? [
@@ -39,10 +49,10 @@ const fields = computed(() =>
               },
             ]
           : []),
-        { label: '结果', value: selected.value.status === 'success' ? '执行成功' : '执行失败' },
+        { label: '结果', value: resultLabel(selected.value) },
         { label: '耗时', value: selected.value.durationMs + ' ms' },
         { label: '时间', value: fullDate(selected.value.createdAt) },
-        { label: '错误码', value: selected.value.errorCode },
+        { label: '结果码', value: selected.value.errorCode },
         { label: '客户端 ID', value: selected.value.clientId, copy: true },
         { label: '工作区 ID', value: selected.value.workspaceId, copy: true },
         { label: '设备 ID', value: selected.value.deviceId, copy: true },
@@ -95,9 +105,13 @@ const fields = computed(() =>
       </el-table-column>
       <el-table-column label="执行结果" width="116">
         <template #default="{ row }">
-          <span class="record-status" :class="row.status === 'success' ? 'positive' : 'negative'">
+          <span
+            class="record-status"
+            :class="
+              row.outcome === 'success' ? 'positive' : row.outcome === 'partial' ? '' : 'negative'
+            ">
             <i />
-            {{ row.status === 'success' ? '成功' : '失败' }}
+            {{ resultLabel(row) }}
           </span>
           <span v-if="row.errorCode" class="record-secondary record-error" :title="row.errorCode">
             {{ row.errorCode }}

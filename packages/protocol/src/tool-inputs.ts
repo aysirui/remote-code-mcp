@@ -225,7 +225,18 @@ export const ToolInputs = {
       .default(10)
       .describe('返回的最近提交数量，默认 10，最大值由工作区配置限制'),
   }),
-  'git.diff': z.object({}),
+  'git.diff': z.object({
+    mode: z
+      .enum(['unstaged', 'staged', 'all'])
+      .default('unstaged')
+      .describe('差异范围：未暂存、已暂存或相对于 HEAD 的全部跟踪文件差异'),
+    paths: z
+      .array(z.string().min(1).max(500))
+      .min(1)
+      .max(runtimeSettingDefinitions.gitDiffMaxFiles.max)
+      .optional()
+      .describe('指定工作区相对文件路径，不接受目录通配符；省略时检查整个仓库'),
+  }),
   'git.add': z.object({
     paths: z
       .array(z.string().min(1).max(500))

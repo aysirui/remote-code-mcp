@@ -37,13 +37,32 @@ export const ToolOutputs = {
       .optional()
       .describe('仅缩略图预览提供，表示原图字节数，此时 size 和 sha256 属于缩略图'),
   }),
-  'file.search': z.array(
-    z.object({
-      path: z.string().describe('匹配文件的工作区相对路径'),
-      line: z.number().int().min(1).describe('从 1 开始的匹配行号'),
-      text: z.string().describe('匹配行按工作区配置截断'),
-    }),
-  ),
+  'file.search': z.object({
+    value: z
+      .array(
+        z.object({
+          path: z.string().describe('匹配文件的工作区相对路径'),
+          line: z.number().int().min(1).describe('从 1 开始的匹配行号'),
+          text: z.string().describe('匹配行按工作区配置截断'),
+        }),
+      )
+      .describe('搜索匹配结果列表'),
+    complete: z.boolean().describe('是否完成允许搜索范围内的文本搜索'),
+    truncated: z.boolean().describe('是否达到搜索路径数、匹配数或匹配行长度限制'),
+    skippedCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('无法读取的候选项数量，不包含预先排除的敏感目录'),
+    warnings: z
+      .array(
+        z.object({
+          code: z.string().describe('搜索未完成的原因代码'),
+          count: z.number().int().positive().describe('该原因涉及的候选数量'),
+        }),
+      )
+      .describe('脱敏搜索警告，不返回受保护路径'),
+  }),
   'file.write': z.object({
     path: z.string().describe('已写入文件的工作区相对路径'),
     sha256: z
@@ -74,7 +93,26 @@ export const ToolOutputs = {
       subject: z.string().describe('提交标题，最多 300 个字符'),
     }),
   ),
-  'git.diff': z.string().describe('允许访问的文件的未暂存差异文本'),
+  'git.diff': z.object({
+    diff: z.string().describe('已安全读取的差异正文'),
+    mode: z.enum(['unstaged', 'staged', 'all']).describe('实际读取的差异范围'),
+    complete: z.boolean().describe('结果是否完整；存在跳过或截断时为 false'),
+    truncated: z.boolean().describe('是否达到差异输出上限'),
+    fileCount: z.number().int().nonnegative().describe('已返回差异的文件数'),
+    skippedFileCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('因安全限制排除的候选文件数，可能包含未修改文件'),
+    warnings: z
+      .array(
+        z.object({
+          path: z.string().optional().describe('允许公开的工作区相对路径；敏感路径省略'),
+          code: z.string().describe('跳过或截断原因代码'),
+        }),
+      )
+      .describe('安全筛选或输出限制提示'),
+  }),
   'git.add': z.object({
     staged: z.array(z.string()).describe('已暂存文件的工作区相对路径列表'),
     output: z.string().describe('Git 暂存操作的输出文本'),

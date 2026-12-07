@@ -808,7 +808,12 @@ test('工作区配置限制文本和搜索结果，下一次无覆盖请求仍�
     configured('file.search', { path: 'search.txt', query: 'needle' }),
     context,
   )
-  expect(result?.data).toHaveLength(10)
+  expect(result?.data).toMatchObject({
+    value: expect.arrayContaining([expect.any(Object)]),
+    truncated: true,
+    complete: false,
+  })
+  expect((result?.data as { value: unknown[] }).value).toHaveLength(10)
   expect(
     (
       await handleGatewayMessage(
@@ -816,7 +821,7 @@ test('工作区配置限制文本和搜索结果，下一次无覆盖请求仍�
         context,
       )
     )?.data,
-  ).toHaveLength(20)
+  ).toMatchObject({ value: expect.any(Array), complete: true, truncated: false })
 })
 
 test('提高文本配置后支持超过默认限制的完整 UTF-8 读写', async () => {

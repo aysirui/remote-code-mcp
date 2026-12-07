@@ -131,6 +131,10 @@ export type OperationLog = {
   commandSummary?: string | null
   operationType: 'file' | 'git' | 'command'
   status: 'success' | 'failed'
+  /** Server 按统一错误语义计算的展示结果。 */
+  outcome: 'success' | 'partial' | 'blocked' | 'denied' | 'failed'
+  /** 仅失败结果具有错误分类。 */
+  errorCategory: 'security' | 'permission' | 'resource' | 'execution' | null
   durationMs: number
   errorCode?: string | null
   createdAt: string

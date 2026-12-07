@@ -60,7 +60,7 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
     }
     case 'file.stat': {
       const payload = ToolInputs['file.stat'].parse(req.payload)
-      await resolveSafe(w, payload.path)
+      await resolveSafe(w, payload.path, false, 'metadata')
       return
     }
     case 'file.read': {
@@ -263,10 +263,11 @@ export async function execute(
       data = await gitLog(w, payload.limit, settings)
       break
     }
-    case 'git.diff':
-      ToolInputs['git.diff'].parse(req.payload)
-      data = await gitDiff(w, settings)
+    case 'git.diff': {
+      const payload = ToolInputs['git.diff'].parse(req.payload)
+      data = await gitDiff(w, settings, payload)
       break
+    }
     case 'git.add': {
       const payload = ToolInputs['git.add'].parse(req.payload)
       data = await gitAdd(w, payload.paths, approvalResourceHash, settings)

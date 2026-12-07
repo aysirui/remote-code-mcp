@@ -93,6 +93,12 @@ export const RpcPublicErrorCodes = [
   'GIT_REPOSITORY_OUTSIDE_WORKSPACE',
   'GIT_FILTERS_NOT_ALLOWED',
   'GIT_TOO_MANY_FILES',
+  'GIT_READ_TIMEOUT',
+  'HARD_DENY_INVALID_PATH',
+  'HARD_DENY_PATH_SEGMENT',
+  'HARD_DENY_SYMLINK',
+  'HARD_DENY_SYMLINK_ESCAPE',
+  'HARD_DENY_OUTSIDE_WORKSPACE',
   'INVALID_GIT_LOG_LIMIT',
   'GIT_NOTHING_STAGED',
   'GIT_TOO_MANY_STAGED_FILES',
@@ -110,6 +116,72 @@ export function rpcPublicErrorCode(
   return message && (RpcPublicErrorCodes as readonly string[]).includes(message)
     ? message
     : fallback
+}
+
+/** 共享的错误分类；资源超限不是安全违规，权限或审批拒绝与安全边界分开。 */
+export function rpcErrorCategory(
+  code?: string | null,
+): 'security' | 'permission' | 'resource' | 'execution' {
+  if (
+    code?.startsWith('HARD_DENY_') ||
+    [
+      'GIT_REPOSITORY_OUTSIDE_WORKSPACE',
+      'GIT_FILTERS_NOT_ALLOWED',
+      'SYMLINK_DENIED',
+      'OUTSIDE_WORKSPACE',
+      'SENSITIVE_PATH_DENIED',
+      'INVALID_PATH',
+      'HIGH_RISK_DELETE_DENIED',
+      'WORKSPACE_ROOT_PROTECTED',
+      'COMMAND_SAFETY_DENIED',
+      'SHELL_EXECUTABLE_DENIED',
+    ].includes(code ?? '')
+  )
+    return 'security'
+  if (
+    [
+      'POLICY_DENIED',
+      'PERMISSION_DENIED',
+      'WORKSPACE_DISABLED',
+      'WORKSPACE_PERMISSION_REVOKED',
+      'DEVICE_REVOKED',
+      'APPROVAL_DENIED',
+      'APPROVAL_DENIED_OR_EXPIRED',
+      'APPROVAL_EXPIRED',
+      'COMMAND_NOT_ALLOWED',
+      'COMMAND_APPROVAL_REQUIRED',
+    ].includes(code ?? '')
+  )
+    return 'permission'
+  if (
+    [
+      'GIT_TOO_MANY_FILES',
+      'GIT_TOO_MANY_STAGED_FILES',
+      'GIT_ADD_FILE_TOO_LARGE',
+      'GIT_ADD_TOTAL_TOO_LARGE',
+      'FILE_TOO_LARGE',
+      'TOO_MANY_ENTRIES',
+      'DELETE_SNAPSHOT_TOO_LARGE',
+      'GIT_READ_TIMEOUT',
+      'REQUEST_EXPIRED',
+      'COMMAND_TIMEOUT',
+      'GIT_DIFF_OUTPUT_LIMIT',
+    ].includes(code ?? '')
+  )
+    return 'resource'
+  return 'execution'
+}
+
+/** 审计仍使用原有成功/失败字段；成功的非完整结果以脱敏结果码标记，无需存储补丁。 */
+export const PARTIAL_RESULT_CODE = 'RESULT_PARTIAL'
+export type OperationOutcome = 'success' | 'partial' | 'blocked' | 'denied' | 'failed'
+export function operationOutcome(
+  status: 'success' | 'failed',
+  code?: string | null,
+): OperationOutcome {
+  if (status === 'success') return code === PARTIAL_RESULT_CODE ? 'partial' : 'success'
+  const category = rpcErrorCategory(code)
+  return category === 'security' ? 'blocked' : category === 'permission' ? 'denied' : 'failed'
 }
 
 /**

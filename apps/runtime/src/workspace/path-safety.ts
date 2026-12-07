@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process'
+import type { Stats } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { dataDir, type LocalWorkspace } from './state'
 
@@ -115,6 +118,137 @@ export async function assertNotRuntimeData(target: string) {
 }
 
 /**
+ * 校验硬链接的完整关联范围。优先使用 Windows 的只读枚举接口；
+ * 其他情况仅在授权工作区内按 inode 查找关联名，设定时间和访问数量预算，
+ * 不读取正文、不跟随目录链接、不扫描整个磁盘。数量无法核实则拒绝。
+ * node_modules/.pnpm 仅允许作为同一文件的已验证关联路径，不开放直接访问。
+ */
+export async function assertSafeHardlinks(
+  w: Pick<LocalWorkspace, 'root'>,
+  target: string,
+  stat: Stats,
+) {
+  if (!stat.isFile() || stat.nlink === 1) return
+  const denied = () => Error('HARD_DENY_HARDLINK')
+  if (stat.nlink < 2) throw denied()
+  const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
+  const aliasNameAllowed = (name: string) =>
+    !isSensitive(name) || ['node_modules', '.pnpm'].includes(name.toLowerCase())
+  try {
+    const root = await fs.realpath(w.root)
+    const identity = await fs.lstat(target, { bigint: true })
+    if (
+      !identity.isFile() ||
+      Number(identity.dev) !== stat.dev ||
+      Number(identity.ino) !== stat.ino ||
+      Number(identity.nlink) !== stat.nlink
+    )
+      throw denied()
+    const checked = new Set<string>()
+    /** 对所有关联名独立验证路径、敏感资源及精确文件标识。 */
+    async function verify(alias: string) {
+      if (!inside(normalize(root), normalize(alias))) throw denied()
+      const relative = path.relative(root, alias)
+      if (!relative || !relative.split(path.sep).every(aliasNameAllowed)) throw denied()
+      await assertNotRuntimeData(alias)
+      const actual = await fs.realpath(alias)
+      if (normalize(actual) !== normalize(alias)) throw denied()
+      const info = await fs.lstat(alias, { bigint: true })
+      if (
+        !info.isFile() ||
+        info.dev !== identity.dev ||
+        info.ino !== identity.ino ||
+        info.nlink !== identity.nlink
+      )
+        throw denied()
+      // 同一目录的挂载别名不能重复计为不同硬链接。
+      const parent = await fs.stat(path.dirname(alias), { bigint: true })
+      checked.add(`${parent.dev}:${parent.ino}:${normalize(path.basename(alias))}`)
+    }
+    await verify(target)
+
+    // 现代 Windows 可直接枚举 NTFS 同卷关联名。若接口不支持或编码无法解析，
+    // 降级为工作区内有界的元数据查找，而不是要求提升系统权限。
+    if (process.platform === 'win32' && process.env.SystemRoot) {
+      const volume = path.parse(root).root
+      if (/^[a-z]:\\$/i.test(volume)) {
+        let names: string[] | undefined
+        try {
+          const { stdout } = await promisify(execFile)(
+            path.join(process.env.SystemRoot, 'System32', 'fsutil.exe'),
+            ['hardlink', 'list', target],
+            { windowsHide: true, timeout: 2000, maxBuffer: 256 * 1024, encoding: 'buffer' },
+          )
+          const text = stdout.includes(0) ? stdout.toString('utf16le') : stdout.toString('utf8')
+          const entries = [
+            ...new Set(
+              text
+                .replace(/^\uFEFF/, '')
+                .split(/\r?\n/)
+                .filter(Boolean),
+            ),
+          ]
+          if (
+            entries.length === stat.nlink &&
+            entries.every((name) => /^\\[^\\]/.test(name) && !name.includes('\uFFFD'))
+          )
+            names = entries
+        } catch {
+          // 系统枚举不可用时继续使用可移植的工作区内核验。
+        }
+        if (names) {
+          for (const name of names) await verify(path.resolve(volume, '.' + name))
+        }
+      }
+    }
+    if (checked.size !== stat.nlink) {
+      const deadline = Date.now() + 2000
+      let visited = 0
+      // 先检查源文件所在目录，再检查根目录和依赖注入位置。扫描上限只影响硬链接核验。
+      const directories = [path.dirname(target), root]
+      const seen = new Set<string>()
+      while (directories.length && checked.size < stat.nlink) {
+        const directory = directories.shift()!
+        const key = normalize(directory)
+        if (seen.has(key)) continue
+        seen.add(key)
+        if (Date.now() >= deadline || visited >= 20000) throw denied()
+        if (normalize(await fs.realpath(directory)) !== key) continue
+        await assertNotRuntimeData(directory)
+        const entries = await fs.opendir(directory)
+        for await (const entry of entries) {
+          if (++visited > 20000 || Date.now() >= deadline) throw denied()
+          if (!aliasNameAllowed(entry.name) || entry.isSymbolicLink()) continue
+          const alias = path.join(directory, entry.name)
+          if (entry.isDirectory()) {
+            directories.push(alias)
+            continue
+          }
+          if (!entry.isFile()) continue
+          const info = await fs.lstat(alias, { bigint: true })
+          if (info.dev === identity.dev && info.ino === identity.ino) {
+            await verify(alias)
+            if (checked.size === stat.nlink) break
+          }
+        }
+      }
+    }
+    const current = await fs.lstat(target, { bigint: true })
+    if (
+      checked.size !== stat.nlink ||
+      current.dev !== identity.dev ||
+      current.ino !== identity.ino ||
+      current.nlink !== identity.nlink ||
+      current.ctimeNs !== identity.ctimeNs
+    )
+      throw denied()
+  } catch {
+    // 不返回系统异常或关联绝对路径；未确认全部关联名时保持原有安全边界。
+    throw denied()
+  }
+}
+
+/**
  * 校验工作区内的相对路径及当前可见的符号链接。
  * 重要：该校验并非 OS 级沙箱；无法单独消除父目录被并发替换的竞态风险。
  * Runtime 仍应以最小操作系统权限运行。
@@ -123,6 +257,7 @@ export async function resolveSafe(
   w: Pick<LocalWorkspace, 'root'>,
   requested: string,
   mayCreate = false,
+  access: 'content' | 'metadata' = 'content',
 ) {
   assertSafeRelativePath(requested, true)
   const root = await fs.realpath(w.root)
@@ -147,7 +282,7 @@ export async function resolveSafe(
     try {
       const stat = await fs.lstat(current)
       if (stat.isSymbolicLink()) throw Error('HARD_DENY_SYMLINK')
-      if (stat.isFile() && stat.nlink > 1) throw Error('HARD_DENY_HARDLINK')
+      if (access === 'content' && stat.isFile()) await assertSafeHardlinks(w, current, stat)
       if (index < parts.length - 1 && !stat.isDirectory()) throw Error('NOT_DIRECTORY')
       if (index === parts.length - 1 && mayCreate && !stat.isFile()) throw Error('NOT_REGULAR_FILE')
     } catch (error) {

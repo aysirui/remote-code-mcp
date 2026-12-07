@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/aysirui/remote-code-mcp/compare/v0.8.0...v0.9.0) (2026-12-07)
+
+
+### Features
+
+* 优化工作区权限配置交互及按钮样式 ([e97e0e1](https://github.com/aysirui/remote-code-mcp/commit/e97e0e170bfca1c351b1eee2b8e881cfb4c284b5))
+
+
+### Bug Fixes
+
+* 优化文件安全校验与 Git 差异读取机制 ([cb95edf](https://github.com/aysirui/remote-code-mcp/commit/cb95edf59aff67283485ea9cde2e8870167b46d4))
+
 ## [0.8.0](https://github.com/aysirui/remote-code-mcp/compare/v0.7.0...v0.8.0) (2026-12-04)
 
 

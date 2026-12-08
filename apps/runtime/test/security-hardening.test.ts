@@ -62,14 +62,15 @@ const initGit = async () => {
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-hardening-'))
+  // 先规范化临时目录，模拟真实授权，并让路径替换用例从有效授权开始。
+  base = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'rcm-hardening-'))
   root = path.join(base, 'workspace')
   await fs.mkdir(root)
 })
 afterEach(async () => {
   // 仅删除本用例创建的临时树。
   if (
-    path.dirname(base) !== path.resolve(os.tmpdir()) ||
+    path.dirname(base) !== (await fs.realpath(os.tmpdir())) ||
     !path.basename(base).startsWith('rcm-hardening-')
   )
     throw Error('INVALID_TEST_CLEANUP')

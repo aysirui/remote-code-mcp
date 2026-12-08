@@ -44,7 +44,8 @@ const rpc = (payload: unknown): RpcRequest => ({
 })
 const temporary = () => ({ executable: 'node', args: ['--version'] })
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-'))
+  // 使用规范化的授权根目录，使审批预览与执行目录一致。
+  root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-')))
   await fs.writeFile(path.join(root, 'registered.cjs'), 'process.stdout.write("registered-ok")')
 })
 afterEach(async () => {

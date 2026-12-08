@@ -14,7 +14,8 @@ import type { WriteApprovalInfo } from '../src/requests/write-approvals'
 
 /** 启动真正的 Runtime，用临时 Server 与本机审批 API 验证完整执行路径。 */
 test('合法命令按策略执行；拒绝、过期和权限撤销均不执行', async () => {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-flow-'))
+  // 测试直接写入授权配置，先解析临时目录别名以生成规范化的工作区路径。
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-flow-')))
   const root = path.join(base, 'project')
   const data = path.join(base, 'runtime-data')
   await fs.mkdir(root)

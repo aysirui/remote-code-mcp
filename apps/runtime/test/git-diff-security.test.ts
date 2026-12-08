@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { link, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -25,7 +25,8 @@ const workspace = () => ({
 })
 
 beforeEach(async () => {
-  workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'rcm-git-diff-'))
+  // 模拟 Runtime 授权时保存的规范化路径，避免临时目录别名触发根目录变更拦截。
+  workspaceRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), 'rcm-git-diff-')))
   execFileSync('git', ['init'], { cwd: workspaceRoot })
   execFileSync('git', ['config', 'user.name', 'Runtime Test'], { cwd: workspaceRoot })
   execFileSync('git', ['config', 'user.email', 'runtime-test@example.invalid'], {

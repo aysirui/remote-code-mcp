@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -20,7 +20,8 @@ const ws = () => ({
   enabled: true,
 })
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'rcm-test-'))
+  // 使用 Runtime 保存授权时采用的规范化路径。
+  dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'rcm-test-')))
   await writeFile(path.join(dir, 'README.md'), 'hello')
 })
 afterEach(async () => {

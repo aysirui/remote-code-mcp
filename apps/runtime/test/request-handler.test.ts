@@ -7,13 +7,15 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   truncate,
   writeFile,
 } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import sharp from 'sharp'
 
@@ -360,21 +362,45 @@ test('受控附件流可省略长度，仍校验目标版本并写入完整文�
 
 test('无声明长度的附件传输中断时保留原文件', async () => {
   await startRelay()
+  const partial = Buffer.alloc(64 * 1024, 0x41)
+  const cancellation = new AbortController()
+  let uploadResponse: ServerResponse | undefined
   relay!.removeAllListeners('request')
-  relay!.on('request', (_request, response) => {
-    // 已送达部分有效字节时切断响应，模拟上游下载中断。
-    response.write(Buffer.alloc(64 * 1024, 0x41), () => response.destroy())
+  relay!.once('request', (_request, response) => {
+    uploadResponse = response
+    response.write(partial)
   })
-  const result = await handleGatewayMessage(
+  let settled = false
+  const pending = handleGatewayMessage(
     rpc('file.write', {
       path: 'README.md',
       encoding: 'stream',
       transfer: transferRef(),
       expectedSha256: shaText('before'),
     }),
-    context,
-  )
-  expect(result).toMatchObject({ success: false })
+    { ...context, connectionSignal: cancellation.signal },
+  ).finally(() => {
+    settled = true
+  })
+  let stagedBytes = 0
+  try {
+    // 先确认 Runtime 已将部分字节写入临时文件，再断开响应，避免连接失败时误判通过。
+    const deadline = Date.now() + 2000
+    while (!settled && Date.now() < deadline) {
+      if (uploadResponse) {
+        const temporary = (await readdir(dir)).find((name) => name !== 'README.md')
+        if (temporary) stagedBytes = (await stat(path.join(dir, temporary))).size
+        if (stagedBytes === partial.length) break
+      }
+      await delay(10)
+    }
+  } finally {
+    if (uploadResponse) uploadResponse.destroy()
+    else cancellation.abort()
+  }
+  const result = await pending
+  expect(stagedBytes).toBe(partial.length)
+  expect(result).toMatchObject({ success: false, error: { code: 'FILE_OPERATION_FAILED' } })
   expect(await readFile(path.join(dir, 'README.md'), 'utf8')).toBe('before')
   expect(await readdir(dir)).toEqual(['README.md'])
 })

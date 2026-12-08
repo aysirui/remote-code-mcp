@@ -14,6 +14,7 @@ import { registerWorkspaceRoutes } from './workspace-routes'
 
 /** 本地管理 HTTP Server 的外部依赖，由 Runtime 主入口注入以避免全局状态耦合。 */
 export interface LocalServerOptions {
+  /** 本地管理端口，传入 0 时由系统分配空闲端口。 */
   port: number
   localKey: string
   config: Config
@@ -62,12 +63,14 @@ export function startLocalServer(options: LocalServerOptions) {
 
   /** 同源检查必须优先于 API 路由处理；Token 不得被转发至外部域名。 */
   app.use((req, res, next) => {
-    if (req.get('host') !== `127.0.0.1:${port}`) {
+    // 使用连接实际到达的本地端口，覆盖系统自动分配端口的场景。
+    const localHost = `127.0.0.1:${req.socket.localPort}`
+    if (req.get('host') !== localHost) {
       res.status(403).json({ error: 'invalid host' })
       return
     }
     const origin = req.get('origin')
-    if (origin && origin !== `http://127.0.0.1:${port}`) {
+    if (origin && origin !== `http://${localHost}`) {
       res.status(403).json({ error: 'origin denied' })
       return
     }

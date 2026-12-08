@@ -100,7 +100,8 @@ test('本地管理 API 的大小写变体均不能绕过令牌，写入审批也
   })
   await new Promise<void>((resolve) => server.on('listening', resolve))
   const port = (server.address() as { port: number }).port
-  const request = (url: string, token?: string, post = false) =>
+  /** 默认使用连接的实际地址；额外请求头用于验证 Host 和 Origin 校验。 */
+  const request = (url: string, token?: string, post = false, headers?: http.OutgoingHttpHeaders) =>
     new Promise<number>((resolve, reject) => {
       const req = http.request(
         {
@@ -109,9 +110,9 @@ test('本地管理 API 的大小写变体均不能绕过令牌，写入审批也
           path: url,
           method: post ? 'POST' : 'GET',
           headers: {
-            Host: '127.0.0.1:0',
             'Content-Type': 'application/json',
             ...(token ? { Authorization: 'Bearer ' + token } : {}),
+            ...headers,
           },
         },
         (res) => {
@@ -131,7 +132,17 @@ test('本地管理 API 的大小写变体均不能绕过令牌，写入审批也
     }
     expect(approvals.list()).toHaveLength(1)
     expect(await request('/local/api/status', 'wrong-key')).toBe(401)
-    expect(await request('/local/api/status?view=full', 'test-local-key')).toBe(200)
+    expect(
+      await request('/local/api/status', 'test-local-key', false, { Host: '127.0.0.1:0' }),
+    ).toBe(403)
+    expect(
+      await request('/local/api/status', 'test-local-key', false, { Origin: 'http://127.0.0.1:0' }),
+    ).toBe(403)
+    expect(
+      await request('/local/api/status?view=full', 'test-local-key', false, {
+        Origin: `http://127.0.0.1:${port}`,
+      }),
+    ).toBe(200)
     expect(debug).toHaveBeenCalledWith(
       'local.request.completed',
       expect.objectContaining({

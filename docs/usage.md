@@ -45,6 +45,8 @@ Runtime 默认保存配置到 `~/.remote-code-mcp/config.json`。可通过进程
 
 ### 本地管理 Token
 
+将 `RUNTIME_PORT` 设为 `0` 时，系统会分配空闲端口，Runtime 会在本地管理链接中显示该端口，并按实际监听地址校验 Host 和 Origin。
+
 直接启动 Runtime 即可，不用手动设置 Token。每次启动时，Runtime 都会生成随机的本地管理 Token，并在终端打印完整的 `Local UI:` 链接（例如 `http://127.0.0.1:18787/#token=...`）。浏览器页面读取链接片段，再通过 `Authorization: Bearer` 请求本地管理 API。它不是配对后的设备 Token，也不是 Console 的登录凭据。
 
 回环地址只限制请求来自本机，不能证明请求者有管理权限。没有 Token，能访问该端口的其他本机进程就可能修改工作区授权、批准操作或解除设备绑定。因此，不要分享完整链接或公开本地管理端口。

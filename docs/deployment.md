@@ -167,6 +167,8 @@ Docker 保留 ANSI 控制字符，具体颜色显示取决于终端或 Dokploy �
 
 长命令和细分错误码建议先升级 Server，再升级 Runtime；旧 Runtime 的成功响应不会被重新解读为失败。要支持最长命令及审批，检查 MCP 客户端、反向代理和上游网关对 `/mcp` 的等待限制是否能覆盖 Server 的 25 分钟 15 秒预算及网络余量。若调用仍在约 30 秒中断，分别检查客户端和代理，不要仅提高 Runtime 的命令超时。
 
+本地构建 Astro 官网时，`PUBLIC_SITE_URL` 依次取自构建进程环境、`apps/website/.env` 和仓库根目录的 `.env`。在任一 `.env` 中填写 `PUBLIC_SITE_URL=https://www.example.com`，即可执行 `pnpm --filter @rcm/website build` 生成官网 sitemap。显式将该变量设为空字符串会跳过官网 sitemap。单独本地构建 VitePress 文档时，通过构建进程环境传入 `PUBLIC_SITE_URL`。
+
 本地开发官网和文档、构建文档或整个项目，可按需执行以下命令（两个开发服务分别在独立终端运行）：
 
 ::: code-group

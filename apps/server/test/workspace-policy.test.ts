@@ -216,9 +216,12 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
     )
     expect(requests).toHaveLength(3)
   } finally {
-    const closed = once(client, 'close')
-    client.close()
-    await closed
+    // 握手失败时 close 可能已经触发，避免清理阶段二次等待并掩盖原始错误。
+    if (client.readyState !== WebSocket.CLOSED) {
+      const closed = new Promise<void>((resolve) => client.once('close', () => resolve()))
+      client.terminate()
+      await closed
+    }
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     )

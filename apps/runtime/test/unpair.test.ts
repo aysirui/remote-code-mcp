@@ -55,7 +55,6 @@ async function fixture() {
           path: '/local/api' + route,
           method,
           headers: {
-            Host: '127.0.0.1:0',
             Authorization: 'Bearer ' + key,
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(JSON.stringify(body)),

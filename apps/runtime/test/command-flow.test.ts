@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs/promises'
-import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { type WebSocket, WebSocketServer } from 'ws'
 
@@ -24,11 +24,6 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
     path.join(root, 'marker.cjs'),
     "require('node:fs').writeFileSync(process.argv[2], 'ran')",
   )
-  const probe = createServer()
-  probe.listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const port = (probe.address() as { port: number }).port
-  await new Promise<void>((resolve) => probe.close(() => resolve()))
   const gateway = new WebSocketServer({ host: '127.0.0.1', port: 0 })
   await once(gateway, 'listening')
   const workspaceId = randomUUID()
@@ -92,41 +87,67 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       if (message.kind === 'response') responses.set(message.id, message)
     })
   })
+  // 由 Runtime 直接绑定系统分配的端口，避免预先探测再绑定产生竞争。
   const child = spawn(
     process.execPath,
     ['--require', require.resolve('tsx/cjs'), path.resolve(__dirname, '../src/main.ts')],
     {
-      env: { ...process.env, RUNTIME_PORT: String(port), RUNTIME_DATA_DIR: data },
+      env: { ...process.env, RUNTIME_PORT: '0', RUNTIME_DATA_DIR: data },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     },
   )
+  let port = 0
   let token = ''
   let stdout = ''
-  child.stdout.on('data', (chunk) => {
-    stdout += String(chunk)
-    token = stdout.match(/#token=([A-Za-z0-9_-]+)/)?.[1] || ''
+  let stderr = ''
+  let spawnError: Error | undefined
+  const childClosed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+  child.once('error', (error) => {
+    spawnError = error
   })
-  child.stderr.resume()
-  async function waitFor<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdout += chunk
+    const localUi = stdout.match(/Local UI: http:\/\/127\.0\.0\.1:(\d+)\/#token=([A-Za-z0-9_-]+)/)
+    if (localUi) {
+      port = Number(localUi[1])
+      token = localUi[2]
+    }
+  })
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk
+  })
+  /** 等待本机管理地址、网关握手或 RPC 回包，失败时保留子进程的原始诊断。 */
+  async function waitFor<T>(read: () => T | Promise<T>, stage = 'RPC 回包或本机审批') {
     const deadline = Date.now() + 8000
     while (Date.now() < deadline) {
+      if (spawnError) throw spawnError
+      if (child.exitCode !== null || child.signalCode !== null) {
+        // 等待标准错误流关闭，避免遗漏进程退出前的最后一条诊断。
+        await childClosed
+        throw Error(
+          `等待${stage}时 Runtime 已退出（${child.exitCode ?? child.signalCode}）\n${stderr}`,
+        )
+      }
       const value = await read()
       if (value) return value as NonNullable<T>
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await delay(20)
     }
-    throw Error('等待 Runtime 测试状态超时')
+    throw Error(`等待${stage}超时\n${stderr}`)
   }
-  async function api(endpoint: string, body?: object, method = 'POST') {
-    const response = await fetch(`http://127.0.0.1:${port}/local/api/${endpoint}`, {
-      method: body ? method : 'GET',
+  /** 请求实际本机管理接口，失败时保留请求路径、HTTP 状态和响应正文。 */
+  async function api(endpoint: string, body?: object, method = body ? 'POST' : 'GET') {
+    const apiPath = `/local/api/${endpoint}`
+    const response = await fetch(`http://127.0.0.1:${port}${apiPath}`, {
+      method,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     })
-    expect(response.ok).toBe(true)
+    if (!response.ok)
+      throw Error(`${method} ${apiPath} 返回 HTTP ${response.status}\n${await response.text()}`)
     return response.json()
   }
-  function send(payload: unknown, ttl = 30000) {
+  function send(payload: unknown, deadlineAt = Date.now() + 30000) {
     const id = randomUUID()
     socket!.send(
       JSON.stringify({
@@ -136,7 +157,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
         workspaceId,
         operation: 'command.run',
         payload,
-        deadlineAt: Date.now() + ttl,
+        deadlineAt,
       }),
     )
     return id
@@ -148,7 +169,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
     args: ['marker.cjs', marker],
   })
   try {
-    await waitFor(() => ready && token)
+    await waitFor(() => ready && port > 0 && token, 'Runtime 管理地址和网关握手')
     expect(stdout).toContain(`\n  Local UI: http://127.0.0.1:${port}/#token=${token}\n`)
     expect(stdout).toContain('\n  This URL is private; do not share its token.\n')
     const registeredId = send({ command: 'registered-echo' })
@@ -198,9 +219,11 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       success: false,
       error: { message: 'APPROVAL_DENIED' },
     })
-    const expiredId = send(payload('expired.txt'), 150)
+    // 留出入队和 HTTP 轮询时间，按请求的实际截止时间提交过期审批。
+    const deadlineAt = Date.now() + 2000
+    const expiredId = send(payload('expired.txt'), deadlineAt)
     const expiring = await approval()
-    await new Promise((resolve) => setTimeout(resolve, 180))
+    await delay(Math.max(0, deadlineAt - Date.now() + 1))
     await api('write-approvals/' + expiring.id, { approve: true })
     expect(await waitFor(() => responses.get(expiredId))).toMatchObject({
       success: false,
@@ -219,11 +242,9 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
     for (const marker of ['denied.txt', 'expired.txt', 'revoked.txt', 'forbidden.txt'])
       await expect(fs.stat(path.join(root, marker))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
-    if (child.exitCode === null) {
-      const exited = once(child, 'exit')
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
       child.kill()
-      await exited
-    }
+    await childClosed
     for (const client of gateway.clients) client.terminate()
     await new Promise<void>((resolve) => gateway.close(() => resolve()))
     await fs.rm(base, { recursive: true, force: true })

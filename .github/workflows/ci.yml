@@ -10,7 +10,17 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.check_name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 保留 Ubuntu 原有的检查名称，避免影响已配置的分支检查。
+          - os: ubuntu-latest
+            check_name: check
+          - os: windows-latest
+            check_name: check (Windows)
     timeout-minutes: 30
     env:
       HUSKY: '0'

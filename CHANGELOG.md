@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/aysirui/remote-code-mcp/compare/v0.9.0...v0.10.0) (2026-12-08)
+
+
+### Features
+
+* **command:** 支持验证失败静默和最终验收通知 ([41c7439](https://github.com/aysirui/remote-code-mcp/commit/41c74399deef3434a61729c1036b90126a356f53))
+
+
+### Bug Fixes
+
+* 修复 Runtime 动态端口校验并完善官网构建配置 ([6d390eb](https://github.com/aysirui/remote-code-mcp/commit/6d390ebcbffd9109456529ee0e68e5791e4c8c5f))
+
 ## [0.9.0](https://github.com/aysirui/remote-code-mcp/compare/v0.8.0...v0.9.0) (2026-12-07)
 
 

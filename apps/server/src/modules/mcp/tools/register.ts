@@ -105,8 +105,12 @@ export function register<Input extends z.ZodObject, Result>(
         if (error instanceof DeviceRpcError) {
           text = error.message
           // 命令失败时，仅向发起调用的客户端补充已校验的命令结果。
-          if (error.commandResult) {
-            text = JSON.stringify({ code: error.message, ...error.commandResult })
+          if (error.commandResult || error.requestId) {
+            text = JSON.stringify({
+              code: error.message,
+              ...error.commandResult,
+              requestId: error.requestId,
+            })
           }
         } else if (error instanceof z.ZodError) {
           text = 'INVALID_TOOL_ARGUMENTS'

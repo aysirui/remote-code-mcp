@@ -23,6 +23,8 @@ export interface LocalCommand {
   args: string[]
   /** 本机登记命令的执行时限（1,000–1,200,000 毫秒）；不接受远程覆盖。 */
   timeoutMs?: number
+  /** 自动执行非零退出时的 Bot 通知方式；缺省或 auto 使用内置预设。 */
+  failureNotification?: 'auto' | 'quiet' | 'notify'
 }
 
 /** 本机工作区模型包含 root 绝对路径；该字段仅供 Runtime 使用，禁止同步至 Server。 */

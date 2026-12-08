@@ -13,6 +13,7 @@ import {
   runCheckedCommand,
   validateLocalCommand,
 } from '../src/operations/command/command-operations'
+import { commandExecutionProvider } from '../src/operations/command/command-provider'
 import { execute } from '../src/operations/executors'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
@@ -437,7 +438,7 @@ test('安全禁止的命令即使传入审批指纹也不能启动', async () =>
   expect(record).not.toHaveBeenCalled()
 })
 
-test('仅启用通知时返回完整命令，可信成功不传完整参数，失败仍传', async () => {
+test('自动执行成功省略通知命令，其他命令失败时可用于通知', async () => {
   const w = workspace('allow')
   const audit = jest.fn()
   const info = jest.fn()
@@ -452,7 +453,6 @@ test('仅启用通知时返回完整命令，可信成功不传完整参数，�
   expect(info).toHaveBeenLastCalledWith({
     mode: 'automatic',
     durationMs: expect.any(Number),
-    commandText: 'node --version',
   })
   await execute(
     w,
@@ -482,3 +482,82 @@ test('仅启用通知时返回完整命令，可信成功不传完整参数，�
   })
   expect(JSON.stringify(audit.mock.calls)).not.toContain('fail.cjs')
 })
+
+test('带筛选参数的项目测试失败时仍返回输出，超时才携带完整通知命令', async () => {
+  const request: RpcRequest = {
+    ...rpc({ executable: 'pnpm', args: ['--filter', '@rcm/runtime', 'run', 'test'] }),
+    notifyApproval: true,
+  }
+  const result = { exitCode: 1, output: '测试未通过', truncated: false, timedOut: false }
+  const provider = jest.spyOn(commandExecutionProvider, 'run')
+  provider.mockResolvedValueOnce(result).mockResolvedValueOnce({ ...result, timedOut: true })
+  const info = jest.fn()
+  try {
+    await expect(
+      execute(workspace(), request, undefined, undefined, undefined, info),
+    ).rejects.toMatchObject({
+      message: 'COMMAND_EXIT_NONZERO',
+      result: { output: result.output, exitCode: 1 },
+    })
+    expect(info).toHaveBeenLastCalledWith({
+      mode: 'automatic',
+      verification: true,
+      durationMs: expect.any(Number),
+    })
+    await expect(
+      execute(workspace(), request, undefined, undefined, undefined, info),
+    ).rejects.toThrow('COMMAND_TIMEOUT')
+    expect(info).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        verification: true,
+        commandText: 'pnpm --filter @rcm/runtime run test',
+      }),
+    )
+  } finally {
+    provider.mockRestore()
+  }
+})
+
+test.each([
+  ['go', ['test', './...'], true, undefined],
+  ['go', ['install', './...'], false, undefined],
+  ['mvn', ['-q', 'clean', 'verify'], true, undefined],
+  ['mvn', ['test', 'deploy'], false, undefined],
+  ['gradle', [':app:test', '--no-daemon'], true, undefined],
+  ['gradle', ['test', 'publish'], false, undefined],
+  ['python3.12', ['-m', 'pytest', 'tests'], true, undefined],
+  ['python', ['-m', 'pip', 'install', 'pytest'], false, undefined],
+  ['uv', ['run', 'ruff', 'check', '.'], true, undefined],
+  ['pnpm', ['run', 'test:unit'], false, undefined],
+  ['go', ['test', './...'], false, 'notify'],
+] as const)(
+  '按实际调用区分 %s %j 的失败通知（预期静默 %s，配置 %s）',
+  async (executable, args, quiet, failureNotification) => {
+    const request: RpcRequest = { ...rpc({ executable, args }), notifyApproval: true }
+    const w = workspace()
+    if (failureNotification)
+      w.commands = [{ ...registered, executable, args: [...args], failureNotification }]
+    const provider = jest.spyOn(commandExecutionProvider, 'run').mockResolvedValueOnce({
+      exitCode: 1,
+      output: '验证未通过',
+      truncated: false,
+      timedOut: false,
+    })
+    const info = jest.fn()
+    try {
+      await expect(
+        execute(w, request, undefined, undefined, undefined, info),
+      ).rejects.toMatchObject({ message: 'COMMAND_EXIT_NONZERO', result: { exitCode: 1 } })
+      const execution = info.mock.lastCall?.[0]
+      if (quiet) {
+        expect(execution).toHaveProperty('verification', true)
+        expect(execution).not.toHaveProperty('commandText')
+      } else {
+        expect(execution).not.toHaveProperty('verification')
+        expect(execution).toHaveProperty('commandText', expect.stringContaining(executable))
+      }
+    } finally {
+      provider.mockRestore()
+    }
+  },
+)

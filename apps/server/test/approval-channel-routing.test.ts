@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 
+import { MySqlDialect } from 'drizzle-orm/mysql-core'
 import { WebSocket } from 'ws'
 
 import type { ApprovalNotice } from '@rcm/protocol'
@@ -364,65 +365,60 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
     }
     socket.emit('message', JSON.stringify(response))
     socket.emit('message', JSON.stringify(response))
-    await expect(completion).resolves.toMatchObject({ exitCode: 0 })
-    expect(notifyCommandResult).toHaveBeenCalledTimes(1)
-    expect(notifyCommandResult).toHaveBeenCalledWith(
-      recipient,
-      expect.objectContaining({
-        status: 'success',
-        mode: 'automatic',
-        durationMs: 25,
-        commandText: 'node --version',
-        exitCode: 0,
-      }),
-      undefined,
-    )
-    expect(JSON.stringify(notifyCommandResult.mock.calls)).not.toContain('private-output')
+    await expect(completion).resolves.toMatchObject({ exitCode: 0, requestId: request.id })
+    expect(notifyCommandResult).not.toHaveBeenCalled()
 
-    // 可信命令成功不通知；失败仍发送完整命令。审计保持独立。
-    for (const mode of ['builtin', 'custom'] as const) {
-      for (const success of [true, false]) {
-        const before = notifyCommandResult.mock.calls.length
-        const index = send.mock.calls.length
-        const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
-          command: 'test',
-        })
-        const settled = success
-          ? expect(completion).resolves.toMatchObject({ exitCode: 0 })
-          : expect(completion).rejects.toThrow('COMMAND_EXIT_NONZERO')
-        await new Promise<void>((resolve) => setImmediate(resolve))
-        const req = JSON.parse(String(send.mock.calls[index][0]))
-        socket.emit(
-          'message',
-          JSON.stringify({
-            ...response,
-            id: req.id,
-            success,
-            commandAudit: { executable: 'pnpm', args: ['[已隐藏]'] },
-            commandExecution: {
-              mode,
-              durationMs: 20,
-              commandText: 'pnpm run test --example-value',
-            },
-            data: { ...response.data, exitCode: success ? 0 : 1 },
-            ...(success
-              ? {}
-              : { error: { code: 'COMMAND_EXIT_NONZERO', message: 'COMMAND_EXIT_NONZERO' } }),
+    // 常规验证只静默非零退出。启动失败、超时、其他命令失败与人工审批结果仍通知。
+    for (const [mode, verification, errorCode, notify] of [
+      ['builtin', undefined, 'COMMAND_EXIT_NONZERO', false],
+      ['automatic', true, 'COMMAND_EXIT_NONZERO', false],
+      ['custom', true, 'COMMAND_EXIT_NONZERO', false],
+      ['custom', undefined, 'COMMAND_EXIT_NONZERO', true],
+      ['automatic', true, 'COMMAND_TIMEOUT', true],
+      ['builtin', true, 'COMMAND_START_FAILED', true],
+      ['approved', true, 'COMMAND_EXIT_NONZERO', true],
+      ['approved', true, undefined, true],
+    ] as const) {
+      const success = errorCode === undefined
+      const before = notifyCommandResult.mock.calls.length
+      const index = send.mock.calls.length
+      const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+        command: 'test',
+      })
+      const settled = success
+        ? expect(completion).resolves.toMatchObject({ exitCode: 0 })
+        : expect(completion).rejects.toMatchObject({ message: errorCode })
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      const req = JSON.parse(String(send.mock.calls[index][0]))
+      socket.emit(
+        'message',
+        JSON.stringify({
+          ...response,
+          id: req.id,
+          success,
+          commandAudit: { executable: 'pnpm', args: ['[已隐藏]'] },
+          commandExecution: {
+            mode,
+            verification,
+            durationMs: 20,
+            commandText: 'pnpm run test --example-value',
+          },
+          data: { ...response.data, exitCode: success ? 0 : 1 },
+          ...(success ? {} : { error: { code: errorCode, message: errorCode } }),
+        }),
+      )
+      await settled
+      expect(notifyCommandResult).toHaveBeenCalledTimes(before + (notify ? 1 : 0))
+      if (notify)
+        expect(notifyCommandResult).toHaveBeenLastCalledWith(
+          recipient,
+          expect.objectContaining({
+            mode,
+            status: success ? 'success' : 'failed',
+            commandText: 'pnpm run test --example-value',
           }),
+          undefined,
         )
-        await settled
-        expect(notifyCommandResult).toHaveBeenCalledTimes(before + (success ? 0 : 1))
-        if (!success)
-          expect(notifyCommandResult).toHaveBeenLastCalledWith(
-            recipient,
-            expect.objectContaining({
-              mode,
-              status: 'failed',
-              commandText: 'pnpm run test --example-value',
-            }),
-            undefined,
-          )
-      }
     }
     expect(JSON.stringify((hub.store.logOperation as jest.Mock).mock.calls)).not.toContain(
       'example-value',
@@ -488,4 +484,112 @@ test('自动命令响应独立投递一次，通知阻塞或失败不影响 RPC�
   } finally {
     socket.emit('close')
   }
+})
+
+test('最终验收基于当前授权的真实记录，连续提交只发送一条失败汇总', async () => {
+  const recipient: ApprovalRecipient = {
+    channel: 'dingtalk',
+    userId: 'owner',
+    appId: 'app',
+    platformUserId: 'test-user',
+    revision: 'revision',
+    enabled: true,
+  }
+  const first = randomUUID()
+  const second = randomUUID()
+  const passed = randomUUID()
+  const rows = [
+    {
+      requestId: first,
+      status: 'failed',
+      commandSummary: 'pnpm check',
+      errorCode: 'COMMAND_EXIT_NONZERO',
+      exitCode: 1,
+    },
+    {
+      requestId: second,
+      status: 'failed',
+      commandSummary: 'pnpm build',
+      errorCode: 'COMMAND_EXIT_NONZERO',
+      exitCode: 2,
+    },
+    {
+      requestId: passed,
+      status: 'success',
+      commandSummary: 'pnpm test',
+      errorCode: null,
+      exitCode: 0,
+    },
+  ]
+  const where = jest.fn((filter) => {
+    const { params } = new MySqlDialect().sqlToQuery(filter)
+    expect(params).toEqual(
+      expect.arrayContaining(['owner', 'client', 'workspace', 'device', 'command_run']),
+    )
+    return Promise.resolve(rows.filter(({ requestId }) => params.includes(requestId)))
+  })
+  const logOperation = jest
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('duplicate', { cause: { code: 'ER_DUP_ENTRY' } }))
+  const channels = new ApprovalChannelService({} as never)
+  const cards = { send: jest.fn().mockResolvedValue(undefined) }
+  Object.assign(channels, { manager: { cards } })
+  jest.spyOn(channels, 'recipients').mockResolvedValue([recipient])
+  jest.spyOn(channels, 'isCurrent').mockResolvedValue(true)
+  const hub = new DeviceHub(
+    {
+      db: {
+        select: (fields?: { requestId?: unknown }) => ({
+          from: () => ({
+            where: fields?.requestId ? where : () => ({ limit: () => Promise.resolve([]) }),
+          }),
+        }),
+      },
+      one: jest.fn().mockResolvedValue({
+        id: 'device',
+        deviceId: 'device',
+        localCommandPolicy: 'allow',
+        status: 'active',
+        name: '项目',
+      }),
+      logOperation,
+    } as never,
+    undefined,
+    channels,
+  )
+
+  await expect(
+    hub.reportCommandVerification('owner', 'client', 'workspace', [passed]),
+  ).resolves.toEqual({
+    failedCount: 0,
+    notification: 'not_needed',
+  })
+  await expect(
+    hub.reportCommandVerification('owner', 'client', 'workspace', [first, randomUUID()]),
+  ).rejects.toThrow('VERIFICATION_RESULTS_NOT_FOUND')
+  expect(cards.send).not.toHaveBeenCalled()
+  await expect(
+    hub.reportCommandVerification('owner', 'client', 'workspace', [first, second, passed]),
+  ).resolves.toEqual({
+    failedCount: 2,
+    notification: 'queued',
+  })
+  await expect(
+    hub.reportCommandVerification('owner', 'client', 'workspace', [second, first]),
+  ).resolves.toEqual({
+    failedCount: 2,
+    notification: 'already_reported',
+  })
+  expect(logOperation.mock.calls[0][0].operationId).toBe(logOperation.mock.calls[1][0].operationId)
+  expect(cards.send).toHaveBeenCalledTimes(1)
+  expect(cards.send).toHaveBeenCalledWith(
+    { botId: recipient.channel, userId: recipient.platformUserId },
+    expect.objectContaining({
+      title: 'RCM 最终验收未通过',
+      body: expect.stringContaining('pnpm check · COMMAND_EXIT_NONZERO · 退出码 1'),
+    }),
+  )
+  expect(cards.send.mock.calls[0][1].body).toContain('pnpm build · COMMAND_EXIT_NONZERO · 退出码 2')
+  expect(cards.send.mock.calls[0][1].body).not.toContain('pnpm test')
 })

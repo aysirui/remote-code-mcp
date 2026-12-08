@@ -39,6 +39,8 @@ export class Store {
     status: OperationStatus
     durationMs: number
     errorCode?: string
+    /** 命令进程退出码，未知或异常终止时为空。 */
+    exitCode?: number | null
     commandAudit?: CommandAudit
   }) {
     const { commandAudit, ...metadata } = input

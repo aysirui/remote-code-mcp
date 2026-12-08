@@ -40,6 +40,120 @@ const packageManagers = ['pnpm', 'npm', 'yarn', 'bun'] as const
 const builtins: Record<string, LocalCommand> = {}
 const builtinTimeoutKeys: Record<string, keyof RuntimeSettings> = {}
 
+/** 识别包管理器的项目验证脚本；工作区选项可以位于脚本名前。 */
+function isPackageVerification(program: string, args: string[]): boolean {
+  if (!packageManagers.some((manager) => manager === program)) return false
+
+  let index = 0
+  // 跳过包管理器的工作区选择选项，后续脚本参数不参与分类。
+  while (index < args.length) {
+    const arg = args[index]
+    if (
+      (program === 'pnpm' && ['-r', '--recursive', '-w', '--workspace-root'].includes(arg)) ||
+      (program === 'npm' && ['--workspaces', '--include-workspace-root'].includes(arg))
+    ) {
+      index++
+    } else if (
+      (program === 'pnpm' && ['-F', '--filter', '--filter-prod'].includes(arg)) ||
+      (program === 'npm' && ['-w', '--workspace'].includes(arg))
+    ) {
+      index += 2
+    } else if (
+      (program === 'pnpm' && /^--filter(?:-prod)?=.+$/.test(arg)) ||
+      (program === 'npm' && /^--workspace=.+$/.test(arg))
+    ) {
+      index++
+    } else {
+      break
+    }
+  }
+  if (program === 'yarn' && args[index] === 'workspace') index += 2
+  const action = args[index]
+  if (action === 'run' || (program === 'npm' && action === 'run-script'))
+    return Object.hasOwn(builtinTasks, args[index + 1])
+  if (program === 'npm' || program === 'bun') return action === 'test'
+  return Object.hasOwn(builtinTasks, action)
+}
+
+/** 固定的程序及起始参数；程序只有验证用途时可匹配任意参数。 */
+const verificationPrefixes = new Map<string, readonly (readonly string[])[]>([
+  ['go', [['test'], ['vet'], ['build']]],
+  ['pytest', [[]]],
+  ['mypy', [[]]],
+  ['ruff', [['check'], ['format']]],
+  [
+    'python',
+    [
+      ['-m', 'pytest'],
+      ['-m', 'unittest'],
+      ['-m', 'mypy'],
+      ['-m', 'ruff', 'check'],
+    ],
+  ],
+  [
+    'uv',
+    [
+      ['run', 'pytest'],
+      ['run', 'ruff', 'check'],
+      ['run', 'mypy'],
+    ],
+  ],
+])
+
+/** Maven 和 Gradle 可在一次调用中执行多个目标，全部目标都需要属于验证流程。 */
+const mavenVerificationGoals = new Set([
+  'clean',
+  'validate',
+  'compile',
+  'test-compile',
+  'test',
+  'integration-test',
+  'package',
+  'verify',
+])
+const gradleVerificationTasks = new Set([
+  'clean',
+  'classes',
+  'testClasses',
+  'test',
+  'check',
+  'assemble',
+  'build',
+])
+const javaVerificationFlags = new Set([
+  '-q',
+  '--quiet',
+  '-B',
+  '--batch-mode',
+  '-o',
+  '--offline',
+  '--no-daemon',
+  '--stacktrace',
+])
+
+/** 优先使用本机登记的通知方式；内置预设只用于自动执行结果分类。 */
+function isProjectVerification({ executable, args, failureNotification }: LocalCommand): boolean {
+  if (failureNotification === 'quiet') return true
+  if (failureNotification === 'notify') return false
+
+  const binary = path.win32
+    .basename(executable)
+    .toLowerCase()
+    .replace(/\.(?:exe|com)$/, '')
+  const program = /^python3(?:\.\d+)*$/.test(binary) ? 'python' : binary
+  if (['mvn', 'mvnw', 'gradle', 'gradlew'].includes(program)) {
+    const maven = program === 'mvn' || program === 'mvnw'
+    const allowedTasks = maven ? mavenVerificationGoals : gradleVerificationTasks
+    const tasks = args
+      .filter((arg) => !javaVerificationFlags.has(arg) && !/^-D[\w.-]+(?:=.*)?$/.test(arg))
+      .map((arg) => (maven || !arg.startsWith(':') ? arg : arg.slice(arg.lastIndexOf(':') + 1)))
+    return tasks.some((task) => task !== 'clean') && tasks.every((task) => allowedTasks.has(task))
+  }
+  const prefixes = verificationPrefixes.get(program)
+  if (prefixes) return prefixes.some((prefix) => prefix.every((arg, index) => args[index] === arg))
+  return isPackageVerification(program, args)
+}
+
 for (const [task, definition] of Object.entries(builtinTasks)) {
   for (const executable of packageManagers) {
     const id = `${executable}-${task.replace(':', '-')}`
@@ -68,7 +182,15 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     name = data.name,
     executable = data.executable,
     args = data.args,
-    timeoutMs = data.timeoutMs
+    timeoutMs = data.timeoutMs,
+    failureNotification = data.failureNotification
+  if (
+    failureNotification !== undefined &&
+    failureNotification !== 'auto' &&
+    failureNotification !== 'quiet' &&
+    failureNotification !== 'notify'
+  )
+    throw Error('命令失败通知方式无效')
   if (
     typeof id !== 'string' ||
     !/^[a-z][a-z0-9_-]{1,39}$/.test(id) ||
@@ -105,6 +227,7 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     executable: executable.trim(),
     args: [...args],
     ...(timeoutMs === undefined ? {} : { timeoutMs: timeoutMs as number }),
+    ...(failureNotification === undefined ? {} : { failureNotification }),
   }
 }
 
@@ -203,9 +326,10 @@ export function commandRequiresApproval(w: LocalWorkspace, input: unknown): bool
   return commandDecision(w, input).requiresApproval
 }
 
-/** 在等待审批期间禁止本地用户替换命令定义（TOCTOU）。 */
+/** 等待审批期间禁止替换实际命令；通知偏好不参与审批资源核验。 */
 export function commandFingerprint(command: LocalCommand): string {
-  return createHash('sha256').update(JSON.stringify(command)).digest('hex')
+  const { failureNotification: _notification, ...definition } = command
+  return createHash('sha256').update(JSON.stringify(definition)).digest('hex')
 }
 
 /** 未设置独立超时的登记项及临时命令默认执行 60 秒。 */
@@ -231,6 +355,9 @@ export class CommandResultError extends Error {
  * @param timeoutMs 内部测试可覆盖超时；生产优先使用本机登记项的 timeoutMs
  * @param onExecution 执行前接收脱敏审计元数据，不包含命令输出
  * @param requestId 可选 RPC ID，仅用于关联本地命令日志
+ * @param settings 当前工作区的有效执行配置
+ * @param onExecutionInfo 接收通知分类、执行方式和实际耗时
+ * @param notifyResult 已配置通知渠道时允许返回用于投递的完整命令
  * @returns 退出码、限长输出及供 RPC 层区分失败原因的超时状态
  */
 export async function runCheckedCommand(
@@ -293,8 +420,10 @@ export async function runCheckedCommand(
   const startedAt = Date.now()
   const mode =
     approvalResourceHash !== undefined ? 'approved' : source === 'temporary' ? 'automatic' : source
+  const verification = isProjectVerification(selected)
   logger.info('command.started', logContext)
-  let executionFailed = true
+  // 启动失败、超时和异常终止均应提醒；常规验证的非零退出码留给调用方处理。
+  let notifyAutomaticFailure = true
   const result = await commandExecutionProvider
     .run({
       executable: selected.executable,
@@ -305,7 +434,8 @@ export async function runCheckedCommand(
       outputLimitBytes: settings.commandOutputLimitBytes,
     })
     .then((result) => {
-      executionFailed = result.timedOut || result.exitCode !== 0
+      notifyAutomaticFailure =
+        result.timedOut || result.exitCode === null || (!verification && result.exitCode !== 0)
       return result
     })
     .catch((cause: unknown) => {
@@ -321,7 +451,8 @@ export async function runCheckedCommand(
       onExecutionInfo?.({
         mode,
         durationMs: Date.now() - startedAt,
-        ...(notifyResult && (mode === 'automatic' || mode === 'approved' || executionFailed)
+        ...(verification ? { verification } : {}),
+        ...(notifyResult && (mode === 'approved' || notifyAutomaticFailure)
           ? { commandText: formatApprovalCommand(selected.executable, selected.args) }
           : {}),
       }),

@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   index,
   int,
@@ -250,6 +251,8 @@ export const operationLogs = mysqlTable(
     status: varchar('status', { length: 20 }).notNull(),
     durationMs: int('duration_ms').notNull(),
     errorCode: varchar('error_code', { length: 64 }),
+    /** 命令进程退出码；未取得退出码或历史记录为空。 */
+    exitCode: bigint('exit_code', { mode: 'number' }),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [

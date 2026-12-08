@@ -147,11 +147,32 @@ Token 不写入 Runtime 配置，只对当前进程有效。每次启动重新�
 
 普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。`lint:fix`、`format:check`、`check` 分别复用 lint、format、typecheck 的超时配置。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
 
-Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
+Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`requestId`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
+
+### 常规验证失败通知
+
+自动执行的常规验证命令返回非零退出码时，结果会返回 AI 客户端并记入操作记录，Bot 保持静默。Runtime 默认使用以下预设识别实际程序与参数。
+
+| 技术栈     | 内置预设示例                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| JavaScript | pnpm、npm、Yarn、Bun 的内置项目任务，如 `pnpm --filter @scope/app run test`、`npm run lint`                           |
+| Java       | Maven 的测试与构建阶段，如 `mvn -q clean verify`，以及 Gradle 的测试与构建任务，如 `gradle :app:test`、`gradle build` |
+| Go         | `go test ./...`、`go vet ./...`、`go build ./...`                                                                     |
+| Python     | `pytest`、`python -m pytest`、`python -m unittest`、`ruff check`、`mypy`、`uv run pytest`                             |
+
+Maven 和 Gradle 的所有目标都属于预设时才会静默，`mvn test deploy` 与 `gradle test publish` 仍会通知失败。项目自有命令（如 `pnpm run test:unit` 或 `make verify`）可在 **本地工作区 → 添加自定义命令 → Bot 失败通知** 设为「静默普通失败」。已登记的命令可在其列表行直接调整为「按内置预设」「静默普通失败」或「通知普通失败」。调用方可使用登记 ID，或以同一程序和完整参数匹配该登记项。
+
+这个本机设置仅影响自动执行后的非零退出通知。启动失败、超时、进程异常终止、安全拦截与人工审批的结果通知继续生效。
+
+### 最终验收通知
+
+AI 客户端可以用 `command_report_verification` 显式提交一轮最终验收。调用 `command_run` 后保存返回的 `requestId`，命令失败时从错误 JSON 中读取。完成验收及必要重试后，用相同的 `workspaceId` 和各步骤最后一次执行的 `requestIds` 提交一次，最多 20 条。修复后通过的步骤用通过的请求编号，尚未执行的步骤在交付说明中列明。
+
+Server 按当前账号、OAuth 客户端、工作区和设备核对请求编号，从操作记录读取结果。所有步骤通过时静默，仍有失败时向每个可用渠道安排一条汇总。同一组失败请求重复提交时去重。`queued` 表示已安排投递，实际送达取决于机器人渠道。普通命令调用无需提交验收报告。
 
 ### Runtime 终端日志
 
-命令执行日志记录实际的可执行程序、参数数组、绝对工作目录和执行时限。结束时记录退出码、耗时、超时状态及已收集的合并输出（沿用有效配置的输出上限（默认 48 KiB）和截断标记）。启动失败也会记录尝试执行的程序和参数；工具请求失败时会在本地 RPC 日志中保留原始入参。上述诊断字段不写入 Server 或 Console 审计；MCP 调用方仍按原工具契约接收命令执行结果。
+命令执行日志记录实际的可执行程序、参数数组、绝对工作目录和执行时限。结束时记录退出码、耗时、超时状态及已收集的合并输出（沿用有效配置的输出上限，默认 48 KiB，并标记截断）。启动失败也会记录尝试执行的程序和参数。Server 审计保存脱敏命令摘要、耗时、错误码及可用的退出码，完整命令、工作目录和输出留在本机执行日志，限长输出也会返回发起调用的 MCP 客户端。
 
 Runtime 通过项目内的 `logger.debug()`、`logger.info()`、`logger.error()` 统一输出，业务代码不直接依赖 Pino。调试和运行信息写入标准输出，故障写入标准错误。
 

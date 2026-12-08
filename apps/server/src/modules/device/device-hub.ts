@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common'
 import { HttpAdapterHost } from '@nestjs/core'
 
+import { and, eq, inArray } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 
 import type { CardRef } from '@rcm/bot-sdk/cards'
@@ -32,7 +33,8 @@ import {
   ToolOutputs,
 } from '@rcm/protocol'
 
-import { uid } from '../../common/security'
+import { hash, uid } from '../../common/security'
+import { operationLogs } from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
 
 import { ApprovalChannelService, type ApprovalRecipient } from './approval-channel.service'
@@ -410,6 +412,97 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
   }
 
   /**
+   * 根据调用方提交的请求编号生成最终验收通知。查询限定为当前账号、OAuth 客户端、
+   * 已授权工作区及其设备，结果以 Server 记录为准。
+   */
+  async reportCommandVerification(
+    userId: string,
+    clientId: string,
+    workspaceId: string,
+    requestIds: string[],
+  ) {
+    const startedAt = Date.now()
+    const device = await authorizeDeviceRpc(this.store, userId, workspaceId, 'command.run').catch(
+      (error: unknown) => {
+        if (error instanceof HttpException) throw new DeviceRpcError(error.message)
+        throw error
+      },
+    )
+    const ids = [...new Set(requestIds)]
+    const rows = await this.store.db
+      .select({
+        requestId: operationLogs.operationId,
+        status: operationLogs.status,
+        commandSummary: operationLogs.commandSummary,
+        errorCode: operationLogs.errorCode,
+        exitCode: operationLogs.exitCode,
+      })
+      .from(operationLogs)
+      .where(
+        and(
+          inArray(operationLogs.operationId, ids),
+          eq(operationLogs.userId, userId),
+          eq(operationLogs.clientId, clientId),
+          eq(operationLogs.workspaceId, workspaceId),
+          eq(operationLogs.deviceId, device.id),
+          eq(operationLogs.toolName, 'command_run'),
+        ),
+      )
+    const byId = new Map(rows.map((row) => [row.requestId, row]))
+    const steps = ids.map((id) => {
+      const step = byId.get(id)
+      if (!step) throw new DeviceRpcError('VERIFICATION_RESULTS_NOT_FOUND')
+      return step
+    })
+    const failures = steps.filter((step) => step.status === 'failed')
+    const failedCount = failures.length
+    if (failedCount === 0) return { failedCount, notification: 'not_needed' as const }
+    const channels = this.channels
+    const recipients = await channels?.recipients(userId)
+    if (!channels || !recipients?.length)
+      return { failedCount, notification: 'no_recipients' as const }
+
+    // 失败请求集合决定报告编号。复用唯一约束，避免重试、乱序或并发提交造成重复推送。
+    const reportId =
+      'verification-' +
+      hash(
+        failures
+          .map((row) => row.requestId)
+          .sort()
+          .join(','),
+      ).slice(0, 35)
+    try {
+      await this.store.logOperation({
+        operationId: reportId,
+        userId,
+        deviceId: device.id,
+        workspaceId,
+        clientId,
+        toolName: 'command_report_verification',
+        operationType: 'command',
+        status: 'failed',
+        durationMs: Date.now() - startedAt,
+      })
+    } catch (error: unknown) {
+      const cause = error instanceof Error ? (error.cause ?? error) : error
+      if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'ER_DUP_ENTRY')
+        return { failedCount, notification: 'already_reported' as const }
+      throw error
+    }
+    const notice = { deviceName: device.name, workspaceName: device.workspaceName, failures }
+    for (const recipient of recipients) {
+      void channels.notifyCommandVerification(recipient, notice).catch(() => {
+        this.logger.warn({
+          event: 'command.verification_notification_failed',
+          requestId: reportId,
+          channel: recipient.channel,
+        })
+      })
+    }
+    return { failedCount, notification: 'queued' as const }
+  }
+
+  /**
    * 执行远程 RPC，记录元数据及 Runtime 生成的脱敏命令。
    * payload 只用于转发到 Runtime，绝不传给持久化日志方法。
    */
@@ -528,7 +621,10 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       )
       if (operation === 'command.run') {
         const parsed = ToolOutputs['command.run'].safeParse(result)
-        if (parsed.success) commandExitCode = parsed.data.exitCode
+        if (!parsed.success) throw new DeviceRpcError('INVALID_TOOL_RESULT')
+        commandExitCode = parsed.data.exitCode
+        status = 'success'
+        return { ...parsed.data, requestId: operationId }
       }
       if (operation === 'file.search') {
         const parsed = ToolOutputs['file.search'].safeParse(result)
@@ -552,7 +648,9 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       if (error instanceof DeviceRpcError) {
         errorCode = error.message
         commandExitCode = error.commandResult?.exitCode
-        throw error
+        throw operation === 'command.run' && deviceId
+          ? new DeviceRpcError(errorCode, error.commandResult, operationId)
+          : error
       }
       const candidate = error instanceof HttpException ? error.message : ''
       errorCode = ['WORKSPACE_NOT_FOUND', 'PERMISSION_DENIED', 'DEVICE_REVOKED'].includes(candidate)
@@ -577,16 +675,19 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       }
       if (status === 'failed') this.logger.warn(fields)
       else this.logger.log(fields)
-      // 内置及自定义命令自动执行成功静默，失败、普通命令和安全拦截仍通知。完整命令仅用于临时投递。
+      // 自动执行只提醒异常。常规验证的非零退出留给调用方，人工审批结果仍结算原卡。
       const blocked =
         errorCode === 'COMMAND_SAFETY_DENIED' || errorCode === 'SHELL_EXECUTABLE_DENIED'
-      const trustedSuccess =
-        status === 'success' &&
-        (commandExecution?.mode === 'builtin' || commandExecution?.mode === 'custom')
+      const approved =
+        commandExecution?.mode === 'approved' || commandRoute?.closedStatus === 'approved'
+      const verification = commandExecution?.verification || commandExecution?.mode === 'builtin'
+      const automaticFailure =
+        status === 'failed' &&
+        !(verification && errorCode === 'COMMAND_EXIT_NONZERO') &&
+        (commandAudit || errorCode === 'EXECUTION_TIMEOUT')
       if (
         operation === 'command.run' &&
-        !trustedSuccess &&
-        (commandAudit || blocked || commandRoute?.closedStatus === 'approved') &&
+        (blocked || approved || automaticFailure) &&
         this.channels &&
         commandRecipients.length
       ) {
@@ -680,6 +781,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         status,
         durationMs: Date.now() - startedAt,
         errorCode,
+        exitCode: commandExitCode,
         commandAudit,
       })
     }

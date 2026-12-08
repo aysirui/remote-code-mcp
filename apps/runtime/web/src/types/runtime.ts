@@ -54,6 +54,8 @@ export interface CommandView {
   name: string
   executable: string
   args: string[]
+  /** 自动执行的非零退出通知；旧登记命令缺省时使用内置预设。 */
+  failureNotification?: 'auto' | 'quiet' | 'notify'
 }
 /** 本地工作区视图包含 root 绝对路径，仅供 Runtime 页面使用，不进入 Server 同步模型。 */
 export interface WorkspaceView {

@@ -42,6 +42,16 @@ export const McpToolInputs = {
         .describe(ToolInputs['command.run'].options[1].shape.args.description!),
     })
     .strict(),
+  'command.report_verification': z
+    .object({
+      workspaceId,
+      requestIds: z
+        .array(z.uuid().describe('command_run 返回的请求编号'))
+        .min(1)
+        .max(20)
+        .describe('同一工作区本轮最终验收的命令请求编号，仅提交各步骤最后一次执行结果'),
+    })
+    .strict(),
 }
 
 /** 原文件流的上传和下载地址均有领取期限，单位为 Unix 毫秒。 */
@@ -110,5 +120,13 @@ export const McpToolOutputs = {
   'command.list': z.object({
     value: ToolOutputs['command.list'].describe('可用登记命令的公开信息列表'),
   }),
-  'command.run': ToolOutputs['command.run'],
+  'command.run': ToolOutputs['command.run'].extend({
+    requestId: z.uuid().describe('Server 记录的命令请求编号，提交最终验收时用于引用本次执行结果'),
+  }),
+  'command.report_verification': z.object({
+    failedCount: z.number().int().nonnegative().describe('本轮验收中失败的命令数'),
+    notification: z
+      .enum(['not_needed', 'no_recipients', 'already_reported', 'queued'])
+      .describe('通知状态：全部通过、无可用渠道、该组失败已报告或已安排渠道投递'),
+  }),
 }

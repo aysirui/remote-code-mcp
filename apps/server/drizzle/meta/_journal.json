@@ -57,6 +57,13 @@
       "when": 1796371419187,
       "tag": "0007_workspace_access_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1796702970554,
+      "tag": "0008_solid_forge",
+      "breakpoints": true
     }
   ]
 }

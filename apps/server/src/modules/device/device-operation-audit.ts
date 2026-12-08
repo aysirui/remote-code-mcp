@@ -17,6 +17,8 @@ export async function recordDeviceOperation(
     status: 'success' | 'failed'
     durationMs: number
     errorCode?: string
+    /** 命令进程退出码，供最终验收报告查询。 */
+    exitCode?: number | null
     commandAudit?: CommandAudit
   },
 ): Promise<void> {
@@ -35,6 +37,7 @@ export async function recordDeviceOperation(
       status: entry.status,
       durationMs: entry.durationMs,
       errorCode: entry.errorCode,
+      exitCode: entry.exitCode,
       commandAudit: entry.commandAudit,
     })
   } catch (logError: unknown) {

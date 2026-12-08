@@ -1,0 +1,1 @@
+ALTER TABLE `operation_logs` ADD `exit_code` bigint;

@@ -5,6 +5,7 @@ import type { Resource } from '../../infrastructure/resource/resource'
 import type { DeviceHub } from '../device/device-hub'
 
 import { commandList } from './tools/command/list'
+import { commandReportVerification } from './tools/command/report-verification'
 import { commandRun } from './tools/command/run'
 import { deviceList } from './tools/device/list'
 import { fileDelete } from './tools/file/delete'
@@ -61,4 +62,5 @@ export function registerMcpTools(
 
   register(server, commandList, context)
   register(server, commandRun, context)
+  register(server, commandReportVerification, context)
 }

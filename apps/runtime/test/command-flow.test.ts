@@ -20,6 +20,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
   await fs.mkdir(root)
   await fs.mkdir(data)
   await fs.writeFile(path.join(root, 'registered.cjs'), 'process.stdout.write("registered")')
+  await fs.writeFile(path.join(root, 'verification.cjs'), 'process.exit(2)')
   await fs.writeFile(
     path.join(root, 'marker.cjs'),
     "require('node:fs').writeFileSync(process.argv[2], 'ran')",
@@ -158,6 +159,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
         operation: 'command.run',
         payload,
         deadlineAt,
+        notifyApproval: true,
       }),
     )
     return id
@@ -183,9 +185,44 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       commandExecution: { mode: 'automatic' },
     })
     expect(await api('write-approvals')).toEqual([])
+    const commandsPath = 'workspaces/' + workspaceId + '/commands'
+    const command = {
+      id: 'project-verify',
+      name: '项目自定义验证',
+      executable: 'node',
+      args: ['verification.cjs'],
+      failureNotification: 'quiet',
+    }
+    expect(await api(commandsPath, command)).toMatchObject(command)
+    const temporaryVerify = send({ executable: command.executable, args: command.args })
+    const silentFailure = await waitFor(() => responses.get(temporaryVerify))
+    expect(silentFailure).toMatchObject({
+      success: false,
+      data: { exitCode: 2 },
+      commandExecution: { verification: true, mode: 'custom' },
+    })
+    expect(silentFailure.commandExecution).not.toHaveProperty('commandText')
+    expect(
+      await api(commandsPath + '/project-verify', { failureNotification: 'notify' }, 'PATCH'),
+    ).toMatchObject({ ...command, failureNotification: 'notify' })
+    const storedConfig = JSON.parse(await fs.readFile(path.join(data, 'config.json'), 'utf8'))
+    expect(storedConfig.workspaces[0].commands).toContainEqual({
+      ...command,
+      failureNotification: 'notify',
+    })
+    const registeredVerify = send({ command: command.id })
+    const reportedFailure = await waitFor(() => responses.get(registeredVerify))
+    expect(reportedFailure).toMatchObject({
+      success: false,
+      commandExecution: { commandText: 'node verification.cjs', mode: 'custom' },
+    })
+    expect(reportedFailure.commandExecution).not.toHaveProperty('verification')
+
     await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
     const customId = send({ command: 'registered-echo' })
-    await api('write-approvals/' + (await approval()).id, { approve: true })
+    const pending = await approval()
+    await api(commandsPath + '/registered-echo', { failureNotification: 'quiet' }, 'PATCH')
+    await api('write-approvals/' + pending.id, { approve: true })
     expect(await waitFor(() => responses.get(customId))).toMatchObject({
       success: true,
       commandExecution: { mode: 'approved' },

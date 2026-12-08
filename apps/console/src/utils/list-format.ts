@@ -56,6 +56,7 @@ export const operationLabel = (value: string) =>
       'git.commit': '创建提交',
       'git.log': '查看提交记录',
       'command.run': '执行命令',
+      'command.report_verification': '最终验收报告',
       'command.list': '查看命令',
     }) as Record<string, string>
   )[value.replace('_', '.')] || value

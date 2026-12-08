@@ -19,6 +19,8 @@ export class DeviceRpcError extends Error {
   constructor(
     code: string,
     readonly commandResult?: ToolOutput<'command.run'>,
+    /** Server 记录的命令请求编号，供原调用方提交最终验收报告。 */
+    readonly requestId?: string,
   ) {
     super(code)
   }

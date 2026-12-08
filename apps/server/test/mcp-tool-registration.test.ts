@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -59,12 +61,14 @@ describe('MCP 输出契约', () => {
   let server: McpServer
   let client: Client
   const execute = jest.fn()
+  const reportCommandVerification = jest.fn()
   const preview = jest.fn()
   const prepareFileTransfer = jest.fn()
   const where = jest.fn()
 
   beforeEach(async () => {
     execute.mockReset()
+    reportCommandVerification.mockReset()
     preview.mockReset()
     prepareFileTransfer.mockReset()
     where.mockReset()
@@ -72,6 +76,7 @@ describe('MCP 输出契约', () => {
     client = new Client({ name: 'rcm-test-client', version: '1.0.0' })
     const hub = {
       execute,
+      reportCommandVerification,
       runtimeSettings: async () => DEFAULT_SETTINGS,
       files: { readPreview: preview },
       prepareFileTransfer,
@@ -93,7 +98,7 @@ describe('MCP 输出契约', () => {
 
   test('客户端可发现所有工具的输出契约，并读取设备和工作区列表', async () => {
     const { tools } = await client.listTools()
-    expect(tools).toHaveLength(18)
+    expect(tools).toHaveLength(19)
     for (const tool of tools) {
       expect(tool.outputSchema).toMatchObject({ type: 'object' })
     }
@@ -103,6 +108,7 @@ describe('MCP 输出契约', () => {
         .map(({ name }) => name)
         .sort(),
     ).toEqual([
+      'command_report_verification',
       'command_run',
       'file_delete',
       'file_mkdir',
@@ -274,12 +280,24 @@ describe('MCP 输出契约', () => {
       {
         operation: 'command.run',
         args: { command: 'build' },
-        data: { command: 'build', exitCode: 0, output: '完成', truncated: false },
+        data: {
+          command: 'build',
+          exitCode: 0,
+          output: '完成',
+          truncated: false,
+          requestId: randomUUID(),
+        },
       },
       {
         operation: 'command.run',
         args: { command: 'build' },
-        data: { command: 'build', exitCode: null, output: '\nCOMMAND_TIMEOUT', truncated: true },
+        data: {
+          command: 'build',
+          exitCode: null,
+          output: '\nCOMMAND_TIMEOUT',
+          truncated: true,
+          requestId: randomUUID(),
+        },
       },
     ]
     for (const { operation, args, data } of cases) {
@@ -391,13 +409,16 @@ describe('MCP 输出契约', () => {
         output: '部分输出',
         truncated: true,
       }
-      execute.mockRejectedValueOnce(new DeviceRpcError(code, data))
+      const requestId = randomUUID()
+      execute.mockRejectedValueOnce(new DeviceRpcError(code, data, requestId))
       const failed = await client.callTool({
         name: 'command_run',
         arguments: { workspaceId: 'workspace-1', command: 'build' },
       })
       expect(failed.isError).toBe(true)
-      expect(failed.content).toEqual([{ type: 'text', text: JSON.stringify({ code, ...data }) }])
+      expect(failed.content).toEqual([
+        { type: 'text', text: JSON.stringify({ code, ...data, requestId }) },
+      ])
     },
   )
 
@@ -464,15 +485,46 @@ describe('MCP 输出契约', () => {
       path: '.',
       query: '正文',
     })
-    execute.mockResolvedValueOnce({ command: 'node', exitCode: 0, output: '', truncated: false })
+    const requestId = randomUUID()
+    execute.mockResolvedValueOnce({
+      command: 'node',
+      exitCode: 0,
+      output: '',
+      truncated: false,
+      requestId,
+    })
     const temporary = await client.callTool({
       name: 'command_run',
       arguments: { workspaceId: 'workspace-1', executable: 'node' },
     })
     expect(temporary.isError).toBeUndefined()
+    expect(temporary.structuredContent).toMatchObject({ requestId })
     expect(execute).toHaveBeenLastCalledWith('user-1', 'client-1', 'workspace-1', 'command.run', {
       executable: 'node',
       args: [],
     })
+  })
+
+  test('最终验收工具接受真实请求编号，并拒绝调用方直接提交命令内容', async () => {
+    const requestIds = [randomUUID(), randomUUID()]
+    const args = { workspaceId: 'workspace-1', requestIds }
+    reportCommandVerification.mockResolvedValueOnce({ failedCount: 1, notification: 'queued' })
+    expect(
+      await client.callTool({ name: 'command_report_verification', arguments: args }),
+    ).toMatchObject({
+      structuredContent: { failedCount: 1, notification: 'queued' },
+    })
+    expect(reportCommandVerification).toHaveBeenCalledWith(
+      'user-1',
+      'client-1',
+      'workspace-1',
+      requestIds,
+    )
+    const invalid = await client.callTool({
+      name: 'command_report_verification',
+      arguments: { ...args, output: '伪造的执行结果' },
+    })
+    expect(invalid.isError).toBe(true)
+    expect(reportCommandVerification).toHaveBeenCalledTimes(1)
   })
 })

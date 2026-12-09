@@ -5,7 +5,10 @@ import path from 'node:path'
 
 import {
   type AccessPolicy,
+  DEFAULT_NOTIFICATION_SETTINGS,
   deniedWorkspacePolicies,
+  type NotificationSettings,
+  NotificationSettingsSchema,
   type Operation,
   operationPolicyKey,
   type WorkspacePolicies,
@@ -70,6 +73,7 @@ export type ServerProfile = {
   deviceId?: string
   deviceToken?: string
   paused: boolean
+  notificationsEnabled?: boolean
   workspaces: WorkspaceAuthorization[]
 }
 export type Config = {
@@ -78,6 +82,7 @@ export type Config = {
   activeServerId: string
   servers: ServerProfile[]
   workspaces: WorkspaceDefinition[]
+  notifications?: NotificationSettings
 }
 
 /** 服务器身份按 origin 区分，拒绝把凭据、路径和查询参数混入地址。 */
@@ -221,6 +226,10 @@ export async function load(): Promise<Config> {
   const config: Config = JSON.parse(text)
   if (config.version !== 2) throw Error('Runtime 配置格式无效')
   activeServer(config)
+  const preferences = NotificationSettingsSchema.safeParse(config.notifications)
+  config.notifications = preferences.success
+    ? preferences.data
+    : { ...DEFAULT_NOTIFICATION_SETTINGS }
   // 旧版本的通知偏好已无业务含义；加载后自然清理，下次正常保存时落盘。
   for (const workspace of config.workspaces) {
     for (const command of workspace.commands ?? []) {

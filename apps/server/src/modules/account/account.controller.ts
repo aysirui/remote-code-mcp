@@ -124,6 +124,26 @@ export class AccountController {
     return this.account.devices(u.id)
   }
 
+  @Get('me/devices/:id/notifications') async deviceNotifications(
+    @Req() req: Request,
+    @Param('id') id: string,
+  ) {
+    return this.account.deviceNotifications((await this.id.requireUser(req)).id, id)
+  }
+
+  @Patch('me/devices/:id/notifications') async saveDeviceNotifications(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: { enabled?: unknown },
+  ) {
+    csrf(req)
+    return this.account.saveDeviceNotifications(
+      (await this.id.requireUser(req)).id,
+      id,
+      body?.enabled,
+    )
+  }
+
   /** 仅允许用户修改自己设备的名称。 */
   @Patch('me/devices/:id') async rename(
     @Req() req: Request,

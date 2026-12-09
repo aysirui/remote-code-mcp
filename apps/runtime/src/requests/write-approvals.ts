@@ -32,6 +32,8 @@ export interface WriteApprovalInfo {
   truncated: boolean
   /** 目录删除影响条目数；可包含在通知摘要中。 */
   itemCount: number
+  /** 仅低风险且可完整展示的审批允许本机快捷批准。 */
+  quickApprovalText?: string
   /** 命令审批展示实际命令与授权范围；通知用「工作区根目录」代替本机工作目录。 */
   command?: {
     /** 按原顺序展示的程序和完整参数。 */
@@ -93,6 +95,7 @@ export class WriteApprovalQueue {
         preview,
         truncated,
         itemCount,
+        quickApprovalText,
         command,
         createdAt,
         expiresAt,
@@ -106,6 +109,7 @@ export class WriteApprovalQueue {
         preview,
         truncated,
         itemCount,
+        quickApprovalText,
         command,
         createdAt,
         expiresAt,
@@ -128,6 +132,7 @@ export class WriteApprovalQueue {
     let command: WriteApprovalInfo['command']
     let resourceHash: string | undefined
     let externalDetails = ''
+    let quickApprovalText: string | undefined
     if (req.operation === 'file.write') {
       const payload = ToolInputs['file.write'].parse(req.payload)
       pathLabel = payload.path
@@ -180,6 +185,13 @@ export class WriteApprovalQueue {
           : `${risk.level === 'high' ? '高风险' : '风险不确定'}：${risk.reason}（${risk.ruleId}）`
       const cwd = decision.target.cwd ?? workspace.root
       command = { text, cwd, registered, reason }
+      // 仅根目录、普通风险、短小且无歧义的完整命令可快捷批准；复杂命令进入详情。
+      if (
+        risk.level === 'normal' &&
+        cwd === workspace.root &&
+        /^[A-Za-z0-9_./ -]{1,60}$/.test(text)
+      )
+        quickApprovalText = text
       // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
       externalDetails = [
         `完整命令：${text}`,
@@ -232,9 +244,12 @@ export class WriteApprovalQueue {
       pathLabel = context.path
       preview = context.preview
       resourceHash = context.fingerprint
-      if (req.operation === 'git.add')
-        externalDetails = '路径：' + ToolInputs['git.add'].parse(req.payload).paths.join('、')
-      else externalDetails = '暂存文件：' + context.path + '\n提交说明仅本机可见。'
+      if (req.operation === 'git.add') {
+        const paths = ToolInputs['git.add'].parse(req.payload).paths
+        externalDetails = '路径：' + paths.join('、')
+        if (paths.length === 1 && /^[A-Za-z0-9_./-]{1,45}$/.test(paths[0]))
+          quickApprovalText = 'git add -- ' + paths[0]
+      } else externalDetails = '暂存文件：' + context.path + '\n提交说明仅本机可见。'
     } else if (req.operation === 'command.list') {
       ToolInputs['command.list'].parse(req.payload)
       pathLabel = '本地命令注册表'
@@ -300,6 +315,7 @@ export class WriteApprovalQueue {
         preview,
         truncated: previewTruncated,
         itemCount,
+        quickApprovalText,
         command,
         requestHash,
         resourceHash,
@@ -322,7 +338,11 @@ export class WriteApprovalQueue {
   }
 
   /** 接收本地用户的明确决定；任务只允许完成一次。 */
-  answer(id: string, approved: boolean, source: 'local' | 'remote' = 'local'): boolean {
+  answer(
+    id: string,
+    approved: boolean,
+    source: 'local' | 'remote' | 'system-notification' = 'local',
+  ): boolean {
     const pending = this.pending.get(id)
     if (!pending) {
       logger.warn('approval.answer_ignored', { approvalId: id, source, code: 'NOT_PENDING' })

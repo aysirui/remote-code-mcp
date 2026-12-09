@@ -42,6 +42,7 @@ import { authorizeDeviceRpc } from './device-rpc-authorization'
 import { DeviceRpcError, DeviceRpcPending } from './device-rpc-pending'
 import { StaleDeviceConnectionError, synchronizeDeviceHello } from './device-workspace-sync'
 import { FileTransfers } from './file-transfers'
+import { DeviceNotifications } from './notifications/device-notifications'
 
 /** 连接身份和卡片关联均仅在当前 RPC 内存中有效。 */
 interface ApprovalRoute {
@@ -71,6 +72,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
   private wss: WebSocketServer | undefined
   private upgradeHandler:
     ((req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => void) | undefined
+  readonly notifications: DeviceNotifications
   private readonly rpc = new DeviceRpcPending()
   private readonly approvalRoutes = new Map<string, ApprovalRoute>()
 
@@ -78,7 +80,9 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     public store: Store,
     @Optional() private readonly httpAdapter?: HttpAdapterHost,
     @Optional() private readonly channels?: ApprovalChannelService,
-  ) {}
+  ) {
+    this.notifications = new DeviceNotifications(store)
+  }
 
   /** NestJS 初始化完成后挂载升级握手，无需在 main.ts 手动装配。 */
   onApplicationBootstrap() {
@@ -221,7 +225,17 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
               ws.readyState === WebSocket.OPEN
             ) {
               ws.send(JSON.stringify({ kind: 'workspace-revocations', ids: [...revokedIds] }))
+              await this.notifications.hello(
+                deviceId,
+                ws,
+                'notifications' in m ? m.notifications : undefined,
+                () => this.sockets.get(deviceId) === ws,
+              )
             }
+            return
+          }
+          if (m.kind === 'notification-preference-ack' || m.kind === 'task-notification-ack') {
+            this.notifications.accept(deviceId, ws, m)
             return
           }
           if (m.kind === 'response') {
@@ -269,6 +283,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       this.logger.log({ event: 'device.disconnected', deviceId, code })
       clearInterval(interval)
       if (this.sockets.get(deviceId) === ws) this.sockets.delete(deviceId)
+      this.notifications.disconnect(deviceId, ws)
       this.rpc.disconnect(deviceId, ws)
     })
     // 协议错误（包括超过消息上限）由 ws 关闭该连接，记录类型供排查。

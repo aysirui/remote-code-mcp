@@ -64,6 +64,13 @@
       "when": 1796702970554,
       "tag": "0008_solid_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796810872411,
+      "tag": "0009_swift_molly_hayes",
+      "breakpoints": true
     }
   ]
 }

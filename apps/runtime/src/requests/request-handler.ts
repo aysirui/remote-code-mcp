@@ -13,6 +13,7 @@ import {
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
+import type { NotificationService } from '../notifications/notification-service'
 import { CommandResultError } from '../operations/command/command-operations'
 import { CommandSafetyError } from '../operations/command/command-policy'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
@@ -29,6 +30,7 @@ export interface RequestContext {
   server: ServerProfile
   approvals: WriteApprovalQueue
   events: LocalEvents
+  notifications?: NotificationService
   isConnected: () => boolean
   /** 设备连接关闭时取消正在进行的文件流。 */
   connectionSignal?: AbortSignal
@@ -74,6 +76,8 @@ export async function handleGatewayMessage(
       ? 'GIT_OPERATION_FAILED'
       : 'COMMAND_CONFIGURATION_FAILED'
   let stage: 'authorization' | 'validation' | 'approval' | 'execution' = 'authorization'
+  let approved = false
+  let workspaceName = ''
   let commandAudit: CommandAudit | undefined
   let commandExecution: CommandExecutionInfo | undefined
   let gitCommitReceipt: GitCommitReceipt | undefined
@@ -89,6 +93,7 @@ export async function handleGatewayMessage(
       (item) => item.id === req.workspaceId,
     )
     if (!workspace) throw Error('WORKSPACE_NOT_FOUND')
+    workspaceName = workspace.name
     assertRequestAccess(workspace, req)
     logger.debug('rpc.authorized', { ...logContext, stage })
 
@@ -103,6 +108,7 @@ export async function handleGatewayMessage(
       logger.debug('rpc.approval.waiting', { ...logContext, stage })
       const decision = await context.approvals.request(req, workspace, context.sendApproval)
       if (decision.errorCode) throw Error(decision.errorCode)
+      approved = true
       approvalResourceHash = decision.resourceHash
       logger.debug('rpc.approval.granted', { ...logContext, stage })
     }
@@ -161,6 +167,13 @@ export async function handleGatewayMessage(
         gitCommitReceipt = receipt
       },
     )
+    if (approved)
+      context.notifications?.emit(
+        'approvalResult',
+        'RCM · 审批操作已完成',
+        workspaceName + ' · ' + req.operation,
+        req.id,
+      )
     logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
     return {
       kind: 'response',
@@ -196,6 +209,22 @@ export async function handleGatewayMessage(
         safetyReason: `${error.risk.reason}（${error.risk.ruleId}）`,
       }
     }
+    if (error instanceof CommandSafetyError || code.startsWith('HARD_DENY_'))
+      context.notifications?.emit(
+        'securityBlocked',
+        'RCM · 安全规则拦截',
+        workspaceName + ' · ' + req.operation,
+        req.id,
+      )
+    else if (approved)
+      context.notifications?.emit(
+        'approvalResult',
+        'RCM · 审批操作执行失败',
+        workspaceName + ' · ' + req.operation,
+        req.id,
+      )
+    else if (stage === 'execution' && req.operation === 'command.run')
+      context.notifications?.emit('commandFailed', 'RCM · 命令执行失败', workspaceName, req.id)
     logger.error('rpc.failed', {
       ...logContext,
       payload: logPayload,

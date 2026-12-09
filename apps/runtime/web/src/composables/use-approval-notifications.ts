@@ -11,6 +11,7 @@ export function useApprovalNotifications(
   approvals: Ref<WriteApprovalView[]>,
   serverId: Ref<string>,
   active: Ref<boolean>,
+  browserEnabled: Ref<boolean> = ref(true),
 ) {
   const router = useRouter()
   const supported = typeof Notification !== 'undefined' && window.isSecureContext
@@ -100,7 +101,7 @@ export function useApprovalNotifications(
     { flush: 'sync' },
   )
   watch(
-    [pending, permission, leader],
+    [pending, permission, leader, browserEnabled],
     () => {
       document.title = count.value
         ? `（${count.value} 项待审批）Runtime · Local Code`
@@ -113,6 +114,10 @@ export function useApprovalNotifications(
           notification.close()
           opened.delete(id)
         }
+      }
+      if (!browserEnabled.value) {
+        closeNotifications()
+        return
       }
       if (!supported || permission.value !== 'granted' || !leader.value) return
       const fresh = pending.value.filter((item) => !seen.has(item.id))
@@ -166,13 +171,14 @@ export function useApprovalNotifications(
     window.addEventListener('focus', syncPermission)
     // 只有有效且允许通知的页面参与选举，避免失效或拒绝权限的标签页占住发送权。
     stopElection = watch(
-      [permission, active],
+      [permission, active, browserEnabled],
       () => {
         abort?.abort()
         release?.()
         release = undefined
         leader.value = false
-        if (!supported || permission.value !== 'granted' || !active.value) return
+        if (!supported || permission.value !== 'granted' || !active.value || !browserEnabled.value)
+          return
         if (!navigator.locks) {
           leader.value = true
           return

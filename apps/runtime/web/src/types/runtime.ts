@@ -1,3 +1,5 @@
+import type { DeviceNotificationState } from '@rcm/protocol'
+
 /** 本机待审批视图；预览与路径仅在 Runtime 本地页面短暂使用。 */
 export interface WriteApprovalView {
   id: string
@@ -28,6 +30,8 @@ export interface ServerView {
 export interface RuntimeStatus {
   runtimeVersion: string
   online: boolean
+  notifications?: DeviceNotificationState
+  browserFallback?: boolean
   paired: boolean
   deviceId?: string
   gateway: string

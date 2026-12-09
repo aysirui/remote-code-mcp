@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, type Ref } from 'vue'
+import { onMounted, onUnmounted, type Ref, watch } from 'vue'
 
 import { type LocalEventName, subscribeLocalEvents } from '../api/local-events'
 import { LocalAuthorizationError } from '../local-auth'
@@ -37,8 +37,9 @@ export function useRuntimeEvents(
     )
   }
   function restoreFromUrl() {
-    if (readTokenFromUrl()) connectEvents()
+    readTokenFromUrl()
   }
+  watch(token, connectEvents)
   onMounted(() => {
     connectEvents()
     browserWindow.addEventListener('hashchange', restoreFromUrl)

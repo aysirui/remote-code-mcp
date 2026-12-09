@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { provide } from 'vue'
 
-import { Connection, DocumentChecked, FolderOpened, Refresh } from '@element-plus/icons-vue'
+import { Bell, Connection, DocumentChecked, FolderOpened, Refresh } from '@element-plus/icons-vue'
 
 import { useRuntimeConsole } from './composables/use-runtime-console'
 import { LOCAL_AUTH_RECOVERY } from './local-auth'
@@ -35,6 +35,10 @@ const { token, authorizationExpired, status, writeApprovals, refresh } = ctx
           <span>操作审批</span>
           <el-badge v-if="writeApprovals.length" :value="writeApprovals.length" />
         </router-link>
+        <router-link to="/notifications">
+          <el-icon><Bell /></el-icon>
+          <span>通知设置</span>
+        </router-link>
       </nav>
       <div class="runtime-sidebar-foot">
         本机管理界面
@@ -53,17 +57,13 @@ const { token, authorizationExpired, status, writeApprovals, refresh } = ctx
                 ? '工作区'
                 : $route.path === '/approvals'
                   ? '操作审批'
-                  : '设备连接'
+                  : $route.path === '/notifications'
+                    ? '通知设置'
+                    : '设备连接'
             }}
           </strong>
         </div>
         <div class="runtime-header-actions">
-          <el-button
-            v-if="token"
-            :disabled="!ctx.notificationSupported || ctx.notificationPermission.value !== 'default'"
-            @click="ctx.enableNotifications">
-            {{ ctx.notificationLabel.value }}
-          </el-button>
           <el-tag v-if="token" :type="status.online ? 'success' : 'info'" effect="plain">
             {{
               status.paused

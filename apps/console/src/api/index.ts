@@ -1,5 +1,7 @@
 import axios, { AxiosError, type Method } from 'axios'
 
+import type { DeviceNotificationState } from '@rcm/protocol'
+
 /** 开发环境的请求始终走 Vite 同源代理，生产环境仍使用配置的 API 地址。 */
 export const base = import.meta.env.DEV ? '' : import.meta.env.VITE_API_URL || ''
 
@@ -93,6 +95,8 @@ export type Device = {
   userId?: string
   lastSeenAt?: string
   runtimeVersion?: string
+  notifications?: DeviceNotificationState
+  notificationEnabled?: boolean | null
 }
 
 /** Runtime 同步的工作区有效权限与策略；不包含本地路径或目录名。 */

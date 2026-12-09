@@ -4,6 +4,9 @@ import { styleText } from 'node:util'
 import express, { type ErrorRequestHandler } from 'express'
 
 import { logger, summarizeError } from '../logger'
+import type { NotificationLaunch } from '../notifications/notification-launch'
+import { registerNotificationRoutes } from '../notifications/notification-routes'
+import type { NotificationService } from '../notifications/notification-service'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
 import type { Config } from '../workspace/state'
 
@@ -20,6 +23,8 @@ export interface LocalServerOptions {
   config: Config
   approvals: WriteApprovalQueue
   events: LocalEvents
+  notifications?: NotificationService
+  notificationLaunch?: NotificationLaunch
   status: () => object
   disconnect: () => void
   connect: () => void
@@ -83,6 +88,15 @@ export function startLocalServer(options: LocalServerOptions) {
   // 所有管理接口只注册到此 Router，鉴权与路由共用 Express 的挂载语义。
   const api = express.Router({ caseSensitive: true })
   app.use(/^\/local\/api(?=\/|$)/i, api)
+  if (options.notificationLaunch)
+    api.post('/notification-launch', (req, res) => {
+      const ticket = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
+      if (!ticket || !options.notificationLaunch?.consume(ticket)) {
+        res.status(401).json({ code: 'LOCAL_AUTH_REQUIRED', error: '通知启动凭据无效或已过期' })
+        return
+      }
+      res.json({ token: localKey })
+    })
   api.use((req, res, next) => {
     if (req.headers.authorization !== 'Bearer ' + localKey) {
       res.status(401).json({
@@ -96,6 +110,7 @@ export function startLocalServer(options: LocalServerOptions) {
   })
 
   registerEventsRoutes(api, config, approvals, events, status)
+  if (options.notifications) registerNotificationRoutes(api, options.notifications)
 
   /** 当前设备连接状态，不包含原始设备凭据。 */
   api.get('/status', (_req, res) => res.json(status()))

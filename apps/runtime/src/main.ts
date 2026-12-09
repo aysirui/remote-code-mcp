@@ -1,9 +1,13 @@
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import path from 'node:path'
 
 import { RuntimeConnection } from './connection/runtime-connection'
 import { LocalEvents } from './local/local-events'
 import { startLocalServer } from './local/local-server'
 import { logger, summarizeError } from './logger'
+import { NotificationLaunch } from './notifications/notification-launch'
+import { NotificationService } from './notifications/notification-service'
 import { WriteApprovalQueue } from './requests/write-approvals'
 import { runtimeVersion } from './version'
 import { load } from './workspace/state'
@@ -33,11 +37,47 @@ async function boot() {
   logger.info('runtime.starting', { version: runtimeVersion })
   const config = await load()
   const events = new LocalEvents()
-  const approvals = new WriteApprovalQueue(() => events.publish('write-approvals'))
-  const connection = new RuntimeConnection(config, approvals, events)
+  const launch = new NotificationLaunch()
+  const localKey = randomBytes(32).toString('base64url')
+  const port = Number(process.env.RUNTIME_PORT || 18787)
+  const approvals = new WriteApprovalQueue(() => {
+    events.publish('write-approvals')
+    try {
+      notifications.reconcile()
+    } catch (error) {
+      logger.warn('notification.reconcile_failed', { error: summarizeError(error) })
+    }
+  })
+  const notifications = new NotificationService(
+    config,
+    approvals,
+    () => {
+      events.publish('status')
+      void connection.sync()
+    },
+    () => {
+      // 只打开受信任的本机页面。凭据不传给通知辅助程序，也不放在子进程参数中。
+      const ticket = launch.issue()
+      if (!ticket) return
+      const address = httpServer.address()
+      const localPort = address && typeof address === 'object' ? address.port : port
+      const url = 'http://127.0.0.1:' + localPort + '/approvals#launch=' + ticket
+      const program =
+        process.platform === 'win32'
+          ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe')
+          : '/usr/bin/open'
+      const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url]
+      const child = spawn(program, args, { detached: true, stdio: 'ignore', windowsHide: true })
+      child.on('error', () => logger.warn('notification.open_failed'))
+      child.unref()
+    },
+  )
+  const connection = new RuntimeConnection(config, approvals, events, notifications)
   const httpServer = startLocalServer({
-    port: Number(process.env.RUNTIME_PORT || 18787),
-    localKey: randomBytes(32).toString('base64url'),
+    port,
+    localKey,
+    notificationLaunch: launch,
+    notifications,
     config,
     approvals,
     events,
@@ -52,6 +92,7 @@ async function boot() {
     stopped = true
     logger.info('runtime.stopping')
     connection.stop()
+    notifications.dispose()
     httpServer.close()
   }
   process.once('SIGINT', shutdown)

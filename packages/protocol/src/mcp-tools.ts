@@ -162,7 +162,7 @@ export const McpToolOutputs = {
     deliveries: z
       .array(
         z.object({
-          channel: z.string().describe('当前账号绑定的渠道'),
+          channel: z.string().describe('当前账号绑定的 Bot 或任务相关 Runtime 渠道'),
           status: z
             .enum(['sent', 'failed', 'unknown'])
             .describe('渠道接受、失败或无法确认是否送达'),

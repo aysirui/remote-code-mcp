@@ -21,20 +21,21 @@
     "test": "node --experimental-strip-types --test test/*.test.ts"
   },
   "dependencies": {
-    "vue": "catalog:",
-    "vue-router": "^4.5.0",
-    "pinia": "catalog:",
-    "element-plus": "catalog:",
     "@element-plus/icons-vue": "^2.3.2",
+    "@rcm/protocol": "workspace:*",
     "axios": "catalog:",
-    "qrcode": "^1.5.4"
+    "element-plus": "catalog:",
+    "pinia": "catalog:",
+    "qrcode": "^1.5.4",
+    "vue": "catalog:",
+    "vue-router": "^4.5.0"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "catalog:",
-    "vite": "catalog:",
-    "typescript": "catalog:",
-    "vue-tsc": "catalog:",
     "@types/node": "catalog:",
-    "@types/qrcode": "^1.5.6"
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vue-tsc": "catalog:"
   }
 }

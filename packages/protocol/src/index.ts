@@ -8,3 +8,5 @@ export * from './mcp-tools'
 export * from './command-audit'
 
 export * from './settings'
+
+export * from './notifications'

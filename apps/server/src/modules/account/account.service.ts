@@ -55,7 +55,28 @@ export class AccountService {
     return (await this.repository.devices(userId)).map((device) => ({
       ...device,
       online: this.hub.isOnline(device.id),
+      notifications: this.hub.notifications?.state(device.id),
     }))
+  }
+
+  async deviceNotifications(userId: string, deviceId: string) {
+    const device = await this.repository.ownedDevice(userId, deviceId)
+    if (!device || device.status !== 'active') throw new NotFoundException()
+    const state = this.hub.notifications.state(deviceId)
+    const desired = device.notificationEnabled ?? true
+    return {
+      desired,
+      state,
+      pending: device.notificationEnabled != null && state?.profileEnabled !== desired,
+    }
+  }
+
+  async saveDeviceNotifications(userId: string, deviceId: string, raw: unknown) {
+    if (typeof raw !== 'boolean') throw new BadRequestException('通知配置无效')
+    await this.deviceNotifications(userId, deviceId)
+    await this.repository.saveDeviceNotification(userId, deviceId, raw)
+    await this.hub.notifications.configure(deviceId, raw)
+    return this.deviceNotifications(userId, deviceId)
   }
 
   /** 工作区视图不包含本机绝对路径，避免将 Runtime 私有信息同步到平台。 */

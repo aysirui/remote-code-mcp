@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 
 import { and, eq, inArray } from 'drizzle-orm'
 import type { z } from 'zod'
@@ -11,6 +11,7 @@ import { hash } from '../../common/security'
 import { devices, workspaces } from '../../infrastructure/database/schema'
 import { Store } from '../../infrastructure/database/store'
 import { ApprovalChannelService, type ApprovalRecipient } from '../device/approval-channel.service'
+import { DeviceHub } from '../device/device-hub'
 import { DeviceRpcError } from '../device/device-rpc-pending'
 
 type TaskReport = z.output<(typeof McpToolInputs)['task.report_result']>
@@ -79,13 +80,19 @@ export class TaskResultService {
   constructor(
     private readonly store: Store,
     private readonly channels: ApprovalChannelService,
+    @Optional() private readonly hub?: DeviceHub,
   ) {}
 
   /** 只核对有效工作区归属及设备登记状态，不读取命令策略或设备连接状态。 */
   async report(userId: string, clientId: string, report: TaskReport): Promise<TaskReportResult> {
     const ids = [...new Set(report.workspaceIds)].sort()
     const rows = await this.store.db
-      .select({ id: workspaces.id, name: workspaces.name, device: devices.name })
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        device: devices.name,
+        deviceId: devices.id,
+      })
       .from(workspaces)
       .innerJoin(
         devices,
@@ -125,7 +132,14 @@ export class TaskResultService {
       throw new DeviceRpcError('TASK_REPORT_RATE_LIMITED')
 
     const reportId = randomUUID()
-    const result = this.deliver(userId, reportId, title, body)
+    const result = this.deliver(
+      userId,
+      reportId,
+      title,
+      body,
+      [...new Set(rows.map((row) => row.deviceId).filter(Boolean))],
+      clean(report.title + ' · ' + report.summary).slice(0, 500),
+    )
     this.reports.set(key, { userId, expiresAt: now + WINDOW_MS, result })
     try {
       const outcome = await result
@@ -144,12 +158,17 @@ export class TaskResultService {
     reportId: string,
     title: string,
     body: string,
+    deviceIds: string[],
+    nativeBody: string,
   ): Promise<TaskReportResult> {
     const recipients = await this.channels.recipients(userId)
-    if (!recipients.length) return { reportId, status: 'no_recipients', deliveries: [] }
-    const deliveries = await Promise.all(
-      recipients.map((recipient) => this.send(recipient, reportId, title, body)),
-    )
+    const deliveries = (
+      await Promise.all([
+        ...recipients.map((recipient) => this.send(recipient, reportId, title, body)),
+        ...deviceIds.map((id) => this.hub?.notifications.task(id, title, nativeBody)),
+      ])
+    ).filter((delivery): delivery is Delivery => delivery !== undefined)
+    if (!deliveries.length) return { reportId, status: 'no_recipients', deliveries: [] }
     const sent = deliveries.filter((item) => item.status === 'sent').length
     return {
       reportId,

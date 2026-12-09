@@ -1,9 +1,14 @@
 import { WebSocket } from 'ws'
 
-import { RPC_MESSAGE_LIMIT_BYTES } from '@rcm/protocol'
+import {
+  NotificationPreferenceSchema,
+  RPC_MESSAGE_LIMIT_BYTES,
+  TaskNotificationSchema,
+} from '@rcm/protocol'
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
+import type { NotificationService } from '../notifications/notification-service'
 import { handleGatewayMessage } from '../requests/request-handler'
 import { WriteApprovalQueue } from '../requests/write-approvals'
 import { runtimeVersion } from '../version'
@@ -21,6 +26,7 @@ export class RuntimeConnection {
     private readonly config: Config,
     private readonly approvals: WriteApprovalQueue,
     private readonly events: LocalEvents,
+    private readonly notifications?: NotificationService,
   ) {}
 
   /** 本地 UI 使用的连接状态与工作区快照。 */
@@ -28,6 +34,12 @@ export class RuntimeConnection {
     const server = activeServer(this.config)
     return {
       online: this.online,
+      ...(this.notifications
+        ? {
+            notifications: this.notifications.state(),
+            browserFallback: this.notifications.browserFallback(),
+          }
+        : {}),
       runtimeVersion,
       paired: !!server.deviceToken,
       deviceId: server.deviceId,
@@ -106,16 +118,54 @@ export class RuntimeConnection {
       this.online = true
       this.events.publish('status')
       logger.info('gateway.connected')
+      this.notifications?.emit('connectionChanged', 'RCM · 连接恢复', '已连接服务器')
       void this.sync()
     })
     connection.on('message', async (raw) => {
       if (this.socket !== connection) return
       try {
+        const message: unknown = JSON.parse(raw.toString())
+        const preference = NotificationPreferenceSchema.safeParse(message)
+        if (
+          preference.success &&
+          this.notifications &&
+          activeServer(this.config) === server &&
+          connection.readyState === WebSocket.OPEN
+        ) {
+          const { id, enabled } = preference.data
+          let applied = false
+          try {
+            await this.notifications.configureProfile(enabled)
+            applied = true
+          } catch {
+            logger.warn('notification.preference_failed')
+          }
+          if (this.socket === connection && connection.readyState === WebSocket.OPEN)
+            connection.send(
+              JSON.stringify({
+                kind: 'notification-preference-ack',
+                id,
+                applied,
+                state: this.notifications.state(),
+              }),
+            )
+          return
+        }
+        const task = TaskNotificationSchema.safeParse(message)
+        if (task.success && this.notifications) {
+          const accepted = this.notifications.task(task.data)
+          if (this.socket === connection && connection.readyState === WebSocket.OPEN)
+            connection.send(
+              JSON.stringify({ kind: 'task-notification-ack', id: task.data.id, accepted }),
+            )
+          return
+        }
         const response = await handleGatewayMessage(raw.toString(), {
           config: this.config,
           server,
           approvals: this.approvals,
           events: this.events,
+          notifications: this.notifications,
           isConnected: () => this.socket === connection && connection.readyState === WebSocket.OPEN,
           connectionSignal: connectionAbort.signal,
           sendApproval: (event) => {
@@ -155,6 +205,10 @@ export class RuntimeConnection {
       this.online = false
       this.events.publish('status')
       this.socket = undefined
+      if (code === 4003)
+        this.notifications?.emit('deviceRevoked', 'RCM · 设备绑定失效', '请在 Runtime 中重新配对')
+      else
+        this.notifications?.emit('connectionChanged', 'RCM · 连接断开', 'Runtime 与服务器连接断开')
       if (code === 4003) logger.error('gateway.closed', { closeCode: code, code: 'DEVICE_REVOKED' })
       else logger.info('gateway.closed', { closeCode: code })
       if (!this.stopped && !server.paused && server.deviceToken && !this.connectionError) {
@@ -190,10 +244,18 @@ export class RuntimeConnection {
   async sync() {
     if (!this.online || this.socket?.readyState !== WebSocket.OPEN) return
     const workspaces = serverWorkspaces(this.config).map(publicWs)
-    this.socket.send(JSON.stringify({ kind: 'hello', runtimeVersion, workspaces }), (error) => {
-      if (error) logger.error('gateway.sync.failed', { code: 'DEVICE_SEND_FAILED' })
-      else logger.debug('gateway.sync.sent', { workspaceCount: workspaces.length })
-    })
+    this.socket.send(
+      JSON.stringify({
+        kind: 'hello',
+        runtimeVersion,
+        workspaces,
+        ...(this.notifications ? { notifications: this.notifications.state() } : {}),
+      }),
+      (error) => {
+        if (error) logger.error('gateway.sync.failed', { code: 'DEVICE_SEND_FAILED' })
+        else logger.debug('gateway.sync.sent', { workspaceCount: workspaces.length })
+      },
+    )
   }
 
   /** 停止 Runtime 的连接管理，禁止后续自动重连。 */

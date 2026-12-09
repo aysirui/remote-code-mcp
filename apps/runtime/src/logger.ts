@@ -14,7 +14,8 @@ interface LogDetails {
   workspaceId?: string
   approved?: boolean
   pendingCount?: number
-  source?: 'local' | 'remote'
+  source?: 'local' | 'remote' | 'system-notification'
+  kind?: string
   status?: string
   /** 已验证的工具名及本机执行阶段。 */
   operation?: RpcRequest['operation']

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { DeviceNotificationStateSchema } from './notifications'
 import { Operations } from './operations'
 import { DEFAULT_SETTINGS, RpcRuntimeSettingsSchema } from './settings'
 import { WorkspacePublicSchema } from './workspace'
@@ -291,6 +292,7 @@ export const HelloSchema = z.object({
   kind: z.literal('hello'),
   workspaces: z.array(WorkspacePublicSchema).max(100),
   runtimeVersion: z.string(),
+  notifications: DeviceNotificationStateSchema.optional(),
 })
 
 /** Server 发给设备的请求类型。 */

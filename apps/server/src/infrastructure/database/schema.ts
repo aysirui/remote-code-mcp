@@ -110,6 +110,8 @@ export const devices = mysqlTable(
     status: varchar('status', { length: 20 }).notNull().default('active'),
     lastSeenAt: timestamp('last_seen_at'),
     runtimeVersion: varchar('runtime_version', { length: 32 }),
+    /** 仅管理当前服务器绑定的通知偏好，本机总开关始终优先。 */
+    notificationEnabled: boolean('notification_enabled'),
   },
   (t) => [index('device_owner_idx').on(t.userId)],
 )

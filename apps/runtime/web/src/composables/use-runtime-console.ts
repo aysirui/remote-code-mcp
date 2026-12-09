@@ -51,6 +51,7 @@ export function useRuntimeConsole() {
     writeApprovals,
     computed(() => status.value.serverId),
     computed(() => Boolean(token.value) && status.value.online),
+    computed(() => status.value.browserFallback !== false),
   )
   const pairing = ref<PairingRequest | null>(null)
   const code = ref('')
@@ -85,6 +86,20 @@ export function useRuntimeConsole() {
     return false
   }
   readTokenFromUrl()
+  // 通知点击链接仅携带一次性短期凭据，换取本机管理会话后立即清理地址。
+  const launch = new URLSearchParams(location.hash.slice(1)).get('launch')
+  if (launch) {
+    history.replaceState(null, '', location.pathname + location.search)
+    void requestLocal<{ token: string }>('notification-launch', launch, 'POST')
+      .then((result) => {
+        token.value = result.token
+        authorizationExpired.value = false
+        sessionStorage.setItem('rcm_key', result.token)
+      })
+      .catch(() => {
+        authorizationExpired.value = true
+      })
+  }
 
   /** 凭据失效后清除旧会话与过期数据，停止继续使用无效凭据请求。 */
   function invalidateLocalSession() {

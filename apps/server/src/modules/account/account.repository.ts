@@ -100,6 +100,19 @@ export class AccountRepository {
   }
 
   /** 按用户和设备双重条件修改设备名称。 */
+  async saveDeviceNotification(userId: string, deviceId: string, enabled: boolean) {
+    await this.store.db
+      .update(S.devices)
+      .set({ notificationEnabled: enabled })
+      .where(
+        and(
+          eq(S.devices.id, deviceId),
+          eq(S.devices.userId, userId),
+          eq(S.devices.status, 'active'),
+        ),
+      )
+  }
+
   async renameDevice(userId: string, deviceId: string, name: string) {
     await this.store.db
       .update(S.devices)

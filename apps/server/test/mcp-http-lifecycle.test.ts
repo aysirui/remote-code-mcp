@@ -54,7 +54,13 @@ describe('MCP HTTP 生命周期', () => {
 
   test('缺少 Bearer 凭据拒绝请求，不创建 MCP Transport', async () => {
     const oauth = { token: jest.fn() }
-    const controller = new McpController(oauth as never, {} as never, {} as never, new Resource())
+    const controller = new McpController(
+      oauth as never,
+      {} as never,
+      {} as never,
+      new Resource(),
+      {} as never,
+    )
     const res = response()
     await controller.post({ headers: {} } as Request, res as unknown as Response)
     expect(res.status).toHaveBeenCalledWith(401)
@@ -67,7 +73,13 @@ describe('MCP HTTP 生命周期', () => {
 
   test('失效 Bearer 凭据返回带 invalid_token 和发现地址的 401，不创建 MCP Transport', async () => {
     const oauth = { token: jest.fn().mockRejectedValue(new Error('Invalid MCP token')) }
-    const controller = new McpController(oauth as never, {} as never, {} as never, new Resource())
+    const controller = new McpController(
+      oauth as never,
+      {} as never,
+      {} as never,
+      new Resource(),
+      {} as never,
+    )
     const res = response()
     await controller.post(
       { headers: { authorization: 'Bearer expired-or-revoked' } } as Request,
@@ -84,7 +96,13 @@ describe('MCP HTTP 生命周期', () => {
 
   test('正常完成与客户端断连只释放一次资源', async () => {
     const oauth = { token: jest.fn().mockResolvedValue({ id: 'u', clientId: 'c' }) }
-    const controller = new McpController(oauth as never, {} as never, {} as never, new Resource())
+    const controller = new McpController(
+      oauth as never,
+      {} as never,
+      {} as never,
+      new Resource(),
+      {} as never,
+    )
     const res = response()
     await controller.post(
       { headers: { authorization: 'Bearer valid' }, body: {} } as unknown as Request,
@@ -100,7 +118,13 @@ describe('MCP HTTP 生命周期', () => {
   test('处理异常时返回 JSON-RPC 错误并释放连接', async () => {
     const oauth = { token: jest.fn().mockResolvedValue({ id: 'u', clientId: 'c' }) }
     handleRequest.mockRejectedValueOnce(new Error('broken'))
-    const controller = new McpController(oauth as never, {} as never, {} as never, new Resource())
+    const controller = new McpController(
+      oauth as never,
+      {} as never,
+      {} as never,
+      new Resource(),
+      {} as never,
+    )
     const res = response()
     const spy = jest.spyOn(Logger, 'error').mockImplementation(() => {})
     try {

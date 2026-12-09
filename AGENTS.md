@@ -29,6 +29,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/server/src/modules/`：按业务领域组织 `auth`、`account`、`admin`、`core`、`device`、`oauth`、`mcp`。Controller 处理协议入口，Service/Repository 负责对应业务与持久化；相关领域逻辑留在本模块。
 - `apps/server/src/modules/device/`：设备身份、连接生命周期、工作区同步、RPC 路由和操作审计。
 - `apps/server/src/modules/mcp/`：MCP 协议入口和工具注册；按领域组织工具，使用统一的注册入口。
+- `apps/server/src/modules/task/`：Server 本地任务结果通知，独立于设备 RPC 和命令审计；只允许向当前账号有效绑定的渠道投递，正文不持久化。
 - `apps/server/src/infrastructure/database/`：Drizzle Schema、数据库连接、Store；迁移产物位于 `apps/server/drizzle/`。
 - `apps/website/`：Astro 独立静态官网，负责公开产品展示、文档、控制台和代码仓库导航；不承载后端业务。
 - `docs/`：VitePress 文档站，承载产品用法和部署说明。
@@ -36,7 +37,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/runtime/src/connection/`：管理 Server 连接及重连。
 - `apps/runtime/src/workspace/`：管理本机目录、Server 配置、工作区授权和基础 IO；各工具复用 IO 能力，并在所属领域处理权限、审批和操作语义。
 - `apps/runtime/src/requests/`：RPC 请求分发、审批策略、审批队列与资源核验。
-- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、验证通知、风险评估（`command/risk/`，领域规则位于 `rules/`）及执行后端（`command/execution/`）；风险规则不直接执行命令或处理审批。
+- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，领域规则位于 `rules/`）及执行后端（`command/execution/`）；风险规则不直接执行命令或处理审批。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
 - `packages/protocol/src/`：Server 与 Runtime 共享的操作定义、RPC 契约、Zod 校验和脱敏审计数据结构。不得放入某个应用独有的业务实现。
@@ -126,7 +127,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
    - `pnpm build`：验证全项目生产构建及文档构建。
 6. 最终验收必须针对实际交付的最终文件版本。验收期间发现问题应先修复，再重新按上述顺序验收；验收后如再次修改文件（包括自动修复、格式化或提交钩子产生的变更），必须重新验收，不得沿用修改前的检查结果。所有检查退出码均为 0 后才能认定验收通过。
 7. 数据库结构变更时按第二节第二条执行 `pnpm db:generate`，不得以最终验收代替迁移产物检查。
-8. 交付时报告实际修改文件、验证命令、退出状态及未验证事项。不得把命令超时或仅看到各模块日志完成描述成全项目退出码为 0；验收失败或未完成时应明确报告，不得声称全部通过。
+8. 交付时报告实际修改文件、验证命令、退出状态及未验证事项。AI 客户端在需要通过 RCM 交付任务结果时，使用 `task_report_result` 提交一次真实最终摘要；不要逐次报告中间操作，不得虚报未执行的验收。不得把命令超时或仅看到各模块日志完成描述成全项目退出码为 0；验收失败或未完成时应明确报告，不得声称全部通过。
 9. 未经用户明确要求，不执行 Git Commit、Push、部署、生产数据库迁移或清理用户已有修改。
 
 ## 四、文档范围与归属

@@ -10,7 +10,7 @@ import {
 import type { LocalCommand, LocalWorkspace } from '../../workspace/state'
 
 /** 内置任务共享名称及超时配置，不因包管理器不同而重复定义。 */
-export const builtinTasks = {
+const builtinTasks = {
   typecheck: { name: '类型检查', timeoutKey: 'typecheckTimeoutMs' },
   test: { name: '运行测试', timeoutKey: 'testTimeoutMs' },
   build: { name: '项目构建', timeoutKey: 'buildTimeoutMs' },
@@ -22,7 +22,7 @@ export const builtinTasks = {
 } as const
 
 /** 只允许固定的包管理器及项目脚本组合；Git 操作仍由独立工具处理。 */
-export const packageManagers = ['pnpm', 'npm', 'yarn', 'bun'] as const
+const packageManagers = ['pnpm', 'npm', 'yarn', 'bun'] as const
 const builtins: Record<string, LocalCommand> = {}
 const builtinTimeoutKeys: Record<string, keyof RuntimeSettings> = {}
 
@@ -57,15 +57,7 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     name = data.name,
     executable = data.executable,
     args = data.args,
-    timeoutMs = data.timeoutMs,
-    failureNotification = data.failureNotification
-  if (
-    failureNotification !== undefined &&
-    failureNotification !== 'auto' &&
-    failureNotification !== 'quiet' &&
-    failureNotification !== 'notify'
-  )
-    throw Error('命令失败通知方式无效')
+    timeoutMs = data.timeoutMs
   if (
     typeof id !== 'string' ||
     !/^[a-z][a-z0-9_-]{1,39}$/.test(id) ||
@@ -102,7 +94,6 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     executable: executable.trim(),
     args: [...args],
     ...(timeoutMs === undefined ? {} : { timeoutMs: timeoutMs as number }),
-    ...(failureNotification === undefined ? {} : { failureNotification }),
   }
 }
 

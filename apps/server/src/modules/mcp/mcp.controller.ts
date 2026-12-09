@@ -9,6 +9,7 @@ import { Store } from '../../infrastructure/database/store'
 import { Resource } from '../../infrastructure/resource/resource'
 import { DeviceHub } from '../device/device-hub'
 import { OAuthService } from '../oauth/oauth.service'
+import { TaskResultService } from '../task/task-result.service'
 
 import { registerMcpTools } from './mcp-tools'
 
@@ -20,6 +21,7 @@ export class McpController {
     private readonly hub: DeviceHub,
     private readonly store: Store,
     private readonly resource: Resource,
+    private readonly taskResults: TaskResultService,
   ) {}
 
   /** 当前采用无会话 HTTP 传输，GET 与 DELETE 不支持。 */
@@ -93,6 +95,7 @@ export class McpController {
         await this.oauth.tokenByHash(tokenHash)
       },
       this.resource,
+      this.taskResults,
     )
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     // 监听必须在处理请求前注册：同步结束的响应也要释放本次 MCP 资源。

@@ -47,7 +47,7 @@ OAuth 授权不等于开放整台电脑。实际操作仍受本机工作区授�
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | 交互式工具 | `file_preview`                                                                                                                             |
 | 只读工具   | `device_list`、`workspace_list`、`file_list`、`file_read`、`file_search`、`file_stat`、`git_diff`、`git_log`、`git_status`、`command_list` |
-| 可修改工具 | `file_write`、`file_delete`、`file_mkdir`、`file_move`、`git_add`、`git_commit`、`command_run`、`command_report_verification`              |
+| 可修改工具 | `file_write`、`file_delete`、`file_mkdir`、`file_move`、`git_add`、`git_commit`、`command_run`、`task_report_result`                       |
 
 工具数量及分类以客户端实际显示为准。「权限」标签可查看或调整 Claude 侧工具权限，但不能绕过 Runtime 的授权和审批。
 

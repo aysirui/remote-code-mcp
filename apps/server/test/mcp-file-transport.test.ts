@@ -19,6 +19,7 @@ import { Resource } from '../src/infrastructure/resource/resource'
 import { DeviceHub } from '../src/modules/device/device-hub'
 import { McpController } from '../src/modules/mcp/mcp.controller'
 import { OAuthService } from '../src/modules/oauth/oauth.service'
+import { TaskResultService } from '../src/modules/task/task-result.service'
 
 test('凭一次性地址分块传输原始字节，上传和下载领取时复查签发授权', async () => {
   const workspace = {
@@ -65,6 +66,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
         Resource,
         { provide: Store, useValue: store },
         { provide: DeviceHub, useValue: hub },
+        { provide: TaskResultService, useValue: { report: jest.fn() } },
         {
           provide: OAuthService,
           useValue: {

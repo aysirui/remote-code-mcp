@@ -23,8 +23,6 @@ export interface LocalCommand {
   args: string[]
   /** 本机登记命令的执行时限（1,000–1,200,000 毫秒）；不接受远程覆盖。 */
   timeoutMs?: number
-  /** 自动执行非零退出时的 Bot 通知方式；缺省或 auto 使用内置预设。 */
-  failureNotification?: 'auto' | 'quiet' | 'notify'
 }
 
 /** 本机工作区模型包含 root 绝对路径；该字段仅供 Runtime 使用，禁止同步至 Server。 */
@@ -223,6 +221,12 @@ export async function load(): Promise<Config> {
   const config: Config = JSON.parse(text)
   if (config.version !== 2) throw Error('Runtime 配置格式无效')
   activeServer(config)
+  // 旧版本的通知偏好已无业务含义；加载后自然清理，下次正常保存时落盘。
+  for (const workspace of config.workspaces) {
+    for (const command of workspace.commands ?? []) {
+      delete (command as LocalCommand & { failureNotification?: unknown }).failureNotification
+    }
+  }
   return config
 }
 

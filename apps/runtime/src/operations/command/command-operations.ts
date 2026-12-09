@@ -17,7 +17,6 @@ import { type LocalWorkspace, policyForOperation } from '../../workspace/state'
 
 import { commandDecision, commandFingerprint } from './command-policy'
 import { builtinCommandTimeoutKey } from './command-registry'
-import { isProjectVerification } from './command-verification'
 import { commandExecutionProvider } from './execution/provider'
 
 /** 未设置独立超时的登记项及临时命令默认执行 60 秒。 */
@@ -44,8 +43,8 @@ export class CommandResultError extends Error {
  * @param onExecution 执行前接收脱敏审计元数据，不包含命令输出
  * @param requestId 可选 RPC ID，仅用于关联本地命令日志
  * @param settings 当前工作区的有效执行配置
- * @param onExecutionInfo 接收通知分类、执行方式和实际耗时
- * @param notifyResult 已配置通知渠道时允许返回用于投递的完整命令
+ * @param onExecutionInfo 接收执行方式和实际耗时
+ * @param notifyResult 已配置通知渠道且经过审批时允许返回用于结算的完整命令
  * @returns 退出码、限长输出及供 RPC 层区分失败原因的超时状态
  */
 export async function runCheckedCommand(
@@ -108,10 +107,8 @@ export async function runCheckedCommand(
   const startedAt = Date.now()
   const mode =
     approvalResourceHash !== undefined ? 'approved' : source === 'temporary' ? 'automatic' : source
-  const verification = isProjectVerification(selected)
   logger.info('command.started', logContext)
-  // 启动失败、超时和异常终止均应提醒；常规验证的非零退出码留给调用方处理。
-  let notifyAutomaticFailure = true
+  // 普通执行结果留给调用方，人工审批结果用于结算原审批卡片。
   const result = await commandExecutionProvider
     .run({
       executable: selected.executable,
@@ -120,11 +117,6 @@ export async function runCheckedCommand(
       env,
       timeoutMs: effectiveTimeoutMs,
       outputLimitBytes: settings.commandOutputLimitBytes,
-    })
-    .then((result) => {
-      notifyAutomaticFailure =
-        result.timedOut || result.exitCode === null || (!verification && result.exitCode !== 0)
-      return result
     })
     .catch((cause: unknown) => {
       logger.error('command.start_failed', {
@@ -139,8 +131,7 @@ export async function runCheckedCommand(
       onExecutionInfo?.({
         mode,
         durationMs: Date.now() - startedAt,
-        ...(verification ? { verification } : {}),
-        ...(notifyResult && (mode === 'approved' || notifyAutomaticFailure)
+        ...(notifyResult && mode === 'approved'
           ? { commandText: formatApprovalCommand(selected.executable, selected.args) }
           : {}),
       }),

@@ -41,8 +41,7 @@ export function commandRequiresApproval(w: LocalWorkspace, input: unknown): bool
   return commandDecision(w, input).requiresApproval
 }
 
-/** 等待审批期间禁止替换实际命令；通知偏好不参与审批资源核验。 */
+/** 等待审批期间禁止替换实际命令。 */
 export function commandFingerprint(command: LocalCommand): string {
-  const { failureNotification: _notification, ...definition } = command
-  return createHash('sha256').update(JSON.stringify(definition)).digest('hex')
+  return createHash('sha256').update(JSON.stringify(command)).digest('hex')
 }

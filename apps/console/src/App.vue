@@ -47,7 +47,7 @@ const descriptions: Record<string, string> = {
   devices: '管理已绑定设备及其连接状态',
   workspaces: '查看 Runtime 同步的工作区权限与工具策略',
   connections: '连接 AI 客户端，管理持久授权',
-  'approval-channels': '绑定消息机器人，接收审批请求、命令执行结果和安全拦截通知',
+  'approval-channels': '绑定消息机器人，接收审批请求、安全拦截及任务结果通知',
   settings: '配置用户默认运行限制及工作区覆盖项',
   history: '追踪工具执行结果与耗时',
   'admin-users': '管理平台账户及访问状态',

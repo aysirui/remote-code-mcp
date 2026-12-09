@@ -149,26 +149,35 @@ Token 不写入 Runtime 配置，只对当前进程有效。每次启动重新�
 
 Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`requestId`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
 
-### 常规验证失败通知
+### 任务结果通知
 
-自动执行的常规验证命令返回非零退出码时，结果会返回 AI 客户端并记入操作记录，Bot 保持静默。Runtime 默认使用以下预设识别实际程序与参数。
+普通自动执行的命令和 Git 操作，无论成功、失败、启动失败、超时或重试，结果均直接返回 AI 客户端并记录必要的操作审计，Bot 不逐条推送。风险审批、安全拦截及人工审批的原卡结算仍独立生效。
 
-| 技术栈     | 内置预设示例                                                                                                          |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| JavaScript | pnpm、npm、Yarn、Bun 的内置项目任务，如 `pnpm --filter @scope/app run test`、`npm run lint`                           |
-| Java       | Maven 的测试与构建阶段，如 `mvn -q clean verify`，以及 Gradle 的测试与构建任务，如 `gradle :app:test`、`gradle build` |
-| Go         | `go test ./...`、`go vet ./...`、`go build ./...`                                                                     |
-| Python     | `pytest`、`python -m pytest`、`python -m unittest`、`ruff check`、`mypy`、`uv run pytest`                             |
+AI 客户端可在一项用户任务结束、部分完成、失败或明确中止后调用 `task_report_result`，向当前账号启用的 Bot 渠道发送一次实际结果摘要。无需提前创建任务，无需收集命令 requestId，也无需设备在线或拥有命令执行权限。Server 检查所有工作区均为当前账号有效授权，支持只读及跨工作区的任务。
 
-Maven 和 Gradle 的所有目标都属于预设时才会静默，`mvn test deploy` 与 `gradle test publish` 仍会通知失败。项目自有命令（如 `pnpm run test:unit` 或 `make verify`）可在 **本地工作区 → 添加自定义命令 → Bot 失败通知** 设为「静默普通失败」。已登记的命令可在其列表行直接调整为「按内置预设」「静默普通失败」或「通知普通失败」。调用方可使用登记 ID，或以同一程序和完整参数匹配该登记项。
+示例：
 
-这个本机设置仅影响自动执行后的非零退出通知。启动失败、超时、进程异常终止、安全拦截与人工审批的结果通知继续生效。
+```json
+{
+  "workspaceIds": ["已授权工作区 ID"],
+  "title": "修复渠道管理表单",
+  "status": "partial",
+  "summary": "表单绑定已修复，仍有验收未完成。",
+  "completed": ["修复表单绑定及相关回归问题"],
+  "checks": [
+    { "name": "类型检查", "status": "passed" },
+    { "name": "全量测试", "status": "failed", "detail": "存在待修复测试" },
+    { "name": "生产构建", "status": "skipped" }
+  ],
+  "issues": ["尚未完成全量验收，未部署"]
+}
+```
 
-### 最终验收通知
+任务状态为 `success`、`partial`、`failed` 或 `cancelled`，表示用户目标的完成情况，不由命令退出码自动推断。验收状态为 `passed`、`failed` 或 `skipped`；无需验收的分析类任务可省略 checks。报告必须忠实描述实际结果，Bot 明确标记来源为 AI 客户端，并非 Server 独立核验。报告不得包含原始日志、完整源码、凭据及敏感路径。
 
-AI 客户端可以用 `command_report_verification` 显式提交一轮最终验收。调用 `command_run` 后保存返回的 `requestId`，命令失败时从错误 JSON 中读取。完成验收及必要重试后，用相同的 `workspaceId` 和各步骤最后一次执行的 `requestIds` 提交一次，最多 20 条。修复后通过的步骤用通过的请求编号，尚未执行的步骤在交付说明中列明。
+每次最多 10 个工作区、10 项完成事项、15 项验收及 10 项遗留问题；渲染正文最多 2600 字符。过长报告返回 `TASK_REPORT_TOO_LONG`，应精简而非隐瞒验收结果。单个 Server 实例按账号每 5 分钟最多接收 10 份不同报告，重复提交相同报告返回 `duplicate` 及原投递状态；达到容量或频率限制返回 `TASK_REPORT_RATE_LIMITED`。正文不入库，去重仅在当前实例短期有效。
 
-Server 按当前账号、OAuth 客户端、工作区和设备核对请求编号，从操作记录读取结果。所有步骤通过时静默，仍有失败时向每个可用渠道安排一条汇总。同一组失败请求重复提交时去重。`queued` 表示已安排投递，实际送达取决于机器人渠道。普通命令调用无需提交验收报告。
+结果包含 reportId、总体投递状态及各渠道 deliveries。sent 表示渠道接受发送请求，不表示用户已读；partial 表示仅部分渠道确认接受，failed 表示没有确认接受的渠道，no_recipients 表示无可用渠道。单渠道无法确认投递（含 8 秒等待超时）返回 unknown，不自动重试，避免重复消息。设备离线仍可报告；如果 AI 客户端中断而未调用工具，Server 不会自行生成任务报告。
 
 ### Runtime 终端日志
 

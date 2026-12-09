@@ -132,7 +132,7 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
   }
 
   /**
-   * 本机管理界面登记固定命令及失败通知偏好。远程调用可以执行临时命令，但不能登记。
+   * 本机管理界面登记固定命令。远程调用可以执行临时命令，但不能登记。
    * 登记命令后重新核验待审批请求，云端授权不随登记项变更。
    */
   api.post('/workspaces/:id/commands', async (req, res) => {
@@ -154,28 +154,6 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       return res
         .status(400)
         .json({ error: error instanceof Error ? error.message : 'Invalid command' })
-    }
-  })
-
-  /** 仅更新已有命令的本机失败通知偏好，执行定义和待审批请求继续有效。 */
-  api.patch('/workspaces/:id/commands/:commandId', async (req, res) => {
-    try {
-      const workspace = config.workspaces.find((item) => item.id === req.params.id)
-      const commands = workspace?.commands
-      const command = commands?.find((item) => item.id === req.params.commandId)
-      if (!workspace || !commands || !command)
-        return res.status(404).json({ error: '自定义命令不存在' })
-      const failureNotification: unknown = req.body?.failureNotification
-      if (failureNotification === undefined) throw Error('请选择命令失败通知方式')
-      const next = validateLocalCommand({ ...command, failureNotification }, true)
-      workspace.commands = commands.map((item) => (item.id === command.id ? next : item))
-      await save(config)
-      events.publish('workspaces')
-      return res.json(next)
-    } catch (error: unknown) {
-      return res
-        .status(400)
-        .json({ error: error instanceof Error ? error.message : '更新通知失败' })
     }
   })
 

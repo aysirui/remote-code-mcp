@@ -3,9 +3,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Store } from '../../infrastructure/database/store'
 import type { Resource } from '../../infrastructure/resource/resource'
 import type { DeviceHub } from '../device/device-hub'
+import type { TaskResultService } from '../task/task-result.service'
 
 import { commandList } from './tools/command/list'
-import { commandReportVerification } from './tools/command/report-verification'
 import { commandRun } from './tools/command/run'
 import { deviceList } from './tools/device/list'
 import { fileDelete } from './tools/file/delete'
@@ -23,6 +23,7 @@ import { gitDiff } from './tools/git/diff'
 import { gitLog } from './tools/git/log'
 import { gitStatus } from './tools/git/status'
 import { register } from './tools/register'
+import { taskReportResult } from './tools/task/report-result'
 import { workspaceList } from './tools/workspace/list'
 
 /** 为当前用户与客户端注册工具，保留领取文件地址时的签发授权复查。 */
@@ -34,8 +35,9 @@ export function registerMcpTools(
   clientId: string,
   authorizeTransfer: () => Promise<void>,
   resource: Resource,
+  taskResults: TaskResultService,
 ) {
-  const context = { hub, store, userId, clientId, authorizeTransfer }
+  const context = { hub, store, userId, clientId, authorizeTransfer, taskResults }
   const { name, uri, mimeType, description, path } = filePreviewResource
   server.registerResource(name, uri, { mimeType, description }, async () => ({
     contents: [{ uri, mimeType, text: resource.text(path) }],
@@ -62,5 +64,5 @@ export function registerMcpTools(
 
   register(server, commandList, context)
   register(server, commandRun, context)
-  register(server, commandReportVerification, context)
+  register(server, taskReportResult, context)
 }

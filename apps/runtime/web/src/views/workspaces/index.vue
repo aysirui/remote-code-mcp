@@ -13,7 +13,6 @@ import {
 } from '@element-plus/icons-vue'
 
 import type { RuntimeContext } from '../../composables/use-runtime-console'
-import type { CommandView } from '../../types/runtime'
 
 const {
   status,
@@ -35,21 +34,11 @@ const {
   commandName,
   commandExecutable,
   commandArgs,
-  commandFailureNotification,
-  commandNotificationBusy,
   showCommandForm,
   addCommand,
-  updateCommandFailureNotification,
   deleteCommand,
   remove,
 } = inject<RuntimeContext>('runtime')!
-
-/** 自定义命令可继承语言预设，也可覆盖自动执行的普通失败通知方式。 */
-const commandNotificationOptions = [
-  { label: '按内置预设', value: 'auto' },
-  { label: '静默普通失败', value: 'quiet' },
-  { label: '通知普通失败', value: 'notify' },
-] as const
 
 const permissions = [
   { key: 'fileRead', name: '文件读取', description: '浏览、搜索、读取与预览' },
@@ -228,22 +217,6 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
               </span>
             </div>
             <div class="workspace-command-controls">
-              <el-select
-                :model-value="cmd.failureNotification ?? 'auto'"
-                :disabled="commandNotificationBusy.has(w.id)"
-                :aria-label="cmd.name + '的失败通知'"
-                size="small"
-                class="workspace-command-notification"
-                @change="
-                  (value: NonNullable<CommandView['failureNotification']>) =>
-                    updateCommandFailureNotification(w, cmd, value)
-                ">
-                <el-option
-                  v-for="option in commandNotificationOptions"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value" />
-              </el-select>
               <el-button text type="danger" size="small" @click="deleteCommand(w, cmd)">
                 移除
               </el-button>
@@ -275,19 +248,6 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       </el-form-item>
       <el-form-item label="固定参数（JSON 字符串数组）">
         <el-input v-model="commandArgs" type="textarea" :rows="3" placeholder='["--version"]' />
-      </el-form-item>
-      <el-form-item label="Bot 失败通知">
-        <el-select v-model="commandFailureNotification">
-          <el-option
-            v-for="option in commandNotificationOptions"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value" />
-        </el-select>
-        <div class="fine">
-          内置预设覆盖 JavaScript、Java、Go 和 Python
-          的常见验证命令。此设置仅影响自动执行后返回非零退出码的通知。
-        </div>
       </el-form-item>
       <div class="muted">
         不能配置 Shell
@@ -548,9 +508,6 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
-.workspace-command-notification {
-  width: 128px;
 }
 .workspace-command-row + .workspace-command-row {
   border-top: 1px solid #f0f2f6;

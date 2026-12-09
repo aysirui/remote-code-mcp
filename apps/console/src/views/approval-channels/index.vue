@@ -209,7 +209,7 @@ async function confirmUnbind(channel: ApprovalChannel) {
   const name = profiles[channel.channel].name
   try {
     await ElMessageBox.confirm(
-      `解除后，${name}将不再接收审批、命令执行结果和安全拦截通知，已发送的卡片也不能再审批。其他渠道和 Runtime 不受影响。`,
+      `解除后，${name}将不再接收审批、安全拦截及任务结果通知，已发送的卡片也不能再审批。其他渠道和 Runtime 不受影响。`,
       `解除${name}绑定？`,
       {
         type: 'warning',
@@ -251,7 +251,7 @@ async function confirmUnbind(channel: ApprovalChannel) {
         <div>
           <h2 id="channel-list-title" class="card-title">接收渠道</h2>
           <p>
-            可同时开启多个渠道，接收审批请求、命令执行结果及安全拦截。同一审批以第一个有效决定为准。
+            可同时开启多个渠道，接收审批请求、安全拦截及任务结果通知。同一审批以第一个有效决定为准。
           </p>
         </div>
         <el-tag effect="plain">{{ enabledCount }} 个已开启</el-tag>

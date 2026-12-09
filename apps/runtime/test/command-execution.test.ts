@@ -5,11 +5,7 @@ import path from 'node:path'
 import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
 
 import { COMMAND_TIMEOUT_MS, runCheckedCommand } from '../src/operations/command/command-operations'
-import {
-  commandDecision,
-  commandFingerprint,
-  commandRequiresApproval,
-} from '../src/operations/command/command-policy'
+import { commandDecision, commandRequiresApproval } from '../src/operations/command/command-policy'
 import {
   listCommands,
   resolveCommandRequest,
@@ -449,7 +445,7 @@ test('安全禁止的命令即使传入审批指纹也不能启动', async () =>
   expect(record).not.toHaveBeenCalled()
 })
 
-test('自动执行成功省略通知命令，其他命令失败时可用于通知', async () => {
+test('自动执行成功或失败均不返回完整通知命令', async () => {
   const w = workspace('allow')
   const audit = jest.fn()
   const info = jest.fn()
@@ -489,12 +485,11 @@ test('自动执行成功省略通知命令，其他命令失败时可用于通�
   expect(info).toHaveBeenLastCalledWith({
     mode: 'custom',
     durationMs: expect.any(Number),
-    commandText: expect.stringContaining('fail.cjs'),
   })
   expect(JSON.stringify(audit.mock.calls)).not.toContain('fail.cjs')
 })
 
-test('带筛选参数的项目测试失败时仍返回输出，超时才携带完整通知命令', async () => {
+test('普通项目测试失败或超时仍返回执行结果，不携带完整通知命令', async () => {
   const request: RpcRequest = {
     ...rpc({ executable: 'pnpm', args: ['--filter', '@rcm/runtime', 'run', 'test'] }),
     notifyApproval: true,
@@ -512,70 +507,19 @@ test('带筛选参数的项目测试失败时仍返回输出，超时才携带�
     })
     expect(info).toHaveBeenLastCalledWith({
       mode: 'automatic',
-      verification: true,
       durationMs: expect.any(Number),
     })
     await expect(
       execute(workspace(), request, undefined, undefined, undefined, info),
     ).rejects.toThrow('COMMAND_TIMEOUT')
-    expect(info).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        verification: true,
-        commandText: 'pnpm --filter @rcm/runtime run test',
-      }),
-    )
+    expect(info).toHaveBeenLastCalledWith({
+      mode: 'automatic',
+      durationMs: expect.any(Number),
+    })
   } finally {
     provider.mockRestore()
   }
 })
-
-test.each([
-  ['go', ['test', './...'], true, undefined],
-  ['go', ['install', './...'], false, undefined],
-  ['mvn', ['-q', 'clean', 'verify'], true, undefined],
-  ['mvn', ['test', 'deploy'], false, undefined],
-  ['gradle', [':app:test', '--no-daemon'], true, undefined],
-  ['gradle', ['test', 'publish'], false, undefined],
-  ['python3.12', ['-m', 'pytest', 'tests'], true, undefined],
-  ['python', ['-m', 'pip', 'install', 'pytest'], false, undefined],
-  ['uv', ['run', 'ruff', 'check', '.'], true, undefined],
-  ['pnpm', ['run', 'test:unit'], false, undefined],
-  ['go', ['test', './...'], false, 'notify'],
-] as const)(
-  '按实际调用区分 %s %j 的失败通知（预期静默 %s，配置 %s）',
-  async (executable, args, quiet, failureNotification) => {
-    const request: RpcRequest = { ...rpc({ executable, args }), notifyApproval: true }
-    const w = workspace()
-    if (failureNotification)
-      w.commands = [{ ...registered, executable, args: [...args], failureNotification }]
-    const provider = jest.spyOn(commandExecutionProvider, 'run').mockResolvedValueOnce({
-      exitCode: 1,
-      output: '验证未通过',
-      truncated: false,
-      timedOut: false,
-    })
-    const info = jest.fn()
-    try {
-      const decision = commandDecision(w, request.payload)
-      const resourceHash = decision.requiresApproval
-        ? commandFingerprint(decision.command)
-        : undefined
-      await expect(
-        execute(w, request, resourceHash, undefined, undefined, info),
-      ).rejects.toMatchObject({ message: 'COMMAND_EXIT_NONZERO', result: { exitCode: 1 } })
-      const execution = info.mock.lastCall?.[0]
-      if (quiet) {
-        expect(execution).toHaveProperty('verification', true)
-        if (!decision.requiresApproval) expect(execution).not.toHaveProperty('commandText')
-      } else {
-        expect(execution).not.toHaveProperty('verification')
-        expect(execution).toHaveProperty('commandText', expect.stringContaining(executable))
-      }
-    } finally {
-      provider.mockRestore()
-    }
-  },
-)
 
 test('完全允许仍强制审批动态代码和依赖工具，批准绑定本次参数', async () => {
   const w = workspace('allow')

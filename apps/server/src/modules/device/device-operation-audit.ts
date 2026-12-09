@@ -17,7 +17,7 @@ export async function recordDeviceOperation(
     status: 'success' | 'failed'
     durationMs: number
     errorCode?: string
-    /** 命令进程退出码，供最终验收报告查询。 */
+    /** 命令进程退出码，用于操作审计及故障排查。 */
     exitCode?: number | null
     commandAudit?: CommandAudit
   },

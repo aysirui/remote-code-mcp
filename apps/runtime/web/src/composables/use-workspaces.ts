@@ -25,8 +25,6 @@ export function useWorkspaces(
   const commandName = ref('')
   const commandExecutable = ref('')
   const commandArgs = ref('[]')
-  const commandFailureNotification = ref<NonNullable<CommandView['failureNotification']>>('auto')
-  const commandNotificationBusy = ref(new Set<string>())
 
   /** 独立切换当前服务器对本地工作区的授权，不影响其他服务器的授权记录。 */
   async function toggleWorkspaceAuthorization(workspace: WorkspaceView) {
@@ -161,7 +159,6 @@ export function useWorkspaces(
     commandName.value = ''
     commandExecutable.value = ''
     commandArgs.value = '[]'
-    commandFailureNotification.value = 'auto'
   }
 
   /** 保存本地固定命令定义；临时命令按权限及风险规则执行，不会自动登记。 */
@@ -177,33 +174,12 @@ export function useWorkspaces(
         name: commandName.value,
         executable: commandExecutable.value,
         args,
-        failureNotification: commandFailureNotification.value,
       })
       commandWorkspace.value = null
       await refresh()
       ElMessage.success('本地命令已添加')
     } catch (error: unknown) {
       reportError(error)
-    }
-  }
-
-  /** 修改登记命令的失败通知方式，工作区其他本地设置继续沿用。 */
-  async function updateCommandFailureNotification(
-    w: WorkspaceView,
-    command: CommandView,
-    failureNotification: NonNullable<CommandView['failureNotification']>,
-  ) {
-    if (commandNotificationBusy.value.has(w.id)) return
-    commandNotificationBusy.value.add(w.id)
-    try {
-      await api('workspaces/' + w.id + '/commands/' + encodeURIComponent(command.id), 'PATCH', {
-        failureNotification,
-      })
-      await refresh()
-    } catch (error: unknown) {
-      reportError(error)
-    } finally {
-      commandNotificationBusy.value.delete(w.id)
     }
   }
 
@@ -248,8 +224,6 @@ export function useWorkspaces(
     commandName,
     commandExecutable,
     commandArgs,
-    commandFailureNotification,
-    commandNotificationBusy,
     toggleWorkspaceAuthorization,
     toggleWorkspaceEnabled,
     openBrowse,
@@ -260,7 +234,6 @@ export function useWorkspaces(
     policyBusy,
     showCommandForm,
     addCommand,
-    updateCommandFailureNotification,
     deleteCommand,
     remove,
   }

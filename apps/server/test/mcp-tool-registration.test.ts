@@ -12,6 +12,7 @@ import type { DeviceHub } from '../src/modules/device/device-hub'
 import { DeviceRpcError } from '../src/modules/device/device-rpc-pending'
 import { registerMcpTools } from '../src/modules/mcp/mcp-tools'
 import { register } from '../src/modules/mcp/tools/register'
+import type { TaskResultService } from '../src/modules/task/task-result.service'
 
 describe('MCP 工具结果包装', () => {
   test.each(['文件正文\n', '正文中已有\n\nSHA-256: 文件原文\n', ''])(
@@ -20,6 +21,7 @@ describe('MCP 工具结果包装', () => {
       const registerTool = jest.fn()
       const context = {
         hub: {} as DeviceHub,
+        taskResults: {} as TaskResultService,
         store: {} as Store,
         userId: 'user-1',
         clientId: 'client-1',
@@ -61,14 +63,14 @@ describe('MCP 输出契约', () => {
   let server: McpServer
   let client: Client
   const execute = jest.fn()
-  const reportCommandVerification = jest.fn()
+  const reportTaskResult = jest.fn()
   const preview = jest.fn()
   const prepareFileTransfer = jest.fn()
   const where = jest.fn()
 
   beforeEach(async () => {
     execute.mockReset()
-    reportCommandVerification.mockReset()
+    reportTaskResult.mockReset()
     preview.mockReset()
     prepareFileTransfer.mockReset()
     where.mockReset()
@@ -76,7 +78,6 @@ describe('MCP 输出契约', () => {
     client = new Client({ name: 'rcm-test-client', version: '1.0.0' })
     const hub = {
       execute,
-      reportCommandVerification,
       runtimeSettings: async () => DEFAULT_SETTINGS,
       files: { readPreview: preview },
       prepareFileTransfer,
@@ -85,7 +86,9 @@ describe('MCP 输出契约', () => {
     const store = {
       db: { select: () => ({ from: () => ({ where }) }) },
     } as unknown as Store
-    registerMcpTools(server, hub, store, 'user-1', 'client-1', async () => {}, new Resource())
+    registerMcpTools(server, hub, store, 'user-1', 'client-1', async () => {}, new Resource(), {
+      report: reportTaskResult,
+    } as unknown as TaskResultService)
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)
@@ -108,7 +111,6 @@ describe('MCP 输出契约', () => {
         .map(({ name }) => name)
         .sort(),
     ).toEqual([
-      'command_report_verification',
       'command_run',
       'file_delete',
       'file_mkdir',
@@ -116,6 +118,7 @@ describe('MCP 输出契约', () => {
       'file_write',
       'git_add',
       'git_commit',
+      'task_report_result',
     ])
     const device = { id: 'device-1', name: '本机', status: 'active' }
     where.mockResolvedValueOnce([device])
@@ -505,26 +508,41 @@ describe('MCP 输出契约', () => {
     })
   })
 
-  test('最终验收工具接受真实请求编号，并拒绝调用方直接提交命令内容', async () => {
-    const requestIds = [randomUUID(), randomUUID()]
-    const args = { workspaceId: 'workspace-1', requestIds }
-    reportCommandVerification.mockResolvedValueOnce({ failedCount: 1, notification: 'queued' })
+  test('任务结果工具独立于命令 RPC，支持最终摘要并拒绝额外字段', async () => {
+    const args = {
+      workspaceIds: ['workspace-1'],
+      title: '修复代码',
+      status: 'partial',
+      summary: '修复完成，测试未通过',
+      checks: [{ name: '测试', status: 'failed' }],
+    }
+    const result = {
+      reportId: randomUUID(),
+      status: 'sent',
+      deliveries: [{ channel: 'dingtalk', status: 'sent' }],
+    }
+    reportTaskResult.mockResolvedValueOnce(result)
+    expect(await client.callTool({ name: 'task_report_result', arguments: args })).toMatchObject({
+      structuredContent: result,
+    })
+    expect(reportTaskResult).toHaveBeenCalledWith('user-1', 'client-1', args)
+    expect(execute).not.toHaveBeenCalled()
     expect(
-      await client.callTool({ name: 'command_report_verification', arguments: args }),
-    ).toMatchObject({
-      structuredContent: { failedCount: 1, notification: 'queued' },
-    })
-    expect(reportCommandVerification).toHaveBeenCalledWith(
-      'user-1',
-      'client-1',
-      'workspace-1',
-      requestIds,
-    )
-    const invalid = await client.callTool({
-      name: 'command_report_verification',
-      arguments: { ...args, output: '伪造的执行结果' },
-    })
-    expect(invalid.isError).toBe(true)
-    expect(reportCommandVerification).toHaveBeenCalledTimes(1)
+      (
+        await client.callTool({
+          name: 'task_report_result',
+          arguments: { ...args, output: '不允许原始日志' },
+        })
+      ).isError,
+    ).toBe(true)
+    expect(
+      (
+        await client.callTool({
+          name: 'task_report_result',
+          arguments: { ...args, checks: [{ name: '测试', status: 'unknown' }] },
+        })
+      ).isError,
+    ).toBe(true)
+    expect(reportTaskResult).toHaveBeenCalledTimes(1)
   })
 })

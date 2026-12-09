@@ -244,8 +244,6 @@ export function formatApprovalCommand(executable: string, args: readonly string[
 export const CommandExecutionInfoSchema = z.object({
   mode: z.enum(['builtin', 'custom', 'automatic', 'approved']),
   durationMs: z.number().int().nonnegative(),
-  /** Runtime 按实际程序与参数识别的常规项目验证，仅用于结果通知。 */
-  verification: z.literal(true).optional().describe('实际执行的是常规项目验证命令'),
   /** 仅启用通知时返回实际完整命令，不进入工具结果、审计或 Server 日志。 */
   commandText: z.string().max(62000).optional(),
   /** Runtime 的固定风险规则原因，仅用于临时拦截通知。 */

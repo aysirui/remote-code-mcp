@@ -553,37 +553,24 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
     await this.deliverOperationResult(manager, recipient, title, body, original)
   }
 
-  /** 每个绑定渠道接收一条验收失败汇总，内容来自脱敏审计和结构化退出状态。 */
-  async notifyCommandVerification(
+  /** 任务报告使用当前绑定的私聊文本渠道，不持久化正文，不对不确定的投递自动重试。 */
+  async notifyTaskResult(
     recipient: ApprovalRecipient,
-    notice: {
-      deviceName: string
-      workspaceName: string
-      /** 已核对归属的失败步骤，顺序与验收报告一致。 */
-      failures: Array<{
-        requestId: string
-        commandSummary: string | null
-        errorCode: string | null
-        exitCode: number | null
-      }>
-    },
-  ) {
+    title: string,
+    body: string,
+  ): Promise<boolean> {
     const manager = this.manager
-    if (!manager || !(await this.isCurrent(recipient))) return
-    const clean = (value: string) => value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
-    const body = [
-      `设备：${clean(notice.deviceName)}`,
-      `工作区：${clean(notice.workspaceName)}`,
-      `失败步骤：${notice.failures.length}`,
-      ...notice.failures.map(({ requestId, commandSummary, errorCode, exitCode }) => {
-        const code = errorCode ? ` · ${errorCode}` : ''
-        const exit = exitCode === null ? '' : ` · 退出码 ${exitCode}`
-        const command = commandSummary ? clean(commandSummary) : '命令未启动或无命令摘要'
-        const summary = command.length > 80 ? command.slice(0, 79) + '…' : command
-        return `[${requestId.slice(0, 8)}] ${summary}${code}${exit}`
-      }),
-    ].join('\n')
-    await this.deliverOperationResult(manager, recipient, 'RCM 最终验收未通过', body)
+    if (
+      !manager ||
+      !manager.get(recipient.channel)?.isConnected() ||
+      !(await this.isCurrent(recipient))
+    )
+      return false
+    await manager.messages.send(
+      { botId: recipient.channel, userId: recipient.platformUserId },
+      `${title}\n${body}`,
+    )
+    return true
   }
 
   /** Git 结果只展示实际提交元数据与失败原因，不发送 Diff 或 Git 输出。 */

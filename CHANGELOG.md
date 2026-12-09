@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/aysirui/remote-code-mcp/compare/v0.11.0...v0.11.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **console:** 修复 Docker 构建时无法解析 @rcm/protocol 的问题 ([0f5dbf6](https://github.com/aysirui/remote-code-mcp/commit/0f5dbf6309ca3f36cbae232c3d05c8a56277bb5b))
+
 ## [0.11.0](https://github.com/aysirui/remote-code-mcp/compare/v0.10.1...v0.11.0) (2026-12-09)
 
 

@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import {
   COMMAND_MAX_TIMEOUT_MS,
   type CommandAudit,
@@ -36,7 +38,7 @@ export class CommandResultError extends Error {
 /**
  * 以 Runtime 账号权限执行通过本地策略的命令，不提供 OS 隔离。
  *
- * @param w 已授权的本地工作区，命令工作目录固定为其真实根目录
+ * @param w 已授权的本地工作区，命令工作目录为真实根目录或已核验的单个子项目目录
  * @param input 登记命令 ID 或临时程序及参数
  * @param approvalResourceHash 本机审批生成的命令指纹，不接受远程传入
  * @param timeoutMs 内部测试可覆盖超时；生产优先使用本机登记项的 timeoutMs
@@ -60,10 +62,13 @@ export async function runCheckedCommand(
 ) {
   if (!w.enabled) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
-  const { command: selected, requiresApproval, source } = commandDecision(w, input)
+  const root = await resolveSafe(w, '.')
+  const decision = commandDecision(w, input)
+  const { command: selected, requiresApproval, source, target } = decision
+  const cwd = target.cwd ?? root
   if (
     (requiresApproval || approvalResourceHash !== undefined) &&
-    approvalResourceHash !== commandFingerprint(selected)
+    approvalResourceHash !== commandFingerprint(decision)
   )
     throw Error('COMMAND_APPROVAL_REQUIRED')
   // 内置命令使用 Console 配置，自定义登记命令仍优先尊重本机显式超时。
@@ -78,11 +83,14 @@ export async function runCheckedCommand(
     effectiveTimeoutMs > COMMAND_MAX_TIMEOUT_MS
   )
     throw Error('INVALID_COMMAND_TIMEOUT')
-  const root = await resolveSafe(w, '.')
   // 只向命令传递必要的运行环境变量，避免继承 Runtime 的凭据及代理等敏感配置。
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH,
-    Path: process.env.Path,
+    [process.platform === 'win32' ? 'Path' : 'PATH']: [
+      ...(target.binPaths ?? []),
+      process.env.PATH ?? process.env.Path ?? '',
+    ]
+      .filter(Boolean)
+      .join(path.delimiter),
     SystemRoot: process.env.SystemRoot,
     TEMP: process.env.TEMP,
     TMP: process.env.TMP,
@@ -100,8 +108,12 @@ export async function runCheckedCommand(
       id: 'command' in input ? input.command : undefined,
       executable: selected.executable,
       args: selected.args,
-      cwd: root,
+      cwd,
       timeoutMs: effectiveTimeoutMs,
+      resolvedExecutable: target.executable,
+      resolvedArgs: target.args,
+      risk: decision.risk,
+      findings: decision.findings,
     },
   }
   const startedAt = Date.now()
@@ -111,9 +123,9 @@ export async function runCheckedCommand(
   // 普通执行结果留给调用方，人工审批结果用于结算原审批卡片。
   const result = await commandExecutionProvider
     .run({
-      executable: selected.executable,
-      args: selected.args,
-      cwd: root,
+      executable: target.executable,
+      args: target.args,
+      cwd,
       env,
       timeoutMs: effectiveTimeoutMs,
       outputLimitBytes: settings.commandOutputLimitBytes,

@@ -12,6 +12,7 @@ import {
   validateLocalCommand,
 } from '../src/operations/command/command-registry'
 import { commandExecutionProvider } from '../src/operations/command/execution/provider'
+import { resolvePathProgram } from '../src/operations/command/risk/context/executable-resolver'
 import { execute } from '../src/operations/executors'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
@@ -45,6 +46,38 @@ beforeEach(async () => {
   // 使用规范化的授权根目录，使审批预览与执行目录一致。
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-command-')))
   await fs.writeFile(path.join(root, 'registered.cjs'), 'process.stdout.write("registered-ok")')
+  await fs.writeFile(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      name: 'fixture',
+      scripts: Object.fromEntries(
+        [
+          'build',
+          'lint',
+          'lint:fix',
+          'format',
+          'format:check',
+          'test',
+          'check',
+          'typecheck',
+          'dev',
+        ].map((name) => [name, 'node registered.cjs']),
+      ),
+      workspaces: ['packages/*'],
+    }),
+  )
+  for (const name of ['runtime', 'publish']) {
+    const child = path.join(root, 'packages', name)
+    await fs.mkdir(child, { recursive: true })
+    await fs.writeFile(
+      path.join(child, 'package.json'),
+      JSON.stringify({
+        name: name === 'runtime' ? '@rcm/runtime' : 'publish',
+        scripts: { lint: 'node check.cjs', test: 'node check.cjs' },
+      }),
+    )
+    await fs.writeFile(path.join(child, 'check.cjs'), 'process.stdout.write("ok")')
+  }
 })
 afterEach(async () => {
   jest.useRealTimers()
@@ -203,7 +236,7 @@ test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', 
       args: ['run', task],
       timeoutMs: task.startsWith('format') ? 120_000 : 600_000,
     })
-    expect(commandRequiresApproval(w, { command })).toBe(false)
+    expect(commandRequiresApproval(w, { command })).toBe(!resolvePathProgram(executable, root))
     expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
     expect(
       commandDecision(workspace('approval'), { executable, args: ['run', task] }),
@@ -375,7 +408,9 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
     { executable: 'curl', args: ['--version'] },
   ]
   for (const input of operations) {
-    expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(false)
+    expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(
+      !resolvePathProgram(input.executable, root),
+    )
     expect(commandDecision(workspace('approval'), input).requiresApproval).toBe(true)
   }
 })
@@ -550,7 +585,7 @@ test('完全允许仍强制审批动态代码和依赖工具，批准绑定本�
 test.each([
   ['npm', ['exec', '--no', '--', 'eslint', '--ext', '.vue', 'src/views/openapi'], 'unknown'],
   ['pnpm', ['exec', 'eslint', 'src'], 'unknown'],
-  ['npx', ['eslint', 'src'], 'unknown'],
+  ['npx', ['eslint', 'src'], 'high'],
   ['node', ['app.js', '--eval', 'text'], 'unknown'],
   ['python3', ['-W', 'ignore', 'app.py', '-c'], 'unknown'],
   ['custom-tool', ['--version'], 'unknown'],
@@ -574,11 +609,11 @@ test('规则优先级保留动态代码、路径边界及明确禁止行为', ()
     requiresApproval: true,
   })
   expect(commandDecision(w, { executable: 'bun', args: ['run', 'lint'] })).toMatchObject({
-    risk: { level: 'normal' },
-    requiresApproval: false,
+    risk: { level: resolvePathProgram('bun', root) ? 'normal' : 'unknown' },
+    requiresApproval: !resolvePathProgram('bun', root),
   })
   expect(commandDecision(w, { executable: 'NODE.EXE', args: ['--version'] })).toMatchObject({
-    risk: { level: 'normal' },
+    risk: { level: resolvePathProgram('NODE.EXE', root) ? 'normal' : 'unknown' },
   })
   // 参数看起来像其他命令的关键词时，不改变实际子命令的风险。
   expect(

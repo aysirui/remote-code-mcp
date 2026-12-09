@@ -37,7 +37,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/runtime/src/connection/`：管理 Server 连接及重连。
 - `apps/runtime/src/workspace/`：管理本机目录、Server 配置、工作区授权和基础 IO；各工具复用 IO 能力，并在所属领域处理权限、审批和操作语义。
 - `apps/runtime/src/requests/`：RPC 请求分发、审批策略、审批队列与资源核验。
-- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，领域规则位于 `rules/`）及执行后端（`command/execution/`）；风险规则不直接执行命令或处理审批。
+- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，`analysis/` 解析命令与脚本，`context/` 读取本地项目及程序来源，`profiles/` 管理开发工具行为，`rules/` 定义安全边界）及执行后端（`command/execution/`）；通用语法解析优先使用成熟解析库，业务模块只负责语义适配、风险决策及权限边界，不重复实现 Shell 分词器；风险规则不直接执行命令或处理审批；分析不得运行探测命令，无法确认的行为须审批；实际固定工具入口和审批资源指纹必须与分析结果一致。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
 - `packages/protocol/src/`：Server 与 Runtime 共享的操作定义、RPC 契约、Zod 校验和脱敏审计数据结构。不得放入某个应用独有的业务实现。

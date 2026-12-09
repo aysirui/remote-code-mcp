@@ -151,6 +151,9 @@ importers:
       '@rcm/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@yarnpkg/parsers':
+        specifier: 3.1.0
+        version: 3.1.0
       axios:
         specifier: 'catalog:'
         version: 1.21.0(debug@4.4.3)
@@ -2758,6 +2761,10 @@ packages:
 
   '@wecom/aibot-node-sdk@1.0.7':
     resolution: {integrity: sha512-51w+sTqunry6GD3HFvmuh0gArMSJDFE418vyvR1wMJHj1N6DaFuGD3HuaY2fazZs3mb9FWeQFX3+vU5t0Qhwmw==}
+
+  '@yarnpkg/parsers@3.1.0':
+    resolution: {integrity: sha512-WoxUM/Be4hfsX06FxsvpGgfYqwgivMV7/Ol7aFuSfSmY6rRaiju4QxOEe9RUS0iYcSHWl5i9AhB1cMoE0p+XiA==}
+    engines: {node: '>=18.12.0'}
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -8123,6 +8130,11 @@ snapshots:
       - debug
       - supports-color
       - utf-8-validate
+
+  '@yarnpkg/parsers@3.1.0':
+    dependencies:
+      js-yaml: 4.3.2
+      tslib: 2.9.1
 
   accepts@2.0.0:
     dependencies:

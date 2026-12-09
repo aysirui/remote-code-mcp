@@ -82,7 +82,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       <el-button type="primary" :icon="Plus" @click="showAdd = true">添加项目</el-button>
     </header>
     <p class="workspace-description">
-      五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认，完全允许-自动执行正常操作。风险不确定或较高的命令仍须审批，安全禁止规则始终生效。
+      五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认，完全允许-自动执行正常操作。已识别且来源可核验的常规开发命令可自动执行；风险不确定或较高的命令仍须审批，安全禁止规则始终生效。
     </p>
 
     <el-empty v-if="!workspaces.length" description="尚未添加本地工作区" />

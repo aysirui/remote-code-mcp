@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import path from 'node:path'
 
 import {
   type ApprovalEvent,
@@ -169,18 +170,22 @@ export class WriteApprovalQueue {
         : '删除文件或空目录（不可撤销）'
       externalDetails = `路径：${payload.path}\n${preview}\n影响项数：${itemCount}`
     } else if (req.operation === 'command.run') {
-      const { command: selected, registered, risk } = commandDecision(workspace, req.payload)
-      resourceHash = commandFingerprint(selected)
+      const decision = commandDecision(workspace, req.payload)
+      const { command: selected, registered, risk } = decision
+      resourceHash = commandFingerprint(decision)
       const text = formatApprovalCommand(selected.executable, selected.args)
       const reason =
         risk.level === 'normal'
           ? '工作区策略要求人工确认'
           : `${risk.level === 'high' ? '高风险' : '风险不确定'}：${risk.reason}（${risk.ruleId}）`
-      command = { text, cwd: workspace.root, registered, reason }
+      const cwd = decision.target.cwd ?? workspace.root
+      command = { text, cwd, registered, reason }
       // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
       externalDetails = [
         `完整命令：${text}`,
-        '工作目录：工作区根目录',
+        cwd === workspace.root
+          ? '工作目录：工作区根目录'
+          : '工作目录：工作区内 ' + path.relative(workspace.root, cwd).split(path.sep).join('/'),
         ...(!registered ? ['授权范围：仅本次，不会登记到命令列表。'] : []),
         `审批原因：${reason}`,
       ].join('\n')

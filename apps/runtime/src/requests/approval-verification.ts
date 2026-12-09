@@ -3,8 +3,7 @@ import fs from 'node:fs/promises'
 
 import { type RpcRequest, ToolInputs } from '@rcm/protocol'
 
-import { commandFingerprint } from '../operations/command/command-policy'
-import { resolveCommandRequest } from '../operations/command/command-registry'
+import { commandDecision, commandFingerprint } from '../operations/command/command-policy'
 import { inspectDeleteTarget } from '../operations/file/file-operations'
 import { gitApprovalContext } from '../operations/git/git-operations'
 import { resolveSafe } from '../workspace/path-safety'
@@ -44,7 +43,7 @@ export async function verifyApprovalResource(
       await inspectDeleteTarget(await resolveSafe(workspace, payload.path), req.settings)
     ).fingerprint
   } else if (req.operation === 'command.run') {
-    currentHash = commandFingerprint(resolveCommandRequest(workspace, req.payload).command)
+    currentHash = commandFingerprint(commandDecision(workspace, req.payload))
   } else if (req.operation === 'file.move') {
     currentHash = await fileApprovalFingerprint(
       workspace,

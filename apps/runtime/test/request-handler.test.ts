@@ -635,6 +635,11 @@ test.each([
   [{ exitCode: 0, timedOut: true }, 'COMMAND_TIMEOUT'],
 ] as const)('区分已启动的命令失败并保留部分结果：%s => %s', async (state, code) => {
   const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true)
+  await writeFile(
+    path.join(dir, 'package.json'),
+    JSON.stringify({ scripts: { build: 'node build.cjs' } }),
+  )
+  await writeFile(path.join(dir, 'build.cjs'), 'process.stdout.write("fixture")')
   const args = ['run', 'build', '--token', 'private-argument']
   context.config.workspaces[0].commands = [
     { id: 'build-local', name: '本机构建', executable: 'pnpm', args, timeoutMs: 120_000 },
@@ -676,6 +681,11 @@ test.each([
 })
 
 test('命令启动失败在本地记录原始原因，RPC 只返回稳定错误码', async () => {
+  await writeFile(
+    path.join(dir, 'package.json'),
+    JSON.stringify({ scripts: { build: 'node build.cjs' } }),
+  )
+  await writeFile(path.join(dir, 'build.cjs'), 'process.stdout.write("fixture")')
   const debug = jest.spyOn(logger, 'debug').mockImplementation(() => undefined)
   const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true)
   const provider = jest

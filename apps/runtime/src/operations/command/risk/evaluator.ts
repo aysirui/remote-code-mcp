@@ -1,5 +1,6 @@
 import type { LocalCommand } from '../../../workspace/state'
 
+import { analyzeCommand, type CommandAnalysis, strongest } from './analysis/command-analyzer'
 import { normalizeCommand } from './normalize'
 import { evaluateDevelopmentRisk } from './rules/development'
 import { evaluateFilesystemRisk } from './rules/filesystem'
@@ -19,14 +20,14 @@ const rules: readonly CommandRiskRule[] = [
   evaluateDevelopmentRisk,
 ]
 
-/** 统一风险入口：明确禁止优先，其余取首个具体领域结果；未识别行为须审批。 */
-export function evaluateCommandRisk(command: LocalCommand, registered: boolean): CommandRisk {
+/** 静态风险入口：明确禁止优先，其他匹配结果按最高风险合并；未识别行为须审批。 */
+function evaluateStaticRisk(command: LocalCommand, registered: boolean): CommandRisk {
   const context = normalizeCommand(command, registered)
-  let matched: CommandRisk | undefined
+  const matches: CommandRisk[] = []
   for (const rule of rules) {
     const result = rule(context)
     if (result?.level === 'critical') return result
-    matched ??= result
+    if (result) matches.push(result)
   }
   // 临时命令不能指定路径，本机登记的固定路径仍需通过所有领域规则。
   if (!registered && /[\\/]/.test(context.executable))
@@ -35,5 +36,29 @@ export function evaluateCommandRisk(command: LocalCommand, registered: boolean):
       'UNREGISTERED_EXECUTABLE_PATH',
       '临时命令仅支持程序名，固定程序路径须由本机登记',
     )
-  return matched ?? risk('unknown', 'UNRECOGNIZED_COMMAND', '无法确定该命令的实际行为，须人工确认')
+  return matches.length
+    ? strongest(...matches)
+    : risk('unknown', 'UNRECOGNIZED_COMMAND', '无法确定该命令的实际行为，须人工确认')
+}
+
+/** 本地登记只做静态边界校验；实际执行前必须结合工作区上下文。 */
+export function evaluateCommandRisk(command: LocalCommand, registered: boolean): CommandRisk {
+  return evaluateStaticRisk(command, registered)
+}
+
+/** 风险及实际执行计划由同一次本机分析产生；分析证据供审批与执行复核。 */
+export function assessCommandRisk(
+  command: LocalCommand,
+  registered: boolean,
+  root: string,
+): CommandAnalysis {
+  const staticRisk = evaluateStaticRisk(command, registered)
+  if (staticRisk.level === 'critical')
+    return {
+      risk: staticRisk,
+      target: { executable: command.executable, args: command.args },
+      evidence: [],
+      findings: [staticRisk],
+    }
+  return analyzeCommand(command, registered, root, evaluateStaticRisk)
 }

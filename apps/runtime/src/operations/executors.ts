@@ -149,8 +149,8 @@ export async function validateOperationSafety(w: LocalWorkspace, req: RpcRequest
       ToolInputs['command.list'].parse(req.payload)
       return
     case 'command.run': {
-      commandRequiresApproval(w, req.payload)
       await resolveSafe(w, '.')
+      commandRequiresApproval(w, req.payload)
       return
     }
   }

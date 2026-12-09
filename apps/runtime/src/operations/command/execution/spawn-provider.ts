@@ -2,44 +2,15 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { StringDecoder } from 'node:string_decoder'
 
+import type {
+  CommandExecutionCapabilities,
+  CommandExecutionProvider,
+  CommandExecutionRequest,
+  CommandExecutionResult,
+} from './types'
+
 /** 保留参数数组语义，并处理 Windows 的 pnpm.cmd 等命令启动器。 */
 const spawnCommand = createRequire(__filename)('cross-spawn') as typeof spawn
-
-/** Command 执行请求仅由 Runtime 内部构造，不直接接收远程 MCP 入参。 */
-export interface CommandExecutionRequest {
-  executable: string
-  args: string[]
-  cwd: string
-  env: NodeJS.ProcessEnv
-  timeoutMs: number
-  outputLimitBytes: number
-}
-
-/** 执行结果只返回有限长度的合并输出，不暴露子进程对象或本地运行环境。 */
-export interface CommandExecutionResult {
-  /** 进程退出码，信号终止或无法取得退出码时为 null。 */
-  exitCode: number | null
-  /** 已收集的标准输出和标准错误，UTF-8 字节数不超过请求上限。 */
-  output: string
-  /** 输出是否因大小限制而截断。 */
-  truncated: boolean
-  /** 进程是否在执行时限内未退出；优先于退出码解释结果。 */
-  timedOut: boolean
-}
-
-/** 能力声明明确区分进程管理与真正的 OS 隔离，避免将普通 spawn 误报为沙箱。 */
-export interface CommandExecutionCapabilities {
-  processTreeTermination: 'best-effort'
-  filesystemIsolation: false
-  networkIsolation: false
-  resourceLimits: false
-}
-
-/** 执行后端接口为后续接入 OS 沙箱保留边界；当前实现仍是普通子进程执行。 */
-export interface CommandExecutionProvider {
-  readonly capabilities: CommandExecutionCapabilities
-  run(request: CommandExecutionRequest): Promise<CommandExecutionResult>
-}
 
 /**
  * 尽力终止命令及其子进程。
@@ -151,7 +122,3 @@ export class SpawnCommandExecutionProvider implements CommandExecutionProvider {
     })
   }
 }
-
-/** 默认在本机运行；此能力不承诺文件、网络或资源隔离。 */
-export const commandExecutionProvider: CommandExecutionProvider =
-  new SpawnCommandExecutionProvider()

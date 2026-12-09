@@ -31,7 +31,7 @@ import {
 
 import { LocalEvents } from '../src/local/local-events'
 import { logger } from '../src/logger'
-import { commandExecutionProvider } from '../src/operations/command/command-provider'
+import { commandExecutionProvider } from '../src/operations/command/execution/provider'
 import { handleGatewayMessage, type RequestContext } from '../src/requests/request-handler'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
 import { activeServer, addServer, authorizeWorkspace, type Config } from '../src/workspace/state'

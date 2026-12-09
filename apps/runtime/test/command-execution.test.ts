@@ -4,16 +4,18 @@ import path from 'node:path'
 
 import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
 
+import { COMMAND_TIMEOUT_MS, runCheckedCommand } from '../src/operations/command/command-operations'
 import {
-  COMMAND_TIMEOUT_MS,
   commandDecision,
+  commandFingerprint,
   commandRequiresApproval,
+} from '../src/operations/command/command-policy'
+import {
   listCommands,
   resolveCommandRequest,
-  runCheckedCommand,
   validateLocalCommand,
-} from '../src/operations/command/command-operations'
-import { commandExecutionProvider } from '../src/operations/command/command-provider'
+} from '../src/operations/command/command-registry'
+import { commandExecutionProvider } from '../src/operations/command/execution/provider'
 import { execute } from '../src/operations/executors'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
@@ -178,10 +180,13 @@ test('命令 ID 与临时程序参数互斥，不允许悄悄覆盖固定参数�
   })
 })
 
-test('本地登记的动态代码也被拒绝', () => {
+test('本地登记的动态代码也须逐次审批', () => {
   const w = workspace()
   w.commands = [{ ...registered, args: ['-e', '1+1'] }]
-  expect(() => commandDecision(w, { command: registered.id })).toThrow('COMMAND_SAFETY_DENIED')
+  expect(commandDecision(w, { command: registered.id })).toMatchObject({
+    risk: { level: 'unknown' },
+    requiresApproval: true,
+  })
 })
 
 test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', (executable) => {
@@ -333,16 +338,19 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
     commandDecision(workspace('approval'), { executable: 'pnpm', args: ['run', 'test', '--watch'] })
       .requiresApproval,
   ).toBe(true)
-  expect(() =>
+  expect(
     commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] }),
-  ).toThrow('COMMAND_SAFETY_DENIED')
+  ).toMatchObject({ risk: { level: 'unknown' }, requiresApproval: true })
   for (const policy of ['approval', 'allow'] as const) {
     const w = workspace(policy)
     w.commands = [
       ...w.commands!,
       { id: 'risk', name: '高风险', executable: 'chmod', args: ['600', 'demo.txt'] },
     ]
-    expect(() => commandDecision(w, { command: 'risk' })).toThrow('COMMAND_SAFETY_DENIED')
+    expect(commandDecision(w, { command: 'risk' })).toMatchObject({
+      risk: { level: 'high' },
+      requiresApproval: true,
+    })
     expect(() => commandDecision(w, { executable: 'rm', args: ['-rf', '/'] })).toThrow(
       'COMMAND_SAFETY_DENIED',
     )
@@ -351,6 +359,9 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
     )
     w.commands.push({ id: 'blocked', name: '危险登记项', executable: 'rm', args: ['-rf', '/'] })
     expect(() => commandDecision(w, { command: 'blocked' })).toThrow('COMMAND_SAFETY_DENIED')
+    expect(() => commandDecision(w, { executable: 'chmod', args: ['-R', '777', '/'] })).toThrow(
+      'COMMAND_SAFETY_DENIED',
+    )
   }
 })
 
@@ -363,12 +374,8 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
     { executable: 'icacls', args: ['example.txt', '/verify'] },
     { executable: 'sc', args: ['query', 'example'] },
     { executable: 'node', args: ['--check', 'app.js'] },
-    { executable: 'node', args: ['app.js', '--eval', '-p', 'a|b&c'] },
-    { executable: 'python3', args: ['-W', 'ignore', 'app.py', '-c'] },
     { executable: 'python3', args: ['-m', 'pytest', '-p', 'plugin'] },
     { executable: 'npm', args: ['config', 'get', 'registry'] },
-    { executable: 'npm', args: ['run', 'config', '--', 'publish'] },
-    { executable: 'pnpm', args: ['--filter', 'publish', 'run', 'exec'] },
     { executable: 'curl', args: ['--version'] },
   ]
   for (const input of operations) {
@@ -377,7 +384,7 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
   }
 })
 
-test('直接动态执行、外部命令启动、配置写入和系统变更仍拒绝', () => {
+test('动态执行、外部工具、配置写入和服务变更在 allow 下仍须审批', () => {
   const operations = [
     { executable: 'node', args: ['--input-type', 'module', '--eval', '1 + 1'] },
     { executable: 'python3', args: ['-W', 'ignore', '-Ic', 'print(1)'] },
@@ -393,8 +400,11 @@ test('直接动态执行、外部命令启动、配置写入和系统变更仍�
     { executable: 'sc', args: ['stop', 'example'] },
   ]
   for (const input of operations) {
-    expect(() => commandDecision(workspace('approval'), input)).toThrow('COMMAND_SAFETY_DENIED')
-    expect(() => commandDecision(workspace('allow'), input)).toThrow('COMMAND_SAFETY_DENIED')
+    for (const policy of ['approval', 'allow'] as const) {
+      expect(commandDecision(workspace(policy), input)).toMatchObject({ requiresApproval: true })
+      expect(commandDecision(workspace(policy), input).risk.level).toMatch(/^(unknown|high)$/)
+    }
+    expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
   }
 })
 
@@ -404,13 +414,13 @@ test('执行器将脚本参数中的命令关键词和符号按原字符串传�
     'process.stdout.write(JSON.stringify(process.argv.slice(2)))',
   )
   const scriptArgs = ['-p', 'config', 'a|b&c']
-  const result = await execute(
-    workspace(),
-    rpc({
-      executable: 'node',
-      args: ['arguments.cjs', ...scriptArgs],
-    }),
-  )
+  const w = workspace()
+  const request = rpc({ executable: 'node', args: ['arguments.cjs', ...scriptArgs] })
+  const queue = new WriteApprovalQueue()
+  const pending = queue.request(request, w)
+  queue.answer(queue.list()[0].id, true)
+  const { resourceHash } = await pending
+  const result = await execute(w, request, resourceHash)
   expect(result).toMatchObject({ exitCode: 0, output: JSON.stringify(scriptArgs) })
 })
 
@@ -546,13 +556,17 @@ test.each([
     })
     const info = jest.fn()
     try {
+      const decision = commandDecision(w, request.payload)
+      const resourceHash = decision.requiresApproval
+        ? commandFingerprint(decision.command)
+        : undefined
       await expect(
-        execute(w, request, undefined, undefined, undefined, info),
+        execute(w, request, resourceHash, undefined, undefined, info),
       ).rejects.toMatchObject({ message: 'COMMAND_EXIT_NONZERO', result: { exitCode: 1 } })
       const execution = info.mock.lastCall?.[0]
       if (quiet) {
         expect(execution).toHaveProperty('verification', true)
-        expect(execution).not.toHaveProperty('commandText')
+        if (!decision.requiresApproval) expect(execution).not.toHaveProperty('commandText')
       } else {
         expect(execution).not.toHaveProperty('verification')
         expect(execution).toHaveProperty('commandText', expect.stringContaining(executable))
@@ -562,3 +576,78 @@ test.each([
     }
   },
 )
+
+test('完全允许仍强制审批动态代码和依赖工具，批准绑定本次参数', async () => {
+  const w = workspace('allow')
+  const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
+  const request = rpc(input)
+  const provider = jest.spyOn(commandExecutionProvider, 'run')
+  try {
+    await expect(execute(w, request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+    expect(provider).not.toHaveBeenCalled()
+    const queue = new WriteApprovalQueue()
+    const pending = queue.request(request, w)
+    expect(queue.list()[0].command?.reason).toContain('INTERPRETER_INLINE_CODE')
+    queue.answer(queue.list()[0].id, true)
+    const { resourceHash } = await pending
+    await expect(
+      execute(w, rpc({ ...input, args: ['-e', 'console.log(43)'] }), resourceHash),
+    ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+    expect(provider).not.toHaveBeenCalled()
+    await expect(execute(w, request, resourceHash)).resolves.toMatchObject({
+      output: expect.stringContaining('42'),
+    })
+    expect(provider).toHaveBeenCalledTimes(1)
+  } finally {
+    provider.mockRestore()
+  }
+})
+
+test.each([
+  ['npm', ['exec', '--no', '--', 'eslint', '--ext', '.vue', 'src/views/openapi'], 'unknown'],
+  ['pnpm', ['exec', 'eslint', 'src'], 'unknown'],
+  ['npx', ['eslint', 'src'], 'unknown'],
+  ['node', ['app.js', '--eval', 'text'], 'unknown'],
+  ['python3', ['-W', 'ignore', 'app.py', '-c'], 'unknown'],
+  ['custom-tool', ['--version'], 'unknown'],
+  ['npm', ['run', 'config', '--', 'publish'], 'unknown'],
+  ['pnpm', ['--filter', 'publish', 'run', 'exec'], 'unknown'],
+  ['pnpm', ['--filter', 'publish', 'run', 'lint'], 'normal'],
+  ['npm', ['publish'], 'high'],
+  ['npm', ['install'], 'high'],
+  ['node', ['--version'], 'normal'],
+  ['pnpm', ['run', 'lint'], 'normal'],
+] as const)('%s %j 分类为 %s', (executable, args, level) => {
+  const decision = commandDecision(workspace(), { executable, args: [...args] })
+  expect(decision.risk.level).toBe(level)
+  expect(decision.requiresApproval).toBe(level !== 'normal')
+})
+
+test('规则优先级保留动态代码、路径边界及明确禁止行为', () => {
+  const w = workspace('allow')
+  expect(commandDecision(w, { executable: 'bun', args: ['eval', '1+1'] })).toMatchObject({
+    risk: { level: 'unknown', ruleId: 'INTERPRETER_INLINE_CODE' },
+    requiresApproval: true,
+  })
+  expect(commandDecision(w, { executable: 'bun', args: ['run', 'lint'] })).toMatchObject({
+    risk: { level: 'normal' },
+    requiresApproval: false,
+  })
+  expect(commandDecision(w, { executable: 'NODE.EXE', args: ['--version'] })).toMatchObject({
+    risk: { level: 'normal' },
+  })
+  // 参数看起来像其他命令的关键词时，不改变实际子命令的风险。
+  expect(
+    commandDecision(w, { executable: 'pnpm', args: ['--filter', 'publish', 'run', 'lint'] }),
+  ).toMatchObject({
+    risk: { level: 'normal' },
+  })
+  for (const input of [
+    { executable: './node', args: ['--version'] },
+    { executable: './dd', args: ['--version'] },
+    { executable: 'find', args: ['.', '-delete'] },
+    { executable: 'systemctl', args: ['poweroff'] },
+  ]) {
+    expect(() => commandDecision(w, input)).toThrow('COMMAND_SAFETY_DENIED')
+  }
+})

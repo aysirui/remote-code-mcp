@@ -507,6 +507,7 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       deviceName: string
       workspaceName: string
       commandText?: string
+      safetyReason?: string
       status: 'success' | 'failed' | 'blocked'
       errorCode?: string
       exitCode?: number | null
@@ -542,6 +543,7 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       `请求编号：${notice.requestId.slice(0, 8)}`,
       `设备：${clean(notice.deviceName)}`,
       `工作区：${clean(notice.workspaceName)}`,
+      ...(notice.safetyReason ? [`拦截原因：${clean(notice.safetyReason)}`] : []),
       `完整命令：${visibleCommand}`,
       `执行方式：${notice.status === 'blocked' ? '未执行' : notice.mode ? modes[notice.mode] : '已执行'}`,
       ...(notice.durationMs === undefined ? [] : [`执行耗时：${notice.durationMs} ms`]),

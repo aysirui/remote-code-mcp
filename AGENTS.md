@@ -36,7 +36,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/runtime/src/connection/`：管理 Server 连接及重连。
 - `apps/runtime/src/workspace/`：管理本机目录、Server 配置、工作区授权和基础 IO；各工具复用 IO 能力，并在所属领域处理权限、审批和操作语义。
 - `apps/runtime/src/requests/`：RPC 请求分发、审批策略、审批队列与资源核验。
-- `apps/runtime/src/operations/`：按领域组织本机操作执行器。
+- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、验证通知、风险评估（`command/risk/`，领域规则位于 `rules/`）及执行后端（`command/execution/`）；风险规则不直接执行命令或处理审批。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
 - `packages/protocol/src/`：Server 与 Runtime 共享的操作定义、RPC 契约、Zod 校验和脱敏审计数据结构。不得放入某个应用独有的业务实现。
@@ -48,7 +48,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 3. **工作区授权隔离**：本地目录定义与各 Server 的工作区授权分离。设备或授权撤销必须使后续请求失效。
 4. **文件 IO 与传输**：工具复用 Runtime 的基础 IO。二进制字节流与 RPC 控制信令分离，协议编码集中在边界层。文件流领取时复查授权，临时凭据限定传输对象和有效期；覆盖文件前检查传输完整性、当前权限和目标版本。
 5. **Git 操作**：使用独立的 Git 工具及对应权限策略，不通过临时 Shell 命令绕过。
-6. **命令执行**：五类操作均遵循本机权限策略，审批模式逐次确认，完全允许模式自动执行合法操作。危险操作直接拒绝。执行使用 Runtime 进程账号的系统权限，审批与超时属于应用层控制。
+6. **命令执行**：五类操作均遵循本机权限策略，审批模式逐次确认，完全允许模式自动执行正常操作，风险不确定或较高的命令须人工审批。明确禁止的操作直接拒绝。执行使用 Runtime 进程账号的系统权限，审批与超时属于应用层控制。
 7. **数据库**：Server 使用 Drizzle ORM 与 MySQL；Schema 是数据库结构变更的来源。部署执行已提交的迁移，不在部署环境自动生成迁移文件。
 
 ## 二、强制开发约束

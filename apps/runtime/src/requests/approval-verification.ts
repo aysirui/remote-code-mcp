@@ -3,7 +3,8 @@ import fs from 'node:fs/promises'
 
 import { type RpcRequest, ToolInputs } from '@rcm/protocol'
 
-import { commandFingerprint, resolveCommandRequest } from '../operations/command/command-operations'
+import { commandFingerprint } from '../operations/command/command-policy'
+import { resolveCommandRequest } from '../operations/command/command-registry'
 import { inspectDeleteTarget } from '../operations/file/file-operations'
 import { gitApprovalContext } from '../operations/git/git-operations'
 import { resolveSafe } from '../workspace/path-safety'

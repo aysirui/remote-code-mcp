@@ -3,17 +3,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import {
   type ApprovalEvent,
   type ApprovalNotice,
+  formatApprovalCommand,
   RPC_APPROVAL_TIMEOUT_MS,
   type RpcRequest,
   ToolInputs,
 } from '@rcm/protocol'
 
 import { logger } from '../logger'
-import {
-  commandDecision,
-  commandFingerprint,
-  formatApprovalCommand,
-} from '../operations/command/command-operations'
+import { commandDecision, commandFingerprint } from '../operations/command/command-policy'
 import { inspectDeleteTarget } from '../operations/file/file-operations'
 import { gitApprovalContext } from '../operations/git/git-operations'
 import { assertSafeRelativePath, resolveSafe } from '../workspace/path-safety'
@@ -172,10 +169,13 @@ export class WriteApprovalQueue {
         : '删除文件或空目录（不可撤销）'
       externalDetails = `路径：${payload.path}\n${preview}\n影响项数：${itemCount}`
     } else if (req.operation === 'command.run') {
-      const { command: selected, registered } = commandDecision(workspace, req.payload)
+      const { command: selected, registered, risk } = commandDecision(workspace, req.payload)
       resourceHash = commandFingerprint(selected)
       const text = formatApprovalCommand(selected.executable, selected.args)
-      const reason = '工作区策略要求人工确认'
+      const reason =
+        risk.level === 'normal'
+          ? '工作区策略要求人工确认'
+          : `${risk.level === 'high' ? '高风险' : '风险不确定'}：${risk.reason}（${risk.ruleId}）`
       command = { text, cwd: workspace.root, registered, reason }
       // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
       externalDetails = [

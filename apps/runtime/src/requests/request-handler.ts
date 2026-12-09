@@ -13,7 +13,8 @@ import {
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
-import { CommandResultError, CommandSafetyError } from '../operations/command/command-operations'
+import { CommandResultError } from '../operations/command/command-operations'
+import { CommandSafetyError } from '../operations/command/command-policy'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
@@ -188,7 +189,12 @@ export async function handleGatewayMessage(
     }
     const result = error instanceof CommandResultError ? error.result : undefined
     if (req.notifyApproval && error instanceof CommandSafetyError) {
-      commandExecution = { mode: 'automatic', durationMs: 0, commandText: error.commandText }
+      commandExecution = {
+        mode: 'automatic',
+        durationMs: 0,
+        commandText: error.commandText,
+        safetyReason: `${error.risk.reason}（${error.risk.ruleId}）`,
+      }
     }
     logger.error('rpc.failed', {
       ...logContext,
@@ -198,6 +204,7 @@ export async function handleGatewayMessage(
       durationMs: Date.now() - startedAt,
       exitCode: result?.exitCode,
       truncated: result?.truncated,
+      ...(error instanceof CommandSafetyError ? { risk: error.risk } : {}),
       error: summarizeError(error),
     })
     return {

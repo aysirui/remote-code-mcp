@@ -702,6 +702,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           deviceName: commandDeviceName,
           workspaceName: commandWorkspaceName,
           commandText: commandExecution?.commandText ?? blockedText,
+          safetyReason: commandExecution?.safetyReason,
           status: blocked ? ('blocked' as const) : status,
           errorCode,
           exitCode: commandExitCode,

@@ -14,12 +14,9 @@ import {
 import { assertSafeRelativePath, isSensitive, resolveSafe } from '../workspace/path-safety'
 import { type LocalWorkspace, policyForOperation } from '../workspace/state'
 
-import {
-  commandRequiresApproval,
-  CommandResultError,
-  listCommands,
-  runCheckedCommand,
-} from './command/command-operations'
+import { CommandResultError, runCheckedCommand } from './command/command-operations'
+import { commandRequiresApproval } from './command/command-policy'
+import { listCommands } from './command/command-registry'
 import {
   deleteChecked,
   type FileTransferContext,

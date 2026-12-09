@@ -186,6 +186,26 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       commandExecution: { mode: 'automatic' },
     })
     expect(await api('write-approvals')).toEqual([])
+    const dynamicId = send({ executable: 'node', args: ['-e', 'console.log(42)'] })
+    const dynamicApproval = await approval()
+    expect(dynamicApproval.command?.reason).toContain('INTERPRETER_INLINE_CODE')
+    expect(responses.has(dynamicId)).toBe(false)
+    await api('write-approvals/' + dynamicApproval.id, { approve: true })
+    expect(await waitFor(() => responses.get(dynamicId))).toMatchObject({
+      success: true,
+      data: { output: expect.stringContaining('42') },
+      commandExecution: { mode: 'approved' },
+    })
+    const deniedDynamicId = send(payload('dynamic-denied.txt'))
+    const deniedDynamicApproval = await approval()
+    await api('write-approvals/' + deniedDynamicApproval.id, { approve: false })
+    expect(await waitFor(() => responses.get(deniedDynamicId))).toMatchObject({
+      success: false,
+      error: { code: 'APPROVAL_DENIED' },
+    })
+    await expect(fs.stat(path.join(root, 'dynamic-denied.txt'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
     const commandsPath = 'workspaces/' + workspaceId + '/commands'
     const command = {
       id: 'project-verify',

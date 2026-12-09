@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/aysirui/remote-code-mcp/compare/v0.10.1...v0.11.0) (2026-12-09)
+
+
+### Features
+
+* 新增 Runtime 交互式系统通知并统一多渠道审批机制 ([87c36d9](https://github.com/aysirui/remote-code-mcp/commit/87c36d9b291320fe62b7e83792d9dba944024006))
+
 ## [0.10.1](https://github.com/aysirui/remote-code-mcp/compare/v0.10.0...v0.10.1) (2026-12-09)
 
 

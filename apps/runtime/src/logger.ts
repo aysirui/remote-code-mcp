@@ -33,6 +33,9 @@ interface LogDetails {
   workspaceCount?: number
   /** 设备启动时的 Runtime 版本。 */
   version?: string
+  nodeVersion?: string
+  nodeRange?: string
+  message?: string
   /** 本地 HTTP 方法、注册路由模板和响应状态。 */
   method?: string
   route?: string

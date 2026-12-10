@@ -106,5 +106,10 @@ async function boot() {
     shutdown()
   })
   connection.connect()
+  void notifications
+    .refresh()
+    .catch((error: unknown) =>
+      logger.warn('notification.refresh_failed', { error: summarizeError(error) }),
+    )
 }
 void boot().catch((error: unknown) => exitOnFailure('RUNTIME_START_FAILED', error))

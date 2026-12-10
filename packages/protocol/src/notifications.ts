@@ -5,6 +5,7 @@ export const NotificationSettingsSchema = z
   .object({
     enabled: z.boolean(),
     quickApproval: z.boolean(),
+    showApprovalDetails: z.boolean().default(false),
     sound: z.boolean(),
     browserFallback: z.boolean(),
     approvalRequired: z.boolean(),
@@ -20,6 +21,7 @@ export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,
   quickApproval: false,
+  showApprovalDetails: false,
   sound: true,
   browserFallback: true,
   approvalRequired: true,
@@ -30,6 +32,27 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   connectionChanged: false,
   deviceRevoked: true,
 }
+export const NotificationDiagnosticSchema = z.object({
+  code: z.enum([
+    'AVAILABLE',
+    'UNKNOWN',
+    'UNSUPPORTED_PLATFORM',
+    'UNSUPPORTED_NODE_VERSION',
+    'PROVIDER_LOAD_FAILED',
+    'PROVIDER_INIT_FAILED',
+    'NOTIFICATION_SEND_FAILED',
+    'DESKTOP_SESSION_UNAVAILABLE',
+    'PERMISSION_DENIED',
+    'STOPPED',
+  ]),
+  platform: z.string().max(32),
+  arch: z.string().max(32),
+  nodeVersion: z.string().max(64),
+  nodeRange: z.string().max(128),
+  retryAt: z.number().int().optional(),
+  branding: z.enum(['registered', 'default', 'unverified']).optional(),
+})
+export type NotificationDiagnostic = z.infer<typeof NotificationDiagnosticSchema>
 export const DeviceNotificationStateSchema = z.object({
   supported: z.boolean(),
   enabled: z.boolean(),
@@ -37,6 +60,7 @@ export const DeviceNotificationStateSchema = z.object({
   profileEnabled: z.boolean(),
   quickApproval: z.boolean(),
   available: z.boolean(),
+  diagnostic: NotificationDiagnosticSchema.optional(),
 })
 export type DeviceNotificationState = z.infer<typeof DeviceNotificationStateSchema>
 export const NotificationPreferenceSchema = z

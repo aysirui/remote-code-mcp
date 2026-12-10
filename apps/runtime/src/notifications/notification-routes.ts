@@ -17,6 +17,10 @@ export function registerNotificationRoutes(api: Router, notifications: Notificat
     await notifications.configure(parsed.data)
     res.json({ settings: notifications.settings(), state: notifications.state() })
   })
+  api.post('/notifications/refresh', async (_req, res) => {
+    await notifications.refresh(true)
+    res.json({ state: notifications.state() })
+  })
   api.post('/notifications/test', (_req, res) => {
     if (!notifications.test()) {
       res.status(409).json({ error: '系统通知未开启或当前环境不可用' })

@@ -1,25 +1,26 @@
 import { randomInt } from 'node:crypto'
+import path from 'node:path'
 
+import { satisfies } from 'semver'
+
+import type { NotificationDiagnostic } from '@rcm/protocol'
+
+import { createMacAdapter } from './macos'
+import type {
+  Adapter,
+  AdapterFactory,
+  AdapterLoader,
+  NativeCallback,
+  NotifierModule,
+} from './node-notifier-types'
 import type { NativeMessage, NativeProvider, NotificationAction } from './types'
+import { createWindowsAdapter } from './windows'
 
-/** 仅在支持的 Node 版本及桌面平台加载原生依赖；不影响无桌面 Runtime。 */
+/** 与 package.json 中固定的 node-notifier@12.1.0 engines 保持一致，仅约束通知功能。 */
+export const notificationNodeRange = '^22.22.2 || ^24.15.0 || >=26.0.0'
+
 export function supportsNotifierNode(version = process.versions.node) {
-  const [major, minor, patch] = version.split('.').map(Number)
-  return (
-    major >= 26 ||
-    (major === 24 && minor >= 15) ||
-    (major === 22 && (minor > 22 || (minor === 22 && patch >= 2)))
-  )
-}
-
-type NativeCallback = (
-  error: unknown,
-  response: unknown,
-  metadata?: { activationType?: string; activationValue?: string },
-) => void
-type Adapter = {
-  notify(options: Record<string, unknown>, callback: NativeCallback): unknown
-  clearAll?(): void
+  return satisfies(version, notificationNodeRange)
 }
 
 /** 只接受该条通知实际提供的按钮，关闭、超时、正文点击都不是审批决定。 */
@@ -52,83 +53,164 @@ export function decodeAction(
   return actions.find((action) => action === value || action.toLowerCase() === value)
 }
 
+type DiagnosticCode = NotificationDiagnostic['code']
 export class NodeNotifierProvider implements NativeProvider {
-  readonly supported = process.platform === 'win32' || process.platform === 'darwin'
-  private adapter?: Promise<Adapter>
+  readonly supported: boolean
+  private adapter?: Adapter
+  private initializing?: Promise<void>
   private readonly ids = new Map<string, number>()
   private stopped = false
-  private failed = false
+  private code: DiagnosticCode = 'UNKNOWN'
+  private retryAt?: number
+  private failures = 0
 
-  available() {
-    return this.supported && supportsNotifierNode() && !this.stopped && !this.failed
+  constructor(
+    private readonly platform: NodeJS.Platform = process.platform,
+    private readonly nodeVersion = process.versions.node,
+    private readonly loader: AdapterLoader = async () => {
+      // 可选依赖可能未安装，动态加载失败由通知服务诊断，不影响 Runtime 启动及编译。
+      const moduleName = 'node-notifier'
+      const lib = (await import(moduleName)) as NotifierModule
+      const packageRoot = path.dirname(require.resolve('node-notifier/package.json'))
+      return () =>
+        this.platform === 'win32'
+          ? createWindowsAdapter(lib, packageRoot)
+          : createMacAdapter(lib, packageRoot)
+    },
+  ) {
+    this.supported = platform === 'win32' || platform === 'darwin'
   }
 
-  private load() {
-    return (this.adapter ??= import('node-notifier').then(
-      (lib) =>
-        (process.platform === 'win32'
-          ? new lib.WindowsToaster({ withFallback: false })
-          : new lib.NotificationCenter({ withFallback: false })) as unknown as Adapter,
-    ))
+  diagnostic(): NotificationDiagnostic {
+    const code = this.stopped
+      ? 'STOPPED'
+      : !this.supported
+        ? 'UNSUPPORTED_PLATFORM'
+        : !supportsNotifierNode(this.nodeVersion)
+          ? 'UNSUPPORTED_NODE_VERSION'
+          : this.code
+    return {
+      code,
+      platform: this.platform,
+      arch: process.arch,
+      nodeVersion: this.nodeVersion,
+      nodeRange: notificationNodeRange,
+      branding: this.adapter?.branding ?? 'unverified',
+      ...(this.retryAt && !this.stopped ? { retryAt: this.retryAt } : {}),
+    }
+  }
+
+  available() {
+    return this.diagnostic().code === 'AVAILABLE'
+  }
+
+  private failure(code: DiagnosticCode) {
+    if (this.stopped) return
+    this.code = code
+    this.failures += 1
+    this.retryAt = Date.now() + Math.min(60000, 5000 * 2 ** Math.min(this.failures - 1, 4))
+  }
+
+  ensureReady(): Promise<void> {
+    if (this.initializing) return this.initializing
+    if (
+      this.stopped ||
+      !this.supported ||
+      !supportsNotifierNode(this.nodeVersion) ||
+      (this.available() && (this.adapter?.branding !== 'default' || this.ids.size > 0))
+    )
+      return Promise.resolve()
+    // 品牌降级后可手动重试；仍有通知时保留原适配器，避免丢失审批回调。
+    this.initializing = this.initialize().finally(() => {
+      this.initializing = undefined
+    })
+    return this.initializing
+  }
+
+  private async initialize() {
+    let factory: AdapterFactory
+    try {
+      factory = await this.loader()
+    } catch {
+      this.failure('PROVIDER_LOAD_FAILED')
+      return
+    }
+    if (this.stopped) return
+    try {
+      const adapter = await factory()
+      if (this.stopped) {
+        adapter.clearAll?.()
+        return
+      }
+      this.adapter = adapter
+      this.code = 'AVAILABLE'
+      this.retryAt = undefined
+    } catch {
+      this.failure('PROVIDER_INIT_FAILED')
+    }
   }
 
   notify(
     message: NativeMessage,
     callback: (action?: NotificationAction, failed?: boolean) => void,
   ) {
-    if (!this.available()) {
+    const adapter = this.adapter
+    if (!this.available() || !adapter) {
       callback(undefined, true)
       return
     }
     const id = randomInt(1, 2147483647)
     this.ids.set(message.id, id)
-    void this.load()
-      .then((adapter) => {
-        if (this.stopped || this.ids.get(message.id) !== id) return
-        const options = {
-          title: message.title,
-          message: message.body,
-          sound: message.sound,
-          ...(message.actions?.length ? { actions: message.actions } : {}),
-          ...(process.platform === 'win32'
-            ? { id, duration: 'long' }
-            : {
-                group: message.id,
-                timeout: Math.max(
-                  1,
-                  Math.ceil(((message.expiresAt ?? Date.now() + 10000) - Date.now()) / 1000),
-                ),
-              }),
-        }
-        adapter.notify(options, (error, response, metadata) => {
-          if (this.stopped || this.ids.get(message.id) !== id) return
-          if (error) {
-            this.failed = true
-            callback(undefined, true)
-          } else callback(decodeAction(process.platform, response, metadata, message.actions ?? []))
-        })
-      })
-      .catch(() => {
-        if (this.ids.get(message.id) !== id) return
-        this.failed = true
+    const options = {
+      title: message.title,
+      message: message.body,
+      sound: message.sound,
+      ...(message.actions?.length ? { actions: message.actions } : {}),
+      ...(this.platform === 'win32'
+        ? { id, duration: 'long' }
+        : {
+            group: message.id,
+            timeout: Math.max(
+              1,
+              Math.ceil(((message.expiresAt ?? Date.now() + 10000) - Date.now()) / 1000),
+            ),
+          }),
+    }
+    let settled = false
+    const done: NativeCallback = (error, response, metadata) => {
+      if (settled || this.stopped || this.ids.get(message.id) !== id || this.adapter !== adapter)
+        return
+      settled = true
+      if (error) {
+        this.failure('NOTIFICATION_SEND_FAILED')
         callback(undefined, true)
-      })
+      } else {
+        if (this.available()) this.failures = 0
+        callback(decodeAction(this.platform, response, metadata, message.actions ?? []))
+      }
+    }
+    try {
+      adapter.notify(options, done)
+    } catch (error) {
+      done(error, undefined)
+    }
   }
 
   remove(key: string) {
     const id = this.ids.get(key)
     this.ids.delete(key)
     if (id === undefined) return
-    void this.adapter
-      ?.then((adapter) => {
-        adapter.notify({ remove: process.platform === 'win32' ? id : key }, () => {})
-      })
-      .catch(() => {})
+    try {
+      this.adapter?.notify({ remove: this.platform === 'win32' ? id : key }, () => {})
+    } catch {
+      // 撤回失败不能影响审批队列；旧回调已失效。
+    }
   }
 
   dispose() {
     this.stopped = true
     for (const key of this.ids.keys()) this.remove(key)
-    void this.adapter?.then((adapter) => adapter.clearAll?.()).catch(() => {})
+    // 不清理其他进程或应用的通知。
+    this.adapter = undefined
   }
 }

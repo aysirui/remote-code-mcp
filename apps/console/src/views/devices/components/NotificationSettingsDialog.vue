@@ -79,11 +79,21 @@ async function save() {
         <el-form-item label="实际生效状态">
           <el-tag v-if="snapshot.pending" type="warning">等待同步</el-tag>
           <el-tag v-else-if="!snapshot.state" type="info">设备离线或版本不支持</el-tag>
-          <el-tag v-else-if="!snapshot.state.available" type="info">当前环境不可用</el-tag>
+          <el-tag v-else-if="!snapshot.state.available" type="warning">当前环境不可用</el-tag>
           <el-tag v-else-if="!snapshot.state.localEnabled" type="info">本机总开关已关闭</el-tag>
           <el-tag v-else :type="snapshot.state.enabled ? 'success' : 'info'">
             {{ snapshot.state.enabled ? '已开启' : '已关闭' }}
           </el-tag>
+        </el-form-item>
+        <el-form-item
+          v-if="snapshot.state?.diagnostic && !snapshot.state.available"
+          label="诊断信息">
+          <div>{{ snapshot.state.diagnostic.code }}</div>
+          <div>
+            Node.js {{ snapshot.state.diagnostic.nodeVersion }}；要求
+            {{ snapshot.state.diagnostic.nodeRange }}
+          </div>
+          <div>请在本机 Runtime 的通知设置中重新检测。</div>
         </el-form-item>
       </el-form>
     </div>

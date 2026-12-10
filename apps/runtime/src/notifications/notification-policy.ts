@@ -1,11 +1,18 @@
 import type { WriteApprovalInfo } from '../requests/write-approvals'
 
+import { approvalContent } from './notification-content'
 import type { NotificationAction } from './providers/types'
 
-/** 系统通知可能显示在锁屏：默认只展示摘要，快捷批准仅开放参数完整、低风险的操作。 */
-export function approvalMessage(approval: WriteApprovalInfo, quickApproval: boolean) {
+/** 内容展示和批准权限分别判断：摘要不完整时绝不能快捷批准。 */
+export function approvalMessage(
+  approval: WriteApprovalInfo,
+  quickApproval: boolean,
+  showDetails: boolean,
+) {
+  const content = approvalContent(approval, showDetails)
   const name = approval.workspaceName
   const simple =
+    content.complete &&
     /^[\p{L}\p{N} ._()-]{1,40}$/u.test(name) &&
     !approval.truncated &&
     name.length + (approval.quickApprovalText?.length ?? approval.operation.length) <= 65 &&
@@ -18,12 +25,9 @@ export function approvalMessage(approval: WriteApprovalInfo, quickApproval: bool
       : quickApproval
         ? ['拒绝', '查看详情']
         : ['查看详情']
-  const detail =
-    quickApproval && simple && approval.quickApprovalText
-      ? approval.quickApprovalText
-      : approval.operation
   return {
-    body: `${name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 60)} · ${detail}\n请在有效期内确认。`,
+    title: content.title,
+    body: content.body,
     actions,
   }
 }

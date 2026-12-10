@@ -12,13 +12,14 @@ import { logger } from '../logger'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
 import { activeServer, type Config, save } from '../workspace/state'
 
+import { eventContent } from './notification-content'
 import { approvalMessage } from './notification-policy'
 import { NodeNotifierProvider } from './providers/node-notifier'
 import type { NativeProvider } from './providers/types'
 
 type EventName = Exclude<
   keyof NotificationSettings,
-  'enabled' | 'sound' | 'quickApproval' | 'browserFallback'
+  'enabled' | 'sound' | 'quickApproval' | 'browserFallback' | 'showApprovalDetails'
 >
 
 /** 原生通知仅观察业务事件，不持有或扩大操作权限。 */
@@ -28,6 +29,9 @@ export class NotificationService {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private lastConnectionNotice = 0
   private lastReport = 0
+  private recoveryTimer?: ReturnType<typeof setTimeout>
+  private refreshing?: Promise<void>
+  private stopped = false
 
   constructor(
     private readonly config: Config,
@@ -47,6 +51,7 @@ export class NotificationService {
     return {
       supported: this.provider.supported,
       available: this.provider.available(),
+      diagnostic: this.provider.diagnostic(),
       localEnabled: settings.enabled,
       profileEnabled,
       enabled: settings.enabled && profileEnabled,
@@ -61,6 +66,62 @@ export class NotificationService {
     )
   }
 
+  private scheduleRecovery() {
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
+    this.recoveryTimer = undefined
+    const diagnostic = this.provider.diagnostic()
+    if (this.stopped || !this.settings().enabled || diagnostic.retryAt === undefined) return
+    this.recoveryTimer = setTimeout(
+      () => void this.refresh(),
+      Math.max(0, diagnostic.retryAt - Date.now()),
+    )
+    this.recoveryTimer.unref()
+  }
+
+  refresh(manual = false): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.refreshing) return this.refreshing
+    this.refreshing = this.refreshProvider(manual).finally(() => {
+      this.refreshing = undefined
+    })
+    return this.refreshing
+  }
+
+  private async refreshProvider(manual: boolean) {
+    const previous = this.provider.diagnostic().code
+    // 禁用时不创建开始菜单快捷方式或辅助应用；显式重新检测可主动准备组件。
+    if (this.settings().enabled || manual) await this.provider.ensureReady()
+    if (this.stopped) return
+    const diagnostic = this.provider.diagnostic()
+    if (diagnostic.code === 'UNSUPPORTED_NODE_VERSION')
+      logger.warn('notification.unsupported_node', {
+        code: diagnostic.code,
+        nodeVersion: diagnostic.nodeVersion,
+        nodeRange: diagnostic.nodeRange,
+        message: '当前 Node.js 不支持原生系统通知，Runtime 核心功能不受影响。',
+      })
+    if (diagnostic.code !== 'AVAILABLE' && diagnostic.retryAt !== undefined)
+      logger.warn('notification.provider_not_ready', {
+        code: diagnostic.code,
+        retryInMs: Math.max(0, diagnostic.retryAt - Date.now()),
+      })
+    if (previous !== 'AVAILABLE' && diagnostic.code === 'AVAILABLE') {
+      // 降级期间的审批已由其他渠道接管；恢复后只发送新审批。
+      for (const approval of this.approvals.list()) this.seen.set(approval.id, approval.expiresAt)
+      logger.info('notification.provider_ready')
+    }
+    this.reconcile()
+    this.scheduleRecovery()
+    this.changed()
+  }
+
+  private deliveryFailed() {
+    if (this.stopped) return
+    this.reconcile()
+    this.scheduleRecovery()
+    this.changed()
+  }
+
   async configure(settings: NotificationSettings) {
     const previous = this.config.notifications
     this.config.notifications = settings
@@ -70,7 +131,20 @@ export class NotificationService {
       if (this.config.notifications === settings) this.config.notifications = previous
       throw error
     }
+    if (
+      previous?.showApprovalDetails !== settings.showApprovalDetails ||
+      previous?.quickApproval !== settings.quickApproval
+    ) {
+      // 本机隐私或快捷审批设置变化时，撤回已显示的旧通知并使其回调失效。
+      for (const id of this.pending) this.provider.remove(id)
+      this.pending.clear()
+    }
+    if (settings.enabled && !this.provider.available()) {
+      await this.refresh()
+      return
+    }
     this.reconcile()
+    this.scheduleRecovery()
     this.changed()
   }
 
@@ -105,19 +179,23 @@ export class NotificationService {
     }
     if (!this.enabled('approvalRequired')) return
     for (const approval of approvals) {
+      if (!this.enabled('approvalRequired')) break
       if (
         approval.expiresAt <= Date.now() ||
         this.pending.has(approval.id) ||
         this.seen.has(approval.id)
       )
         continue
-      const message = approvalMessage(approval, this.settings().quickApproval)
+      const message = approvalMessage(
+        approval,
+        this.settings().quickApproval,
+        this.settings().showApprovalDetails,
+      )
       this.pending.add(approval.id)
       this.seen.set(approval.id, approval.expiresAt)
       this.provider.notify(
         {
           id: approval.id,
-          title: 'RCM · 操作待审批',
           ...message,
           sound: this.settings().sound,
           expiresAt: approval.expiresAt,
@@ -127,18 +205,28 @@ export class NotificationService {
             logger.warn('notification.delivery_failed', {
               kind: 'approval',
               approvalId: approval.id,
+              code: this.provider.diagnostic().code,
             })
-            this.changed()
+            this.deliveryFailed()
             return
           }
           if (!this.pending.has(approval.id) || !this.enabled('approvalRequired')) return
           if (action === '查看详情') this.openApprovals()
-          else if (action === '拒绝' && this.settings().quickApproval)
+          else if (
+            action === '拒绝' &&
+            this.settings().quickApproval &&
+            message.actions.includes(action)
+          )
             this.approvals.answer(approval.id, false, 'system-notification')
           else if (
             action === '批准' &&
             this.settings().quickApproval &&
-            message.actions.includes(action)
+            message.actions.includes(action) &&
+            approvalMessage(
+              approval,
+              this.settings().quickApproval,
+              this.settings().showApprovalDetails,
+            ).actions.includes(action)
           )
             this.approvals.answer(approval.id, true, 'system-notification')
         },
@@ -164,14 +252,16 @@ export class NotificationService {
     this.provider.notify(
       {
         id,
-        title: title.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 120),
-        body: body.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 180),
+        ...eventContent(title, body),
         sound: this.settings().sound,
       },
       (_action, failed) => {
         if (failed) {
-          logger.warn('notification.delivery_failed', { kind: event })
-          this.changed()
+          logger.warn('notification.delivery_failed', {
+            kind: event,
+            code: this.provider.diagnostic().code,
+          })
+          this.deliveryFailed()
         }
       },
     )
@@ -208,7 +298,13 @@ export class NotificationService {
     this.provider.notify(
       { id, title: 'RCM · 测试通知', body: '系统通知发送测试', sound: this.settings().sound },
       (_action, failed) => {
-        if (failed) this.changed()
+        if (failed) {
+          logger.warn('notification.delivery_failed', {
+            kind: 'test',
+            code: this.provider.diagnostic().code,
+          })
+          this.deliveryFailed()
+        }
       },
     )
     const timer = setTimeout(() => {
@@ -221,6 +317,8 @@ export class NotificationService {
   }
 
   dispose() {
+    this.stopped = true
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
     this.pending.clear()

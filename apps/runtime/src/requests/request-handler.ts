@@ -13,6 +13,7 @@ import {
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
+import { operationDescription } from '../notifications/notification-content'
 import type { NotificationService } from '../notifications/notification-service'
 import { CommandResultError } from '../operations/command/command-operations'
 import { CommandSafetyError } from '../operations/command/command-policy'
@@ -171,7 +172,7 @@ export async function handleGatewayMessage(
       context.notifications?.emit(
         'approvalResult',
         'RCM · 审批操作已完成',
-        workspaceName + ' · ' + req.operation,
+        workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
       )
     logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
@@ -213,14 +214,14 @@ export async function handleGatewayMessage(
       context.notifications?.emit(
         'securityBlocked',
         'RCM · 安全规则拦截',
-        workspaceName + ' · ' + req.operation,
+        workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
       )
     else if (approved)
       context.notifications?.emit(
         'approvalResult',
         'RCM · 审批操作执行失败',
-        workspaceName + ' · ' + req.operation,
+        workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
       )
     else if (stage === 'execution' && req.operation === 'command.run')

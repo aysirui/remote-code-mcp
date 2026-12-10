@@ -31,10 +31,10 @@
     "element-plus": "catalog:",
     "express": "^5.1.0",
     "magic-bytes.js": "^1.13.1",
-    "node-notifier": "12.1.0",
     "pinia": "catalog:",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
+    "semver": "^7.8.6",
     "sharp": "^0.35.5",
     "vue": "catalog:",
     "vue-router": "^4.5.0",
@@ -45,6 +45,7 @@
     "@types/express": "^5.0.0",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.0",
     "@vitejs/plugin-vue": "catalog:",
     "jest": "catalog:",
@@ -53,5 +54,11 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vue-tsc": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "optionalDependencies": {
+    "node-notifier": "12.1.0"
   }
 }

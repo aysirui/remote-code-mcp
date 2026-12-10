@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 
 import { ElMessage } from 'element-plus'
 
-import type { DeviceNotificationState, NotificationSettings } from '@rcm/protocol'
+import type {
+  DeviceNotificationState,
+  NotificationDiagnostic,
+  NotificationSettings,
+} from '@rcm/protocol'
 
 import { requestLocal } from '../../api/http'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
@@ -12,6 +16,45 @@ const ctx = inject<RuntimeContext>('runtime')!
 const settings = ref<NotificationSettings>()
 const state = ref<DeviceNotificationState>()
 const busy = ref(false)
+const checking = ref(false)
+const diagnostic = computed(() => state.value?.diagnostic)
+const reasons: Record<NotificationDiagnostic['code'], string> = {
+  AVAILABLE: '通知组件已就绪；实际显示仍取决于桌面会话、系统权限及勿扰模式。',
+  UNKNOWN: '通知组件尚未初始化。启用系统通知或点击重新检测后尝试初始化。',
+  UNSUPPORTED_PLATFORM: '当前操作系统不支持原生系统通知，请使用浏览器或 Bot 通知。',
+  UNSUPPORTED_NODE_VERSION:
+    '当前 Node.js 版本不满足原生通知要求，核心功能不受影响。若需启用通知，请升级 Node.js、重新安装依赖并重启 Runtime。',
+  PROVIDER_LOAD_FAILED: '可选通知组件加载失败或未安装，请在受支持的 Node.js 环境重新安装依赖。',
+  PROVIDER_INIT_FAILED: '通知组件初始化失败，请检查系统环境和组件安装。',
+  NOTIFICATION_SEND_FAILED: '系统通知发送失败，请检查桌面会话、系统权限和通知中心设置。',
+  DESKTOP_SESSION_UNAVAILABLE: '未检测到可用桌面会话，请在已登录的桌面用户会话中启动 Runtime。',
+  PERMISSION_DENIED: '系统通知权限被拒绝，请在操作系统设置中允许通知。',
+  STOPPED: '通知服务已停止，请重新启动 Runtime。',
+}
+const description = computed(() =>
+  diagnostic.value ? reasons[diagnostic.value.code] : '当前 Runtime 未提供详细诊断信息。',
+)
+watch(
+  () => ctx.status.value.notifications,
+  (value) => {
+    if (value) state.value = value
+  },
+)
+async function refreshDiagnostic() {
+  checking.value = true
+  try {
+    const data = await requestLocal<{ state: DeviceNotificationState }>(
+      'notifications/refresh',
+      ctx.token.value,
+      'POST',
+    )
+    state.value = data.state
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '重新检测失败')
+  } finally {
+    checking.value = false
+  }
+}
 const items = [
   ['approvalRequired', '操作等待审批'],
   ['approvalResult', '审批操作结果'],
@@ -68,19 +111,56 @@ onMounted(() => void load())
   <section>
     <h2>通知设置</h2>
     <p>管理本机原生通知、快捷审批和浏览器降级提醒。关闭浏览器不影响原生通知。</p>
+    <el-card v-if="state" shadow="never" class="diagnostic-card">
+      <template #header>
+        <div class="diagnostic-header">
+          <strong>系统通知诊断</strong>
+          <el-button :loading="checking" @click="refreshDiagnostic">重新检测</el-button>
+        </div>
+      </template>
+      <el-alert
+        :type="state.available ? 'success' : 'warning'"
+        :closable="false"
+        :title="
+          state.available
+            ? '系统通知组件已就绪'
+            : diagnostic?.code === 'UNKNOWN'
+              ? '系统通知尚未初始化'
+              : '当前系统通知不可用'
+        "
+        :description="description" />
+      <el-descriptions v-if="diagnostic" :column="2" class="diagnostic-details">
+        <el-descriptions-item label="操作系统">
+          {{ diagnostic.platform }} / {{ diagnostic.arch }}
+        </el-descriptions-item>
+        <el-descriptions-item label="Node.js 版本">
+          {{ diagnostic.nodeVersion }}
+        </el-descriptions-item>
+        <el-descriptions-item label="支持版本">{{ diagnostic.nodeRange }}</el-descriptions-item>
+        <el-descriptions-item v-if="diagnostic.branding" label="应用身份">
+          {{
+            diagnostic.branding === 'registered'
+              ? 'RCM Runtime（已配置）'
+              : diagnostic.branding === 'default'
+                ? '系统组件默认身份'
+                : '未验证'
+          }}
+        </el-descriptions-item>
+        <el-descriptions-item label="状态码">{{ diagnostic.code }}</el-descriptions-item>
+        <el-descriptions-item label="桌面会话">未验证</el-descriptions-item>
+        <el-descriptions-item label="通知权限">未验证，请发送测试通知</el-descriptions-item>
+        <el-descriptions-item v-if="diagnostic.retryAt" label="自动重新检测">
+          {{ new Date(diagnostic.retryAt).toLocaleTimeString() }}
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-card>
     <el-alert
-      v-if="!state?.available"
-      type="warning"
-      :closable="false"
-      title="当前系统通知不可用"
-      description="请确认 Windows/macOS 桌面会话和受支持的 Node.js 版本，检查操作系统通知权限。" />
-    <el-alert
-      v-else-if="!state.profileEnabled"
+      v-if="state && !state.profileEnabled"
       type="info"
       :closable="false"
       title="当前服务器的通知已关闭"
       description="可在 Console 的设备管理中恢复当前服务器通知。" />
-    <el-card v-loading="busy">
+    <el-card v-loading="busy" shadow="never">
       <el-form v-if="settings" label-position="top">
         <el-form-item label="本机系统通知"><el-switch v-model="settings.enabled" /></el-form-item>
         <el-form-item label="通知事件">
@@ -93,6 +173,14 @@ onMounted(() => void load())
               {{ label }}
             </el-checkbox>
           </div>
+        </el-form-item>
+        <el-form-item label="显示审批详情">
+          <el-switch
+            v-model="settings.showApprovalDetails"
+            :disabled="!settings.enabled || !settings.approvalRequired" />
+          <p class="hint">
+            开启后系统通知会展示命令摘要或文件相对路径（可能显示在锁屏）。敏感信息识别并不保证覆盖所有情况；请按需开启。关闭后，仅展示操作类型，需查看详情才能批准有具体参数的操作。
+          </p>
         </el-form-item>
         <el-form-item label="快捷审批">
           <el-switch
@@ -126,6 +214,17 @@ onMounted(() => void load())
 </template>
 
 <style scoped>
+.diagnostic-card {
+  margin-bottom: 16px;
+}
+.diagnostic-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.diagnostic-details {
+  margin-top: 12px;
+}
 .notification-events {
   display: grid;
   grid-template-columns: repeat(2, minmax(180px, 1fr));

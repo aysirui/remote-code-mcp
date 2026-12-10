@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 
-import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+import { McpToolDefinitions, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import * as S from '../../../../infrastructure/database/schema'
 import type { McpToolDefinition } from '../register'
@@ -8,7 +8,8 @@ import type { McpToolDefinition } from '../register'
 /** workspace_list 返回当前用户的工作区和授权状态，省略 Runtime 本地路径。 */
 export const workspaceList = {
   name: 'workspace_list',
-  description: '列出已授权工作区及其权限、策略和在线状态；调用其他工具时使用返回的 workspaceId',
+  description: McpToolDefinitions['workspace_list'].description,
+  readOnly: McpToolDefinitions['workspace_list'].readOnly,
   inputSchema: McpToolInputs.workspace_list,
   outputSchema: McpToolOutputs.workspace_list,
   async execute(_args, { store, hub, userId }) {

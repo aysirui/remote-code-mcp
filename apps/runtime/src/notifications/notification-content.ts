@@ -1,43 +1,9 @@
+import { isOperation, OperationDefinitions } from '@rcm/protocol'
+
 import type { WriteApprovalInfo } from '../requests/write-approvals'
 
-const titles: Record<string, string> = {
-  'command.run': '命令执行审批',
-  'command.list': '命令查询审批',
-  'file.list': '目录查询审批',
-  'file.stat': '文件属性查询审批',
-  'file.read': '文件读取审批',
-  'file.search': '文件搜索审批',
-  'file.write': '文件写入审批',
-  'file.mkdir': '目录创建审批',
-  'file.move': '文件移动审批',
-  'file.delete': '文件删除审批',
-  'git.status': 'Git 状态查询审批',
-  'git.log': 'Git 历史查询审批',
-  'git.diff': 'Git 差异查询审批',
-  'git.add': 'Git 暂存审批',
-  'git.commit': 'Git 提交审批',
-}
-
-const descriptions: Record<string, string> = {
-  'command.run': '执行命令',
-  'command.list': '查询已登记命令',
-  'file.list': '读取目录清单',
-  'file.stat': '读取文件属性',
-  'file.read': '读取文件内容',
-  'file.search': '搜索工作区文本',
-  'file.write': '写入文件',
-  'file.mkdir': '创建目录',
-  'file.move': '移动或重命名文件',
-  'file.delete': '删除文件或目录',
-  'git.status': '查询 Git 工作区状态',
-  'git.log': '查询 Git 提交历史',
-  'git.diff': '查询 Git 变更差异',
-  'git.add': '暂存文件',
-  'git.commit': '提交暂存区变更',
-}
-
 export function operationDescription(operation: string) {
-  return descriptions[operation] ?? '工作区操作'
+  return isOperation(operation) ? OperationDefinitions[operation].summary : '工作区操作'
 }
 
 export function notificationText(value: string, max: number) {
@@ -54,7 +20,11 @@ function sensitive(value: string) {
 }
 
 export function approvalContent(approval: WriteApprovalInfo, showDetails: boolean) {
-  const title = 'RCM · ' + (titles[approval.operation] ?? '操作待审批')
+  const title =
+    'RCM · ' +
+    (isOperation(approval.operation)
+      ? OperationDefinitions[approval.operation].approvalTitle
+      : '操作待审批')
   const description = operationDescription(approval.operation)
   let value = description
   let complete = false

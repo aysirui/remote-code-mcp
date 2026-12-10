@@ -130,15 +130,15 @@ Runtime 主动连接 Server，Server 校验身份和工作区归属，Runtime �
 
 ## MCP 工具
 
-| 分类         | 工具                                                   | 能力                             |
-| ------------ | ------------------------------------------------------ | -------------------------------- |
-| 设备与工作区 | `device_list`、`workspace_list`                        | 查询设备和已授权工作区           |
-| 文件查询     | `file_list`、`file_stat`、`file_search`                | 浏览目录、查询属性、搜索文本     |
-| 文件读取     | `file_read`、`file_preview`                            | 文本读取、原文件下载、媒体预览   |
-| 文件修改     | `file_write`、`file_mkdir`、`file_move`、`file_delete` | 写入、创建目录、移动和删除       |
-| Git 查询     | `git_status`、`git_log`、`git_diff`                    | 状态、历史和未暂存差异           |
-| Git 写入     | `git_add`、`git_commit`                                | 经审批暂存及提交                 |
-| 开发命令     | `command_list`、`command_run`                          | 查询登记命令、执行登记或临时命令 |
+| 分类         | 工具                                                                                                                                                                                                                                                                                          | 能力                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 设备与工作区 | `device_list`、`workspace_list`                                                                                                                                                                                                                                                               | 查询设备和已授权工作区                |
+| 文件查询     | `file_list`、`file_stat`、`file_search`                                                                                                                                                                                                                                                       | 浏览目录、查询属性、搜索文本          |
+| 文件读取     | `file_read`、`file_preview`                                                                                                                                                                                                                                                                   | 文本读取、原文件下载、媒体预览        |
+| 文件修改     | `file_write`、`file_mkdir`、`file_move`、`file_delete`                                                                                                                                                                                                                                        | 写入、创建目录、移动和删除            |
+| Git 查询     | `git_status`、`git_log`、`git_diff`、`git_ls_files`、`git_show`、`git_blame`、`git_grep`、`git_branch_list`、`git_tag_list`、`git_rev_parse`、`git_remote_list`、`git_stash_list`                                                                                                             | 结构化查询、敏感路径过滤              |
+| Git 写入     | `git_add`、`git_commit`、`git_branch_create`、`git_branch_delete`、`git_switch`、`git_restore`、`git_tag_create`、`git_tag_delete`、`git_stash_push`、`git_stash_apply`、`git_stash_pop`、`git_stash_drop`、`git_merge`、`git_cherry_pick`、`git_revert`、`git_fetch`、`git_pull`、`git_push` | 按 Git 修改权限执行，高风险操作须审批 |
+| 开发命令     | `command_list`、`command_run`                                                                                                                                                                                                                                                                 | 查询登记命令、执行登记或临时命令      |
 
 工作区操作使用 `workspaceId` 标识目标，覆盖已有文件需要提供当前 SHA-256 摘要。文本和原文件流传输的默认上限分别为 512 KiB 和 64 MiB，实际限制以有效运行配置和协议约束为准。一次性下载或上传地址本身是传输凭据，无需 OAuth 请求头，不应共享。
 

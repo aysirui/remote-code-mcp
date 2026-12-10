@@ -1,6 +1,6 @@
 import type { RpcRequest } from '@rcm/protocol'
 
-import { validateLocalCommand } from '../src/operations/command/command-registry'
+import { validateLocalCommand } from '../src/operations/command/core/registry'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import { assertSafeRelativePath } from '../src/workspace/path-safety'
 import {

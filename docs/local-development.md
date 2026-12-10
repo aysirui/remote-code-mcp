@@ -137,6 +137,8 @@ pnpm db:migrate
 pnpm admin:init
 ```
 
+共享协议使用 Vite 双格式构建；开发期间修改协议时可另开终端运行 `pnpm --filter @rcm/protocol dev` 监听构建。应用仍通过 `@rcm/protocol` 的标准包入口读取构建产物。
+
 ```powershell [Windows PowerShell]
 pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
 pnpm db:migrate

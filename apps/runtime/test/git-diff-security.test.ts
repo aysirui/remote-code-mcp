@@ -5,7 +5,10 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS } from '@rcm/protocol'
 
-import { gitAdd, gitCommit, gitDiff, gitStatus } from '../src/operations/git/git-operations'
+import { gitCommit } from '../src/operations/git/tools/history/commit'
+import { gitAdd } from '../src/operations/git/tools/staging/add'
+import { gitDiff } from '../src/operations/git/tools/worktree/diff'
+import { gitStatus } from '../src/operations/git/tools/worktree/status'
 import { readFileBytes } from '../src/workspace/io'
 import { isSensitive } from '../src/workspace/path-safety'
 

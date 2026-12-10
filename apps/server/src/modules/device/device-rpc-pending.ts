@@ -6,6 +6,7 @@ import {
   type CommandExecutionInfo,
   CommandResultErrorCodeSchema,
   type GitExecutionInfo,
+  isGitOperation,
   rpcPublicErrorCode,
   type RpcRequest,
   RpcResponseSchema,
@@ -96,7 +97,7 @@ export class DeviceRpcPending {
         response.commandAudit,
         request.notifyResult ? response.commandExecution : undefined,
       )
-    else if (request.operation.startsWith('git.') && request.notifyResult)
+    else if (isGitOperation(request.operation) && request.notifyResult)
       request.onCommandAudit(undefined, undefined, response.gitExecution)
     if (response.success) {
       request.resolve(response.data)

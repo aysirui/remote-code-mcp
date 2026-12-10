@@ -1,23 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
-import path from 'node:path'
 
 import {
   type ApprovalEvent,
   type ApprovalNotice,
-  formatApprovalCommand,
   RPC_APPROVAL_TIMEOUT_MS,
   type RpcRequest,
-  ToolInputs,
 } from '@rcm/protocol'
 
 import { logger } from '../logger'
-import { commandDecision, commandFingerprint } from '../operations/command/command-policy'
-import { inspectDeleteTarget } from '../operations/file/file-operations'
-import { gitApprovalContext } from '../operations/git/git-operations'
-import { assertSafeRelativePath, resolveSafe } from '../workspace/path-safety'
+import { operationApprovalContext, operationApprovalWaitMs } from '../operations/dispatch'
 import type { LocalWorkspace } from '../workspace/state'
-
-import { fileApprovalFingerprint } from './approval-verification'
 
 /** 本地审批页面可展示的完整任务；不会把此对象上传或落库。 */
 export interface WriteApprovalInfo {
@@ -124,137 +116,25 @@ export class WriteApprovalQueue {
     send?: (event: ApprovalEvent) => void,
   ): Promise<ApprovalDecision> {
     if (this.pending.size >= 20) throw Error('TOO_MANY_PENDING_WRITE_APPROVALS')
-    let pathLabel = ''
-    let preview = ''
-    let bytes = 0
-    let previewTruncated = false
-    let itemCount = 0
-    let command: WriteApprovalInfo['command']
-    let resourceHash: string | undefined
-    let externalDetails = ''
-    let quickApprovalText: string | undefined
-    if (req.operation === 'file.write') {
-      const payload = ToolInputs['file.write'].parse(req.payload)
-      pathLabel = payload.path
-      // 只有审批通过后才开始消费文件流；附件以实际收到的大小为准。
-      if (payload.encoding === 'stream') {
-        bytes = payload.size ?? 0
-        preview = payload.size === undefined ? '保存附件（受工作区传输大小限制）' : '写入二进制文件'
-        externalDetails =
-          payload.size === undefined
-            ? `路径：${payload.path}\n${preview}`
-            : `路径：${payload.path}\n写入大小：${bytes} 字节（二进制）`
-      } else {
-        const content = payload.content!
-        bytes = Buffer.byteLength(content, 'utf8')
-        preview = content.slice(0, 2000)
-        previewTruncated = content.length > 2000
-        externalDetails = `路径：${payload.path}\n写入大小：${bytes} 字节（正文仅本机可见）`
-      }
-    } else if (req.operation === 'file.mkdir') {
-      const payload = ToolInputs['file.mkdir'].parse(req.payload)
-      pathLabel = payload.path
-      preview = '创建目录' + (payload.recursive ? '（含父目录）' : '')
-      externalDetails = `路径：${payload.path}\n${preview}`
-    } else if (req.operation === 'file.move') {
-      const payload = ToolInputs['file.move'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.from)
-      pathLabel = payload.from + ' → ' + payload.to
-      preview = '移动或重命名本地文件/目录，不覆盖目标'
-      externalDetails = `源路径：${payload.from}\n目标路径：${payload.to}\n${preview}`
-    } else if (req.operation === 'file.delete') {
-      const payload = ToolInputs['file.delete'].parse(req.payload)
-      assertSafeRelativePath(payload.path)
-      pathLabel = payload.path
-      const target = await resolveSafe(workspace, payload.path)
-      const snapshot = await inspectDeleteTarget(target, req.settings)
-      itemCount = snapshot.entryCount
-      resourceHash = snapshot.fingerprint
-      preview = payload.recursive
-        ? `递归删除目录（影响 ${itemCount} 个目录项，不可撤销）`
-        : '删除文件或空目录（不可撤销）'
-      externalDetails = `路径：${payload.path}\n${preview}\n影响项数：${itemCount}`
-    } else if (req.operation === 'command.run') {
-      const decision = commandDecision(workspace, req.payload)
-      const { command: selected, registered, risk } = decision
-      resourceHash = commandFingerprint(decision)
-      const text = formatApprovalCommand(selected.executable, selected.args)
-      const reason =
-        risk.level === 'normal'
-          ? '工作区策略要求人工确认'
-          : `${risk.level === 'high' ? '高风险' : '风险不确定'}：${risk.reason}（${risk.ruleId}）`
-      const cwd = decision.target.cwd ?? workspace.root
-      command = { text, cwd, registered, reason }
-      // 仅根目录、普通风险、短小且无歧义的完整命令可快捷批准；复杂命令进入详情。
-      if (
-        risk.level === 'normal' &&
-        cwd === workspace.root &&
-        /^[A-Za-z0-9_./ -]{1,60}$/.test(text)
-      )
-        quickApprovalText = text
-      // 等待用户审批时展示实际执行的命令；执行审计仍在执行链路单独脱敏。
-      externalDetails = [
-        `完整命令：${text}`,
-        cwd === workspace.root
-          ? '工作目录：工作区根目录'
-          : '工作目录：工作区内 ' + path.relative(workspace.root, cwd).split(path.sep).join('/'),
-        ...(!registered ? ['授权范围：仅本次，不会登记到命令列表。'] : []),
-        `审批原因：${reason}`,
-      ].join('\n')
-    } else if (req.operation === 'file.list') {
-      const payload = ToolInputs['file.list'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
-      pathLabel = payload.path
-      preview = '读取目录清单'
-      externalDetails = `路径：${payload.path}\n${preview}`
-    } else if (req.operation === 'file.stat') {
-      const payload = ToolInputs['file.stat'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.path, true)
-      pathLabel = payload.path
-      preview = '读取文件属性'
-      externalDetails = `路径：${payload.path}\n${preview}`
-    } else if (req.operation === 'file.read') {
-      const payload = ToolInputs['file.read'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
-      pathLabel = payload.path
-      preview = payload.mediaPreview ? '预览文件内容' : '读取文件内容'
-      externalDetails = `路径：${payload.path}\n${preview}`
-    } else if (req.operation === 'file.search') {
-      const payload = ToolInputs['file.search'].parse(req.payload)
-      resourceHash = await fileApprovalFingerprint(workspace, payload.path)
-      pathLabel = payload.path
-      preview = '在工作区内搜索文本：' + payload.query
-      externalDetails = `路径：${payload.path}\n搜索词仅本机可见。`
-    } else if (req.operation === 'git.status') {
-      pathLabel = 'Git 工作区'
-      preview = '读取 Git 工作区状态'
-    } else if (req.operation === 'git.log') {
-      const payload = ToolInputs['git.log'].parse(req.payload)
-      pathLabel = 'Git 提交历史'
-      preview = '读取最近 ' + payload.limit + ' 条提交记录'
-      externalDetails = preview
-    } else if (req.operation === 'git.diff') {
-      const payload = ToolInputs['git.diff'].parse(req.payload)
-      pathLabel = 'Git 工作区 Diff'
-      const mode = { unstaged: '未暂存', staged: '已暂存', all: '全部' }[payload.mode]
-      preview = `读取${mode}变更差异${payload.paths ? '（' + payload.paths.length + ' 个指定文件）' : ''}`
-      externalDetails = preview
-    } else if (req.operation === 'git.add' || req.operation === 'git.commit') {
-      const context = await gitApprovalContext(workspace, req.operation, req.payload, req.settings)
-      pathLabel = context.path
-      preview = context.preview
-      resourceHash = context.fingerprint
-      if (req.operation === 'git.add') {
-        const paths = ToolInputs['git.add'].parse(req.payload).paths
-        externalDetails = '路径：' + paths.join('、')
-        if (paths.length === 1 && /^[A-Za-z0-9_./-]{1,45}$/.test(paths[0]))
-          quickApprovalText = 'git add -- ' + paths[0]
-      } else externalDetails = '暂存文件：' + context.path + '\n提交说明仅本机可见。'
-    } else if (req.operation === 'command.list') {
-      ToolInputs['command.list'].parse(req.payload)
-      pathLabel = '本地命令注册表'
-      preview = '列出已登记的固定命令'
-    } else throw Error('UNSUPPORTED_APPROVAL_OPERATION')
+    const pendingContext = operationApprovalContext(
+      workspace,
+      req.operation,
+      req.payload,
+      req.settings,
+    )
+    // 同步预览立即入队，资源快照仅在确实需要 IO 时等待。
+    const context = pendingContext instanceof Promise ? await pendingContext : pendingContext
+    const {
+      path: pathLabel,
+      preview,
+      bytes = 0,
+      truncated: previewTruncated = false,
+      itemCount = 0,
+      command,
+      fingerprint: resourceHash,
+      externalDetails = '',
+      quickApprovalText,
+    } = context
 
     const id = randomUUID()
     // 绑定审批时的工作区、操作类型和完整参数；Hash 只保存在本机内存。
@@ -269,13 +149,11 @@ export class WriteApprovalQueue {
       .digest('hex')
     const createdAt = Date.now()
     // 普通 RPC 与审批共享等待预算，预留一秒回传审批超时；命令 RPC 已单独预留回传时间。
-    const waitMs =
-      req.operation === 'command.run'
-        ? (req.settings?.approvalTimeoutMs ?? WRITE_APPROVAL_TIMEOUT_MS)
-        : Math.min(
-            req.settings?.approvalTimeoutMs ?? WRITE_APPROVAL_TIMEOUT_MS,
-            Math.max(0, req.deadlineAt - createdAt - 1000),
-          )
+    const waitMs = operationApprovalWaitMs(
+      req,
+      req.settings?.approvalTimeoutMs ?? WRITE_APPROVAL_TIMEOUT_MS,
+      createdAt,
+    )
     const expiresAt = createdAt + waitMs
     const safeToDisplay = !/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(
       workspace.name + externalDetails,

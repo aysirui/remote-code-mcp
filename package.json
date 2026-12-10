@@ -29,7 +29,7 @@
     "docs:dev": "vitepress dev docs --host 127.0.0.1 --port 5174 --strictPort",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 5174",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build && pnpm -r --if-present test",
     "db:generate": "pnpm --filter @rcm/server db:generate",
     "db:migrate": "pnpm --filter @rcm/server db:migrate",
     "admin:init": "pnpm --filter @rcm/server admin:init"

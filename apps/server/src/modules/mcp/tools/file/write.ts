@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common'
 
-import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+import { McpToolDefinitions, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import { env } from '../../../../config/env'
 import { DeviceRpcError } from '../../../device/device-rpc-pending'
@@ -89,11 +89,10 @@ async function* readAttachment(
 /** file_write 的契约，支持文本、签发上传地址和附件写入。 */
 export const fileWrite = {
   name: 'file_write',
-  description:
-    '将实际内容写入工作区。attachment 从服务端信任的附件地址取回并写入；utf8 写入文本；stream 签发按工作区配置限时有效的一次性地址，直接 PUT 完整原始字节，无需 OAuth 请求头。覆盖须提供基于原版本的 expectedSha256；written=true 表示文件落盘',
+  description: McpToolDefinitions['file.write'].description,
   inputSchema: McpToolInputs['file.write'],
   outputSchema: McpToolOutputs['file.write'],
-  readOnly: false,
+  readOnly: McpToolDefinitions['file.write'].readOnly,
   // ChatGPT 可识别此扩展并填入文件参数；其他客户端按同一输入契约传参。
   meta: { 'openai/fileParams': ['file'] },
   async execute(

@@ -12,17 +12,50 @@
   "bugs": {
     "url": "https://github.com/aysirui/remote-code-mcp/issues"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.mts",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "vite build --watch",
+    "test": "node --test test/package-exports.test.mjs"
   },
   "dependencies": {
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "^7.60.2",
+    "@types/node": "catalog:",
     "typescript": "catalog:",
-    "@types/node": "catalog:"
-  }
+    "unplugin-dts": "1.1.2",
+    "vite": "catalog:"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./operations": {
+      "import": {
+        "types": "./dist/operations.d.mts",
+        "default": "./dist/operations.mjs"
+      },
+      "require": {
+        "types": "./dist/operations.d.cts",
+        "default": "./dist/operations.cjs"
+      }
+    }
+  },
+  "sideEffects": false,
+  "module": "./dist/index.mjs",
+  "files": [
+    "dist"
+  ]
 }

@@ -19,6 +19,7 @@ import {
   type CommandExecutionInfo,
   type GitCommitReceipt,
   type Operation,
+  operationLabel,
   type OperationOutcome,
   rpcErrorCategory,
 } from '@rcm/protocol'
@@ -595,13 +596,6 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
     const manager = this.manager
     if (!manager || !(await this.isCurrent(recipient))) return
     const clean = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
-    const actions: Partial<Record<Operation, string>> = {
-      'git.status': '读取状态',
-      'git.diff': '读取差异',
-      'git.log': '读取提交历史',
-      'git.add': '暂存文件',
-      'git.commit': '创建提交',
-    }
     const result = {
       success: '成功',
       partial: '部分成功',
@@ -615,7 +609,7 @@ export class ApprovalChannelService implements OnApplicationBootstrap, OnApplica
       `请求编号：${notice.requestId.slice(0, 8)}`,
       `设备：${clean(notice.deviceName)}`,
       `工作区：${clean(notice.workspaceName)}`,
-      `操作：${actions[notice.operation]}`,
+      `操作：${operationLabel(notice.operation)}`,
       `执行方式：${notice.status === 'blocked' || notice.status === 'denied' ? '已拒绝' : notice.approved ? '人工审批' : '自动执行'}`,
       `结果：${result}`,
       ...(notice.receipt

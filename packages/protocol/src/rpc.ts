@@ -1,9 +1,9 @@
 import { z } from 'zod'
 
-import { DeviceNotificationStateSchema } from './notifications'
-import { Operations } from './operations'
-import { DEFAULT_SETTINGS, RpcRuntimeSettingsSchema } from './settings'
-import { WorkspacePublicSchema } from './workspace'
+import { DeviceNotificationStateSchema } from './notifications.js'
+import { Operations } from './operations.js'
+import { DEFAULT_SETTINGS, RpcRuntimeSettingsSchema } from './settings.js'
+import { WorkspacePublicSchema } from './workspace.js'
 
 /** 控制消息上限，为 UTF-8 文本的最坏 JSON 转义及信封留出空间。 */
 // UTF-8 文本经 JSON 转义最坏可膨胀至 6 倍；为 2 MiB 正文及协议元数据预留空间。
@@ -107,6 +107,19 @@ export const RpcPublicErrorCodes = [
   'GIT_ADD_FILE_TOO_LARGE',
   'GIT_ADD_TOTAL_TOO_LARGE',
   'GIT_STATE_CHANGED_DURING_APPROVAL',
+  'GIT_UNSAFE_CONFIGURATION',
+  'GIT_UNSAFE_REPOSITORY',
+  'GIT_UNSAFE_TREE',
+  'GIT_DIRTY_WORKTREE',
+  'GIT_INVALID_REF',
+  'GIT_REF_EXISTS',
+  'GIT_REF_NOT_FOUND',
+  'GIT_NON_FAST_FORWARD',
+  'GIT_UNSUPPORTED_REMOTE',
+  'GIT_OUTPUT_LIMIT',
+  'GIT_OPERATION_IN_PROGRESS',
+  'GIT_NOTHING_TO_STASH',
+  'GIT_CONFLICT',
 ] as const
 
 /** 识别允许跨越设备边界的错误码，无法匹配时返回指定的安全兜底码。 */
@@ -128,6 +141,10 @@ export function rpcErrorCategory(
     [
       'GIT_REPOSITORY_OUTSIDE_WORKSPACE',
       'GIT_FILTERS_NOT_ALLOWED',
+      'GIT_UNSAFE_CONFIGURATION',
+      'GIT_UNSAFE_REPOSITORY',
+      'GIT_UNSAFE_TREE',
+      'GIT_UNSUPPORTED_REMOTE',
       'SYMLINK_DENIED',
       'OUTSIDE_WORKSPACE',
       'SENSITIVE_PATH_DENIED',
@@ -167,6 +184,7 @@ export function rpcErrorCategory(
       'REQUEST_EXPIRED',
       'COMMAND_TIMEOUT',
       'GIT_DIFF_OUTPUT_LIMIT',
+      'GIT_OUTPUT_LIMIT',
     ].includes(code ?? '')
   )
     return 'resource'

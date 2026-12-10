@@ -4,10 +4,10 @@ import path from 'node:path'
 
 import type { RpcRequest } from '@rcm/protocol'
 
-import { runCheckedCommand } from '../src/operations/command/command-operations'
-import { commandDecision } from '../src/operations/command/command-policy'
+import { commandDecision } from '../src/operations/command/approval/policy'
 import { parseProjectScript } from '../src/operations/command/risk/analysis/script-analyzer'
 import { nativeRisk } from '../src/operations/command/risk/profiles/native'
+import { runCheckedCommand } from '../src/operations/command/tools/run'
 import { verifyApprovalResource } from '../src/requests/approval-verification'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'

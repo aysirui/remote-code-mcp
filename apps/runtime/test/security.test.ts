@@ -6,19 +6,15 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RpcRequest } from '@rcm/protocol'
 
-import { runCheckedCommand } from '../src/operations/command/command-operations'
+import { runCheckedCommand } from '../src/operations/command/tools/run'
+import { operationApprovalContext } from '../src/operations/dispatch'
 import { execute } from '../src/operations/executors'
-import {
-  deleteChecked,
-  HIGH_RISK_DELETE_THRESHOLD,
-  inspectDeleteTarget,
-} from '../src/operations/file/file-operations'
-import {
-  gitAdd,
-  gitApprovalContext,
-  gitCommit,
-  gitStatus,
-} from '../src/operations/git/git-operations'
+import { deleteChecked } from '../src/operations/file/tools/delete'
+import { HIGH_RISK_DELETE_THRESHOLD } from '../src/operations/file/tools/delete/snapshot'
+import { inspectDeleteTarget } from '../src/operations/file/tools/delete/snapshot'
+import { gitCommit } from '../src/operations/git/tools/history/commit'
+import { gitAdd } from '../src/operations/git/tools/staging/add'
+import { gitStatus } from '../src/operations/git/tools/worktree/status'
 import { resolveSafe } from '../src/workspace/path-safety'
 
 let workspaceRoot: string
@@ -130,9 +126,9 @@ test('Git add and commit use dedicated operations and bind staged file content t
     cwd: workspaceRoot,
   })
 
-  const before = await gitApprovalContext(ws(true), 'git.add', { paths: ['README.md'] })
+  const before = await operationApprovalContext(ws(true), 'git.add', { paths: ['README.md'] })
   await writeFile(path.join(workspaceRoot, 'README.md'), 'changed while approval was pending')
-  const after = await gitApprovalContext(ws(true), 'git.add', { paths: ['README.md'] })
+  const after = await operationApprovalContext(ws(true), 'git.add', { paths: ['README.md'] })
   expect(after.fingerprint).not.toBe(before.fingerprint)
 
   const staged = await gitAdd(ws(true), ['README.md'])

@@ -3,12 +3,14 @@ import { computed, inject, shallowRef } from 'vue'
 
 import { Document, Lock } from '@element-plus/icons-vue'
 
+import { operationLabel } from '@rcm/protocol/operations'
+
 import type { OperationLog } from '../../api'
 import DataListPanel from '../../components/data-list/DataListPanel.vue'
 import RecordDetails from '../../components/data-list/RecordDetails.vue'
 import type { ConsoleContext } from '../../composables/use-console'
 import { usePagedList } from '../../composables/use-paged-list'
-import { dateParts, fullDate, operationLabel, shortId } from '../../utils/list-format'
+import { dateParts, fullDate, shortId } from '../../utils/list-format'
 
 const { listRevision, devices, workspaces } = inject<ConsoleContext>('console')!
 const {

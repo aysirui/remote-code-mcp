@@ -4,7 +4,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
-import { DEFAULT_SETTINGS, McpToolInputs, McpToolOutputs, type RpcRequest } from '@rcm/protocol'
+import {
+  DEFAULT_SETTINGS,
+  isGitOperation,
+  McpToolDefinitions,
+  McpToolInputs,
+  McpToolOutputs,
+  OperationDefinitions,
+  Operations,
+  type RpcRequest,
+} from '@rcm/protocol'
 
 import type { Store } from '../src/infrastructure/database/store'
 import { Resource } from '../src/infrastructure/resource/resource'
@@ -101,7 +110,24 @@ describe('MCP 输出契约', () => {
 
   test('客户端可发现所有工具的输出契约，并读取设备和工作区列表', async () => {
     const { tools } = await client.listTools()
-    expect(tools).toHaveLength(19)
+    const gitOperations = Operations.filter(isGitOperation)
+    expect(tools).toHaveLength(44)
+    expect(tools.map((tool) => tool.name).sort()).toEqual(
+      Object.keys(McpToolDefinitions)
+        .map((operation) => operation.replace('.', '_'))
+        .sort(),
+    )
+    for (const [operation, definition] of Object.entries(McpToolDefinitions)) {
+      expect(tools.find((tool) => tool.name === operation.replace('.', '_'))).toMatchObject({
+        description: definition.description,
+        annotations: { readOnlyHint: definition.readOnly },
+      })
+    }
+    for (const operation of gitOperations) {
+      expect(
+        tools.find((tool) => tool.name === operation.replace('.', '_'))?.annotations?.readOnlyHint,
+      ).toBe(OperationDefinitions[operation].permission === 'gitRead')
+    }
     for (const tool of tools) {
       expect(tool.outputSchema).toMatchObject({ type: 'object' })
     }
@@ -110,16 +136,19 @@ describe('MCP 输出契约', () => {
         .filter(({ annotations }) => annotations?.readOnlyHint === false)
         .map(({ name }) => name)
         .sort(),
-    ).toEqual([
-      'command_run',
-      'file_delete',
-      'file_mkdir',
-      'file_move',
-      'file_write',
-      'git_add',
-      'git_commit',
-      'task_report_result',
-    ])
+    ).toEqual(
+      [
+        'command_run',
+        'file_delete',
+        'file_mkdir',
+        'file_move',
+        'file_write',
+        'task_report_result',
+        ...gitOperations
+          .filter((operation) => OperationDefinitions[operation].permission === 'gitWrite')
+          .map((operation) => operation.replace('.', '_')),
+      ].sort(),
+    )
     const device = { id: 'device-1', name: '本机', status: 'active' }
     where.mockResolvedValueOnce([device])
     expect(await client.callTool({ name: 'device_list' })).toMatchObject({
@@ -436,6 +465,9 @@ describe('MCP 输出契约', () => {
 
   test('MCP 使用共享输入限制，拒绝无效搜索与混用的命令参数且不转发设备', async () => {
     const invalidInputs = [
+      { name: 'git_show', arguments: { ref: '--output=/tmp/escape' } },
+      { name: 'git_push', arguments: { remote: 'https://example.invalid/repo', branch: 'main' } },
+      { name: 'git_switch', arguments: { name: 'main', force: true } },
       { name: 'file_search', arguments: { query: '' } },
       { name: 'file_search', arguments: { query: 'a'.repeat(201) } },
       { name: 'file_read', arguments: { path: '' } },

@@ -1,12 +1,8 @@
-/** @rcm/protocol 对外统一导出：操作、工作区、RPC 及工具输入输出契约。 */
-export * from './operations'
-export * from './workspace'
-export * from './rpc'
-export * from './tool-inputs'
-export * from './tool-outputs'
-export * from './mcp-tools'
-export * from './command-audit'
-
-export * from './settings'
-
-export * from './notifications'
+/** @rcm/protocol 的公共入口：操作元数据、RPC、工具契约和共享类型。 */
+export * from './operations.js'
+export * from './workspace.js'
+export * from './rpc.js'
+export * from './tools/index.js'
+export * from './command-audit.js'
+export * from './settings.js'
+export * from './notifications.js'

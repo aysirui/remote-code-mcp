@@ -37,10 +37,11 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/runtime/src/connection/`：管理 Server 连接及重连。
 - `apps/runtime/src/workspace/`：管理本机目录、Server 配置、工作区授权和基础 IO；各工具复用 IO 能力，并在所属领域处理权限、审批和操作语义。
 - `apps/runtime/src/requests/`：RPC 请求分发、审批策略、审批队列与资源核验。
-- `apps/runtime/src/operations/`：按领域组织本机操作执行器。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，`analysis/` 解析命令与脚本，`context/` 读取本地项目及程序来源，`profiles/` 管理开发工具行为，`rules/` 定义安全边界）及执行后端（`command/execution/`）；通用语法解析优先使用成熟解析库，业务模块只负责语义适配、风险决策及权限边界，不重复实现 Shell 分词器；风险规则不直接执行命令或处理审批；分析不得运行探测命令，无法确认的行为须审批；实际固定工具入口和审批资源指纹必须与分析结果一致。
+- `apps/runtime/src/operations/`：File、Git、Command 统一使用 `OperationHandler` 生命周期及各自的 `dispatch.ts`；公共 `dispatch.ts` 只装配领域路由，`executors.ts` 只负责通用访问校验、调度与结果契约校验。各领域统一将 `dispatch.ts` 置于领域根目录，实际工具及其专属辅助逻辑置于 `tools/`，跨工具共享的审批能力置于 `approval/`（审批决策使用 `policy.ts`，审批上下文使用 `context.ts`），公共基础能力置于 `core/`；命令风险分析、执行后端继续独立组织于 `risk/`、`execution/`。无对应职责时不创建空目录或空策略文件。操作的参数/安全检查、专属审批预览、资源快照及执行在对应工具就近实现，审批队列不维护工具专属分支。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，`analysis/` 解析命令与脚本，`context/` 读取本地项目及程序来源，`profiles/` 管理开发工具行为，`rules/` 定义安全边界）及执行后端（`command/execution/`）；通用语法解析优先使用成熟解析库，业务模块只负责语义适配、风险决策及权限边界，不重复实现 Shell 分词器；风险规则不直接执行命令或处理审批；分析不得运行探测命令，无法确认的行为须审批；实际固定工具入口和审批资源指纹必须与分析结果一致。
+- Git 专用工具在 Server 的 `modules/mcp/tools/git/` 和 Runtime 的 `operations/git/tools/` 下按 `branch`、`tag`、`history`、`worktree`、`staging`、`stash`、`integration`、`remote` 等业务子领域就近组织。每个 MCP 工具单独定义并由 `mcp-tools.ts` 显式注册；Runtime 的 `dispatch.ts` 仅汇总各工具生命周期入口，业务校验、审批与执行留在对应子领域。真正跨子领域复用的 Git 执行、安全会话、审批计划及路径处理放在 `git/core/`，不按新增/旧版或查询/修改重新聚合业务实现。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
-- `packages/protocol/src/`：Server 与 Runtime 共享的操作定义、RPC 契约、Zod 校验和脱敏审计数据结构。不得放入某个应用独有的业务实现。
+- `packages/protocol/src/`：Server、Runtime 与前端共享的 RPC 操作元数据、Zod 契约和脱敏审计数据结构。`operations.ts` 统一定义操作名称、权限及展示文案；`tools/` 按业务领域组织同一操作的 RPC 与 MCP 输入输出契约，禁止按新增/原有操作分组。消费者统一从包公共入口导入，协议包使用 Vite Library Mode 与 unplugin-dts 生成 `.mjs`、`.cjs`、`.d.mts`、`.d.cts` 产物，通过标准条件导出提供 CJS/ESM 入口，不通过 Vite alias 引用其他包源码。应用独有的审批及执行逻辑留在对应应用。
 
 ### 架构与安全边界
 

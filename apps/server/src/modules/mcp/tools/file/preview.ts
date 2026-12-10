@@ -1,8 +1,8 @@
 import path from 'node:path'
 
-import { z } from 'zod'
+import type { z } from 'zod'
 
-import { McpToolInputs, ToolOutputs } from '@rcm/protocol'
+import { McpToolDefinitions, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import type { McpToolContext } from '../register'
 
@@ -16,11 +16,9 @@ export const filePreviewResource = {
   path: 'mcp/file-preview.html',
 }
 
-const inputSchema = McpToolInputs['file.read'].pick({ workspaceId: true, path: true })
+const inputSchema = McpToolInputs['file.preview']
 /** 模型可见的预览元数据，媒体数据由 MCP Apps 宿主交给组件。 */
-const outputSchema = ToolOutputs['file.read']
-  .pick({ mimeType: true, size: true, sha256: true, originalSize: true })
-  .extend({ name: z.string().describe('预览媒体的文件名') })
+const outputSchema = McpToolOutputs['file.preview']
 
 /**
  * 沿用工作区读取授权，通过设备流取得媒体卡片所需的数据。
@@ -67,8 +65,8 @@ async function previewFile(
 /** file_preview 的工具契约及组件专用响应。 */
 export const filePreview = {
   name: 'file_preview',
-  description:
-    '在支持 MCP Apps 的客户端中展示图片、音频和视频。大图展示缩略图并提供原图下载。需要原文件字节时，使用 file_read stream 下载',
+  description: McpToolDefinitions['file.preview'].description,
+  readOnly: McpToolDefinitions['file.preview'].readOnly,
   inputSchema,
   outputSchema,
   execute: previewFile,

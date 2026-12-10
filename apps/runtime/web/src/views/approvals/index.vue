@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { inject, onMounted, onUnmounted, ref } from 'vue'
 
+import { operationLabel } from '@rcm/protocol/operations'
+
 import RuntimePage from '../../components/RuntimePage.vue'
 import RuntimePanel from '../../components/RuntimePanel.vue'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
@@ -31,28 +33,6 @@ async function answer(id: string, approved: boolean) {
   } finally {
     submitting.value.delete(id)
   }
-}
-
-/** 将内部 RPC 名称转换为用户能直接理解的操作标题。 */
-function operationTitle(operation: string) {
-  const labels: Record<string, string> = {
-    'file.write': '修改文件',
-    'file.mkdir': '创建目录',
-    'file.move': '移动文件或目录',
-    'file.delete': '删除文件或目录',
-    'file.read': '读取文件',
-    'file.list': '读取目录',
-    'file.stat': '读取文件属性',
-    'file.search': '搜索文件内容',
-    'git.add': '添加 Git 暂存内容',
-    'git.commit': '创建 Git 提交',
-    'git.status': '读取 Git 状态',
-    'git.log': '读取 Git 提交历史',
-    'git.diff': '读取 Git 差异',
-    'command.run': '执行本机命令',
-    'command.list': '读取本地命令清单',
-  }
-  return labels[operation] || '本地操作'
 }
 
 /** 将审批时间格式化为本地时间，便于区分连续到达的请求。 */
@@ -109,7 +89,7 @@ function formatBytes(bytes: number) {
               }}
             </span>
             <div>
-              <h2>{{ operationTitle(approval.operation) }}</h2>
+              <h2>{{ operationLabel(approval.operation) }}</h2>
               <span class="request-time">请求于 {{ formatTime(approval.createdAt) }}</span>
             </div>
           </div>

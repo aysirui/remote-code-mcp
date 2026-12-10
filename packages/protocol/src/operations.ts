@@ -1,43 +1,86 @@
-/**
- * Runtime 允许执行的操作白名单。
- * Git、文件和受限命令是三个独立工具域；Git 操作不得通过 command.run 间接执行。
- */
-export const Operations = [
-  'file.list',
-  'file.stat',
-  'file.read',
-  'file.search',
-  'file.write',
-  'file.mkdir',
-  'file.move',
-  'file.delete',
-  'git.status',
-  'git.log',
-  'git.diff',
-  'git.add',
-  'git.commit',
-  'command.list',
-  'command.run',
-] as const
+import { CommandDefinitions } from './tools/command/definitions.js'
+import { DeviceDefinitions } from './tools/device/definitions.js'
+import { FileDefinitions, FilePreviewDefinitions } from './tools/file/definitions.js'
+import { GitBranchDefinitions } from './tools/git/branch/definitions.js'
+import { GitHistoryDefinitions } from './tools/git/history/definitions.js'
+import { GitIntegrationDefinitions } from './tools/git/integration/definitions.js'
+import { GitRemoteDefinitions } from './tools/git/remote/definitions.js'
+import { GitStagingDefinitions } from './tools/git/staging/definitions.js'
+import { GitStashDefinitions } from './tools/git/stash/definitions.js'
+import { GitTagDefinitions } from './tools/git/tag/definitions.js'
+import { GitWorktreeDefinitions } from './tools/git/worktree/definitions.js'
+import { TaskDefinitions } from './tools/task/definitions.js'
+import { WorkspaceDefinitions } from './tools/workspace/definitions.js'
+import type { WorkspacePolicies } from './workspace.js'
 
-/** 平台和本地 Runtime 之间共享的操作名称。 */
-export type Operation = (typeof Operations)[number]
+/** 同一份操作元数据用于 RPC 白名单、权限、MCP 工具说明及各客户端文案。 */
+interface OperationDefinition {
+  /** 工作区权限类别。 */
+  permission: keyof WorkspacePolicies
+  /** 通用操作显示名称。 */
+  label: string
+  /** MCP 客户端可发现的完整用途说明。 */
+  description: string
+  /** 原生通知及审批预览使用的摘要。 */
+  summary: string
+  /** 系统审批通知标题。 */
+  approvalTitle: string
+  /** MCP 客户端只读提示。 */
+  readOnly: boolean
+}
 
-/** 每项操作仅归属一个权限类别；命令清单与执行使用同一策略。 */
-export const operationPolicyKey = {
-  'file.list': 'fileRead',
-  'file.stat': 'fileRead',
-  'file.read': 'fileRead',
-  'file.search': 'fileRead',
-  'file.write': 'fileWrite',
-  'file.mkdir': 'fileWrite',
-  'file.move': 'fileWrite',
-  'file.delete': 'fileWrite',
-  'git.status': 'gitRead',
-  'git.log': 'gitRead',
-  'git.diff': 'gitRead',
-  'git.add': 'gitWrite',
-  'git.commit': 'gitWrite',
-  'command.list': 'command',
-  'command.run': 'command',
-} as const satisfies Record<Operation, keyof import('./workspace').WorkspacePolicies>
+/** 各业务领域采用相同定义，所有 Git 操作具有同等地位。 */
+export const OperationDefinitions = {
+  ...FileDefinitions,
+  ...GitWorktreeDefinitions,
+  ...GitStagingDefinitions,
+  ...GitHistoryDefinitions,
+  ...GitBranchDefinitions,
+  ...GitTagDefinitions,
+  ...GitStashDefinitions,
+  ...GitIntegrationDefinitions,
+  ...GitRemoteDefinitions,
+  ...CommandDefinitions,
+} as const satisfies Record<string, OperationDefinition>
+
+/** RPC 操作名与权限映射均从同一份元数据推导。 */
+export type Operation = keyof typeof OperationDefinitions
+export type GitOperation = Extract<Operation, `git.${string}`>
+export const Operations = Object.keys(OperationDefinitions) as Operation[]
+export const operationPolicyKey = Object.fromEntries(
+  Operations.map((operation) => [operation, OperationDefinitions[operation].permission]),
+) as { [K in Operation]: (typeof OperationDefinitions)[K]['permission'] }
+
+/** 判断是否属于已登记的设备 RPC 操作，而不是仅匹配字符串前缀。 */
+export function isOperation(value: string): value is Operation {
+  return Object.hasOwn(OperationDefinitions, value)
+}
+
+/** 全部 Git 专用 RPC 操作共享相同的领域标识。 */
+export function isGitOperation(value: string): value is GitOperation {
+  return value.startsWith('git.') && isOperation(value)
+}
+
+/** MCP 层还包含由 Server 实现的工具，但不扩大设备 RPC 白名单。 */
+export const McpToolDefinitions = {
+  ...OperationDefinitions,
+  ...FilePreviewDefinitions,
+  ...DeviceDefinitions,
+  ...WorkspaceDefinitions,
+  ...TaskDefinitions,
+} as const
+
+/** 已下线的历史审计事件仍保留可读名称，不重新加入可执行操作集合。 */
+const historicalLabels: Readonly<Record<string, string>> = {
+  'command.report_verification': '历史验收报告',
+}
+
+/** RPC 与 MCP 操作统一显示中文名称，未知标识保持原样。 */
+export function operationLabel(value: string): string {
+  const key = Object.hasOwn(McpToolDefinitions, value) ? value : value.replace('_', '.')
+  return Object.hasOwn(McpToolDefinitions, key)
+    ? McpToolDefinitions[key as keyof typeof McpToolDefinitions].label
+    : Object.hasOwn(historicalLabels, key)
+      ? historicalLabels[key]
+      : value
+}

@@ -5,8 +5,8 @@ export const AccessPolicySchema = z.enum(['deny', 'approval', 'allow'])
 export const WorkspacePoliciesSchema = z.object({
   fileRead: AccessPolicySchema.describe('目录浏览、文件属性、读取、搜索及预览的策略'),
   fileWrite: AccessPolicySchema.describe('创建目录、写入、移动和删除的策略'),
-  gitRead: AccessPolicySchema.describe('Git 状态、差异及提交历史的策略'),
-  gitWrite: AccessPolicySchema.describe('Git 暂存和本地提交的策略'),
+  gitRead: AccessPolicySchema.describe('Git 状态、历史、文件清单及引用等读取操作的策略'),
+  gitWrite: AccessPolicySchema.describe('Git 暂存、提交、分支、储藏及远程同步等修改操作的策略'),
   command: AccessPolicySchema.describe('命令清单及执行的策略'),
 })
 /** 无有效授权的工作区默认全部禁止。 */

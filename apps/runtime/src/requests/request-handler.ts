@@ -6,6 +6,7 @@ import {
   type CommandAudit,
   type CommandExecutionInfo,
   type GitCommitReceipt,
+  isGitOperation,
   operationPolicyKey,
   rpcPublicErrorCode,
   RpcRequestSchema,
@@ -15,8 +16,8 @@ import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
 import { operationDescription } from '../notifications/notification-content'
 import type { NotificationService } from '../notifications/notification-service'
-import { CommandResultError } from '../operations/command/command-operations'
-import { CommandSafetyError } from '../operations/command/command-policy'
+import { CommandSafetyError } from '../operations/command/approval/policy'
+import { CommandResultError } from '../operations/command/execution/result-error'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
@@ -67,13 +68,13 @@ export async function handleGatewayMessage(
   const req = RpcRequestSchema.parse(message)
   const startedAt = Date.now()
   const logContext = { requestId: req.id, operation: req.operation }
-  // 文件正文和一次性流传输凭证不写入诊断日志。
+  // 文件正文、一次性流传输凭证及 Git 操作参数不写入诊断日志。
   const usesFileContent = req.operation === 'file.read' || req.operation === 'file.write'
-  const logPayload = usesFileContent ? undefined : req.payload
+  const logPayload = usesFileContent || isGitOperation(req.operation) ? undefined : req.payload
   const isFileOperation = req.operation.startsWith('file.')
   const fallback = isFileOperation
     ? 'FILE_OPERATION_FAILED'
-    : req.operation.startsWith('git.')
+    : isGitOperation(req.operation)
       ? 'GIT_OPERATION_FAILED'
       : 'COMMAND_CONFIGURATION_FAILED'
   let stage: 'authorization' | 'validation' | 'approval' | 'execution' = 'authorization'
@@ -128,7 +129,7 @@ export async function handleGatewayMessage(
     if (approvalResourceHash)
       await verifyApprovalResource(currentWorkspace, req, approvalResourceHash)
     stage = 'execution'
-    if (req.notifyApproval && req.operation.startsWith('git.')) gitStartedAt = Date.now()
+    if (req.notifyApproval && isGitOperation(req.operation)) gitStartedAt = Date.now()
     logger.debug('rpc.execution.started', { ...logContext, stage })
     // 长时间上传结束后再次检查授权与目录绑定，防止临时文件落到已撤销的工作区。
     const fileTransfer = usesFileContent
@@ -153,21 +154,19 @@ export async function handleGatewayMessage(
           },
         }
       : undefined
-    const data = await execute(
-      currentWorkspace,
-      req,
-      approvalResourceHash,
-      (command) => {
+    const data = await execute(currentWorkspace, req, {
+      expectedFingerprint: approvalResourceHash,
+      onCommandExecution: (command) => {
         commandAudit = command
       },
-      fileTransfer,
-      (info) => {
+      fileTransfer: fileTransfer,
+      onCommandExecutionInfo: (info) => {
         commandExecution = info
       },
-      (receipt) => {
+      onGitCommitReceipt: (receipt) => {
         gitCommitReceipt = receipt
       },
-    )
+    })
     if (approved)
       context.notifications?.emit(
         'approvalResult',

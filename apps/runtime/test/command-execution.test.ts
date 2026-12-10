@@ -4,15 +4,16 @@ import path from 'node:path'
 
 import { CommandRunInputSchema, type RpcRequest } from '@rcm/protocol'
 
-import { COMMAND_TIMEOUT_MS, runCheckedCommand } from '../src/operations/command/command-operations'
-import { commandDecision, commandRequiresApproval } from '../src/operations/command/command-policy'
+import { commandDecision, commandRequiresApproval } from '../src/operations/command/approval/policy'
 import {
   listCommands,
   resolveCommandRequest,
   validateLocalCommand,
-} from '../src/operations/command/command-registry'
+} from '../src/operations/command/core/registry'
 import { commandExecutionProvider } from '../src/operations/command/execution/provider'
 import { resolvePathProgram } from '../src/operations/command/risk/context/executable-resolver'
+import { COMMAND_TIMEOUT_MS } from '../src/operations/command/tools/run'
+import { runCheckedCommand } from '../src/operations/command/tools/run'
 import { execute } from '../src/operations/executors'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { LocalWorkspace } from '../src/workspace/state'
@@ -105,12 +106,12 @@ test('已登记命令仅在 allow 下可直接运行', async () => {
 
 test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录', async () => {
   const record = jest.fn()
-  await execute(workspace(), rpc({ command: registered.id }), undefined, record)
+  await execute(workspace(), rpc({ command: registered.id }), { onCommandExecution: record })
   expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['[已隐藏]'] })
   record.mockClear()
-  await expect(execute(workspace('approval'), rpc(temporary()), undefined, record)).rejects.toThrow(
-    'COMMAND_APPROVAL_REQUIRED',
-  )
+  await expect(
+    execute(workspace('approval'), rpc(temporary()), { onCommandExecution: record }),
+  ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
   expect(record).not.toHaveBeenCalled()
 })
 
@@ -130,7 +131,9 @@ test('普通临时命令逐次审批，展示完整命令且批准只消费一�
   expect(queue.answer(item.id, true)).toBe(false)
   const decision = await pending
   expect(decision.approved).toBe(true)
-  await expect(execute(w, request, decision.resourceHash)).resolves.toMatchObject({
+  await expect(
+    execute(w, request, { expectedFingerprint: decision.resourceHash }),
+  ).resolves.toMatchObject({
     exitCode: 0,
     output: expect.stringMatching(/^v\d/),
   })
@@ -145,13 +148,15 @@ test('已生成的审批指纹不能用于不同参数或程序，即便当前�
   const pending = queue.request(request, w)
   queue.answer(queue.list()[0].id, true)
   const { resourceHash } = await pending
-  await expect(execute(w, request, resourceHash)).resolves.toMatchObject({
+  await expect(execute(w, request, { expectedFingerprint: resourceHash })).resolves.toMatchObject({
     output: 'registered-ok',
   })
   const changed = { ...w, commands: [{ ...registered, args: ['--version'] }] }
-  await expect(execute(changed, request, resourceHash)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+  await expect(execute(changed, request, { expectedFingerprint: resourceHash })).rejects.toThrow(
+    'COMMAND_APPROVAL_REQUIRED',
+  )
   await expect(
-    execute(w, rpc({ ...temporary(), args: ['--version'] }), resourceHash),
+    execute(w, rpc({ ...temporary(), args: ['--version'] }), { expectedFingerprint: resourceHash }),
   ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
 })
 
@@ -161,10 +166,12 @@ test('禁止和停用均不能被本机审批指纹绕过', async () => {
   const pending = queue.request(request, workspace())
   queue.answer(queue.list()[0].id, true)
   const { resourceHash } = await pending
-  await expect(execute(workspace('deny'), request, resourceHash)).rejects.toThrow('POLICY_DENIED')
-  await expect(execute({ ...workspace(), enabled: false }, request, resourceHash)).rejects.toThrow(
-    'WORKSPACE_DISABLED',
-  )
+  await expect(
+    execute(workspace('deny'), request, { expectedFingerprint: resourceHash }),
+  ).rejects.toThrow('POLICY_DENIED')
+  await expect(
+    execute({ ...workspace(), enabled: false }, request, { expectedFingerprint: resourceHash }),
+  ).rejects.toThrow('WORKSPACE_DISABLED')
 })
 
 test.each(['拒绝', '超时', '断线', '撤销'] as const)(
@@ -185,9 +192,9 @@ test.each(['拒绝', '超时', '断线', '撤销'] as const)(
     expect(queue.answer(id, true)).toBe(false)
     expect(decision.resourceHash).toBeUndefined()
     jest.useRealTimers()
-    await expect(execute(w, request, decision.resourceHash)).rejects.toThrow(
-      'COMMAND_APPROVAL_REQUIRED',
-    )
+    await expect(
+      execute(w, request, { expectedFingerprint: decision.resourceHash }),
+    ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
   },
 )
 
@@ -451,7 +458,7 @@ test('执行器将脚本参数中的命令关键词和符号按原字符串传�
   const pending = queue.request(request, w)
   queue.answer(queue.list()[0].id, true)
   const { resourceHash } = await pending
-  const result = await execute(w, request, resourceHash)
+  const result = await execute(w, request, { expectedFingerprint: resourceHash })
   expect(result).toMatchObject({ exitCode: 0, output: JSON.stringify(scriptArgs) })
 })
 
@@ -460,7 +467,10 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
   const record = jest.fn()
   const info = jest.fn()
   await expect(
-    execute(workspace('allow'), request, undefined, record, undefined, info),
+    execute(workspace('allow'), request, {
+      onCommandExecution: record,
+      onCommandExecutionInfo: info,
+    }),
   ).resolves.toMatchObject({ exitCode: 0 })
   expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['--version'] })
   expect(info).toHaveBeenCalledWith({ mode: 'automatic', durationMs: expect.any(Number) })
@@ -470,12 +480,10 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
 test('安全禁止的命令即使传入审批指纹也不能启动', async () => {
   const record = jest.fn()
   await expect(
-    execute(
-      workspace('allow'),
-      rpc({ executable: 'rm', args: ['--version'] }),
-      'fake-approval',
-      record,
-    ),
+    execute(workspace('allow'), rpc({ executable: 'rm', args: ['--version'] }), {
+      expectedFingerprint: 'fake-approval',
+      onCommandExecution: record,
+    }),
   ).rejects.toThrow('COMMAND_SAFETY_DENIED')
   expect(record).not.toHaveBeenCalled()
 })
@@ -487,10 +495,7 @@ test('自动执行成功或失败均不返回完整通知命令', async () => {
   await execute(
     w,
     { ...rpc({ executable: 'node', args: ['--version'] }), notifyApproval: true },
-    undefined,
-    audit,
-    undefined,
-    info,
+    { onCommandExecution: audit, onCommandExecutionInfo: info },
   )
   expect(info).toHaveBeenLastCalledWith({
     mode: 'automatic',
@@ -499,10 +504,7 @@ test('自动执行成功或失败均不返回完整通知命令', async () => {
   await execute(
     w,
     { ...rpc({ command: registered.id }), notifyApproval: true },
-    undefined,
-    audit,
-    undefined,
-    info,
+    { onCommandExecution: audit, onCommandExecutionInfo: info },
   )
   expect(info).toHaveBeenLastCalledWith({ mode: 'custom', durationMs: expect.any(Number) })
   await fs.writeFile(path.join(root, 'fail.cjs'), 'process.exit(1)')
@@ -511,10 +513,7 @@ test('自动执行成功或失败均不返回完整通知命令', async () => {
     execute(
       w,
       { ...rpc({ command: registered.id }), notifyApproval: true },
-      undefined,
-      audit,
-      undefined,
-      info,
+      { onCommandExecution: audit, onCommandExecutionInfo: info },
     ),
   ).rejects.toThrow('COMMAND_EXIT_NONZERO')
   expect(info).toHaveBeenLastCalledWith({
@@ -535,7 +534,7 @@ test('普通项目测试失败或超时仍返回执行结果，不携带完整�
   const info = jest.fn()
   try {
     await expect(
-      execute(workspace(), request, undefined, undefined, undefined, info),
+      execute(workspace(), request, { onCommandExecutionInfo: info }),
     ).rejects.toMatchObject({
       message: 'COMMAND_EXIT_NONZERO',
       result: { output: result.output, exitCode: 1 },
@@ -544,9 +543,9 @@ test('普通项目测试失败或超时仍返回执行结果，不携带完整�
       mode: 'automatic',
       durationMs: expect.any(Number),
     })
-    await expect(
-      execute(workspace(), request, undefined, undefined, undefined, info),
-    ).rejects.toThrow('COMMAND_TIMEOUT')
+    await expect(execute(workspace(), request, { onCommandExecutionInfo: info })).rejects.toThrow(
+      'COMMAND_TIMEOUT',
+    )
     expect(info).toHaveBeenLastCalledWith({
       mode: 'automatic',
       durationMs: expect.any(Number),
@@ -570,12 +569,16 @@ test('完全允许仍强制审批动态代码和依赖工具，批准绑定本�
     queue.answer(queue.list()[0].id, true)
     const { resourceHash } = await pending
     await expect(
-      execute(w, rpc({ ...input, args: ['-e', 'console.log(43)'] }), resourceHash),
+      execute(w, rpc({ ...input, args: ['-e', 'console.log(43)'] }), {
+        expectedFingerprint: resourceHash,
+      }),
     ).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
     expect(provider).not.toHaveBeenCalled()
-    await expect(execute(w, request, resourceHash)).resolves.toMatchObject({
-      output: expect.stringContaining('42'),
-    })
+    await expect(execute(w, request, { expectedFingerprint: resourceHash })).resolves.toMatchObject(
+      {
+        output: expect.stringContaining('42'),
+      },
+    )
     expect(provider).toHaveBeenCalledTimes(1)
   } finally {
     provider.mockRestore()

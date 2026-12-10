@@ -10,12 +10,12 @@ import { LocalEvents } from '../src/local/local-events'
 import { startLocalServer } from '../src/local/local-server'
 import { logger } from '../src/logger'
 import { execute } from '../src/operations/executors'
-import {
-  inspectDeleteTarget,
-  mkdirChecked,
-  moveChecked,
-} from '../src/operations/file/file-operations'
-import { gitAdd, gitDiff, gitStatus } from '../src/operations/git/git-operations'
+import { inspectDeleteTarget } from '../src/operations/file/tools/delete/snapshot'
+import { mkdirChecked } from '../src/operations/file/tools/mkdir'
+import { moveChecked } from '../src/operations/file/tools/move'
+import { gitAdd } from '../src/operations/git/tools/staging/add'
+import { gitDiff } from '../src/operations/git/tools/worktree/diff'
+import { gitStatus } from '../src/operations/git/tools/worktree/status'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
 import { readFileBytes } from '../src/workspace/io'
 import type { LocalWorkspace } from '../src/workspace/state'

@@ -21,6 +21,8 @@ pnpm build
 pnpm format:check
 ```
 
+共享协议包 `@rcm/protocol` 使用 Vite Library Mode 与 unplugin-dts 由同一份 TypeScript 源码生成 CommonJS 与 ES Module 产物及各自的类型声明，通过 `package.json` 的条件导出供 Node.js 与前端使用。单独启动应用前先执行 `pnpm --filter @rcm/protocol build`，修改共享契约后重新构建协议包，或另开终端执行 `pnpm --filter @rcm/protocol dev` 监听构建；不要在 Vite 中配置指向协议源码的 alias。仅使用操作名称或元数据的页面从 `@rcm/protocol/operations` 标准子路径导入，避免无关 Zod Schema 初始化进入前端分块。全量 `pnpm check`、`pnpm test` 和 `pnpm build` 已按依赖关系构建协议包；协议包测试会验证两种模块入口的导出和契约一致性。
+
 优先运行受影响模块的检查，例如 `pnpm --filter @rcm/runtime test`。`pnpm check` 包含 lint、类型检查和格式检查，不包含测试与构建。
 
 GitHub Actions 在 Ubuntu 和 Windows 中分别执行完整检查、测试和构建。涉及回环 HTTP、WebSocket 或目录链接的集成测试，请在允许连接本机回环端口和创建测试链接的环境中运行。

@@ -38,25 +38,3 @@ export const eventLabel = (value: string) =>
       'user.status.change': '变更用户状态',
     }) as Record<string, string>
   )[value] || value
-/** 将 MCP 工具名或 RPC 操作名转换为记录列表中的中文名称。 */
-export const operationLabel = (value: string) =>
-  (
-    ({
-      'file.read': '读取文件',
-      'file.stat': '读取文件属性',
-      'file.list': '浏览目录',
-      'file.search': '搜索文件',
-      'file.write': '写入文件',
-      'file.delete': '删除文件',
-      'file.mkdir': '创建目录',
-      'file.move': '移动文件',
-      'git.status': '查看 Git 状态',
-      'git.diff': '查看代码差异',
-      'git.add': '暂存变更',
-      'git.commit': '创建提交',
-      'git.log': '查看提交记录',
-      'command.run': '执行命令',
-      'command.report_verification': '历史验收报告',
-      'command.list': '查看命令',
-    }) as Record<string, string>
-  )[value.replace('_', '.')] || value

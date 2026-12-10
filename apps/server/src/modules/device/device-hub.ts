@@ -23,6 +23,7 @@ import {
   type CommandExecutionInfo,
   formatApprovalCommand,
   type GitExecutionInfo,
+  isGitOperation,
   operationOutcome,
   PARTIAL_RESULT_CODE,
   RPC_MESSAGE_LIMIT_BYTES,
@@ -451,7 +452,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
     let gitExecution: GitExecutionInfo | undefined
     let gitFileCount: number | undefined
     let gitSkippedFileCount: number | undefined
-    const isGitOperation = operation.startsWith('git.')
+    const gitOperation = isGitOperation(operation)
     let gitRecipients: ApprovalRecipient[] = []
     let gitDeviceName = ''
     let gitWorkspaceName = workspaceId
@@ -503,7 +504,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         commandDeviceName = device.name
         commandWorkspaceName = device.workspaceName ?? workspaceId
       }
-      if (isGitOperation) {
+      if (gitOperation) {
         gitRecipients = recipients
         gitDeviceName = device.name
         gitWorkspaceName = device.workspaceName ?? workspaceId
@@ -518,7 +519,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
           operation,
         })
         if (operation === 'command.run') commandRoute = this.approvalRoutes.get(request.id)
-        if (isGitOperation) gitRoute = this.approvalRoutes.get(request.id)
+        if (gitOperation) gitRoute = this.approvalRoutes.get(request.id)
       }
       this.logger.debug({
         event: 'rpc.dispatched',
@@ -534,7 +535,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         request,
         timeoutMs,
         (command, execution, gitInfo) => {
-          if (isGitOperation) gitExecution = gitInfo
+          if (gitOperation) gitExecution = gitInfo
           if (operation === 'command.run') {
             commandAudit = command
             commandExecution = execution
@@ -552,17 +553,19 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
         const parsed = ToolOutputs['file.search'].safeParse(result)
         if (parsed.success && !parsed.data.complete) errorCode = PARTIAL_RESULT_CODE
       }
-      if (operation === 'git.diff') {
-        const parsed = ToolOutputs['git.diff'].safeParse(result)
-        if (parsed.success) {
-          gitFileCount = parsed.data.fileCount
-          gitSkippedFileCount = parsed.data.skippedFileCount
-          if (!parsed.data.complete) errorCode = PARTIAL_RESULT_CODE
+      if (gitOperation) {
+        const parsed = ToolOutputs[operation].safeParse(result)
+        if (!parsed.success) throw new DeviceRpcError('INVALID_TOOL_RESULT')
+        const data = parsed.data
+        if (data && typeof data === 'object') {
+          if ('complete' in data && !data.complete) errorCode = PARTIAL_RESULT_CODE
+          if ('skippedFileCount' in data) {
+            gitFileCount = data.fileCount
+            gitSkippedFileCount = data.skippedFileCount
+          } else if ('committed' in data) gitFileCount = data.committed.length
         }
-      }
-      if (operation === 'git.commit') {
-        const parsed = ToolOutputs['git.commit'].safeParse(result)
-        if (parsed.success) gitFileCount = parsed.data.committed.length
+        status = 'success'
+        return data
       }
       status = 'success'
       return result
@@ -648,7 +651,7 @@ export class DeviceHub implements OnApplicationBootstrap, OnApplicationShutdown 
       // Git 只发送结果摘要，提交正文从本次已校验的参数读取，不进入持久化日志。
       const gitApproved = gitRoute?.closedStatus === 'approved'
       const gitOutcome = operationOutcome(status, errorCode)
-      if (isGitOperation && this.channels && (gitApproved || gitOutcome === 'blocked')) {
+      if (gitOperation && this.channels && (gitApproved || gitOutcome === 'blocked')) {
         const channels = this.channels
         const input =
           operation === 'git.commit' ? ToolInputs['git.commit'].safeParse(payload) : undefined

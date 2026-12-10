@@ -70,7 +70,7 @@ OAuth 授权并不意味着 AI 可以访问电脑上的任意文件。实际操�
 | ------------ | ----------------------------------------------------------------------------------------------- |
 | 设备与工作区 | `device_list`、`workspace_list`                                                                 |
 | 文件         | `file_list`、`file_read`、`file_search`、`file_write`、`file_mkdir`、`file_move`、`file_delete` |
-| Git          | `git_status`、`git_log`、`git_diff`、`git_add`、`git_commit`                                    |
+| Git（常用）  | `git_status`、`git_log`、`git_diff`、`git_add`、`git_commit`、`git_ls_files`                    |
 | 命令         | `command_list`、`command_run`                                                                   |
 | 任务通知     | `task_report_result`                                                                            |
 

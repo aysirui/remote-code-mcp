@@ -1,13 +1,12 @@
 import type { RpcRequest } from '@rcm/protocol'
 
-import { commandRequiresApproval } from '../operations/command/command-policy'
-import { type LocalWorkspace, policyForOperation } from '../workspace/state'
+import { operationRequiresApproval } from '../operations/dispatch'
+import type { LocalWorkspace } from '../workspace/state'
 
-/** 命令的未知或高风险需要强制审批；其他操作按所属类别策略。 */
+/** 请求层编排审批，领域负责具体风险决策。 */
 export async function requiresApproval(
   workspace: LocalWorkspace,
   req: RpcRequest,
 ): Promise<boolean> {
-  if (req.operation === 'command.run') return commandRequiresApproval(workspace, req.payload)
-  return policyForOperation(workspace, req.operation) === 'approval'
+  return operationRequiresApproval(workspace, req)
 }

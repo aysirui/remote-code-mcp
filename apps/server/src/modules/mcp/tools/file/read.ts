@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 
-import { McpToolInputs, McpToolOutputs, ToolOutputs } from '@rcm/protocol'
+import { McpToolDefinitions, McpToolInputs, McpToolOutputs, ToolOutputs } from '@rcm/protocol'
 
 import { env } from '../../../../config/env'
 import { DeviceRpcError } from '../../../device/device-rpc-pending'
@@ -44,8 +44,8 @@ async function readFile(
 /** file_read 向 MCP 客户端提供文本读取和原文件下载。 */
 export const fileRead = {
   name: 'file_read',
-  description:
-    '读取工作区文件。默认 utf8 读取文本。stream 签发一次性下载地址，须实际 GET 才能取得原文件。容量由工作区有效配置决定。支持 MCP Apps 的客户端可用 file_preview 展示媒体',
+  description: McpToolDefinitions['file.read'].description,
+  readOnly: McpToolDefinitions['file.read'].readOnly,
   inputSchema,
   outputSchema: McpToolOutputs['file.read'],
   execute: readFile,

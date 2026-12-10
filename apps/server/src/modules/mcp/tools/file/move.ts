@@ -1,14 +1,14 @@
-import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
+import { McpToolDefinitions, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import type { McpToolDefinition } from '../register'
 
 /** 移动或重命名已授权工作区内的文件或目录。 */
 export const fileMove = {
   name: 'file_move',
-  description: '移动或重命名已授权工作区内的文件或目录',
+  description: McpToolDefinitions['file.move'].description,
   inputSchema: McpToolInputs['file.move'],
   outputSchema: McpToolOutputs['file.move'],
-  readOnly: false,
+  readOnly: McpToolDefinitions['file.move'].readOnly,
   execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
     return hub.execute(userId, clientId, workspaceId, 'file.move', payload)
   },

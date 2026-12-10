@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/aysirui/remote-code-mcp/compare/v0.11.1...v0.12.0) (2026-12-10)
+
+
+### Features
+
+* **runtime:** 优化本地管理认证机制及终端交互体验 ([0c1a3fc](https://github.com/aysirui/remote-code-mcp/commit/0c1a3fcbd36bb26b2043ec73749ccfac196b5c03))
+* **runtime:** 增强终端交互提示及日志协调输出机制 ([3eb5d80](https://github.com/aysirui/remote-code-mcp/commit/3eb5d8061e6d777320b166bab64f84e30d43f990))
+* **runtime:** 完善系统通知品牌标识、审批内容及故障恢复机制 ([c4a3050](https://github.com/aysirui/remote-code-mcp/commit/c4a305036b2fe3c2d396f7e8a91e576f6fb2e461))
+
+
+### Bug Fixes
+
+* **notification:** 统一 RCM 任务结果通知标题 ([cd96c07](https://github.com/aysirui/remote-code-mcp/commit/cd96c075dd58988ceff49ef8be0d2bb9cf9f8fd5))
+
 ## [0.11.1](https://github.com/aysirui/remote-code-mcp/compare/v0.11.0...v0.11.1) (2026-12-09)
 
 

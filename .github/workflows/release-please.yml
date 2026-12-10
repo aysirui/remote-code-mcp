@@ -28,7 +28,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      # 仅在当前 main 提交通过 CI 后准备发布 PR 或发布已合并的版本。
+      # 仅在当前 main 提交通过三平台 CI 后准备发布 PR 或创建正式版本。
       - uses: googleapis/release-please-action@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

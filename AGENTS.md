@@ -129,7 +129,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 2. 采用最小且完整的业务改动，保留原有行为和权限边界；按第二节第六条补齐本次涉及的关键逻辑、关键代码、函数定义和字段定义的中文描述，并同步更新因逻辑变动而过期的说明。
 3. 涉及协议变化时同步更新 `packages/protocol` 及 Server/Runtime 的实际使用方；涉及数据库结构变化严格执行第二条。
 4. 只增加能够验证此次业务改动的测试。开发过程中可优先运行相关模块测试，但不能代替最终全项目验收。
-5. 所有代码及文档修改完成后，必须按下列顺序完成最终验收，与 CI 检查保持一致：
+5. 所有代码及文档修改完成后，必须按下列顺序完成最终验收，与 Ubuntu CI 的全量检查、测试及构建保持一致；跨平台检查范围见 CONTRIBUTING.md：
    - `pnpm lint:fix`：修复 ESLint 问题及 import 分组排序。
    - `pnpm format`：在 ESLint 自动修复之后统一 Prettier 格式。
    - `pnpm check`：完整执行 lint、typecheck 和 format:check；不得仅以 lint 和 typecheck 通过代替完整检查。
@@ -150,4 +150,5 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 
 - 遵循 CONTRIBUTING.md 的分支与版本发布流程，提交采用 Conventional Commits，scope 可选。
 - Release Please 统一维护产品版本、各模块版本、CHANGELOG、Tag 和 GitHub Release；未经明确授权不得合并发布 PR、手动打 Tag 或发布版本。
+- CI 优先使用 GitHub Actions 原生条件及 pnpm 包过滤，不引入专用调度脚本。Release Please 发布 PR 可精简合并前检查，但正式发布必须通过 main 三平台 CI；发布 PR 的修改范围在合并前人工核对。
 - 涉及协议、数据库迁移、权限或配置不兼容变化时，在提交及发布说明中明确升级影响。

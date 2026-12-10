@@ -4,37 +4,87 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# 同一 PR 仅验证最新提交；main 调用由发布工作流串行管理。
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HUSKY: '0'
+
 jobs:
   check:
-    name: ${{ matrix.check_name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 保留 Ubuntu 原有的检查名称，避免影响已配置的分支检查。
-          - os: ubuntu-latest
-            check_name: check
-          - os: windows-latest
-            check_name: check (Windows)
-          - os: macos-latest
-            check_name: check (macOS)
+    # 保留原有检查名称，避免影响分支保护。
+    name: check
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      HUSKY: '0'
+      # 仅同仓库 Release Please 机器人创建的发布 PR 使用轻量检查。
+      RELEASE_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'github-actions[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'release-please--branches--main--components--remote-code-mcp' }}
     steps:
       - uses: actions/checkout@v4
-      # pnpm 版本由根 package.json 的 packageManager 字段统一指定。
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22.22.2'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm test
-      - run: pnpm build
+      - name: 发布 PR 格式检查
+        if: env.RELEASE_PR == 'true'
+        run: pnpm format:check
+      # 发布 PR 合并到 main 后仍执行完整检查，不复用历史 CI。
+      - if: env.RELEASE_PR != 'true'
+        run: pnpm check
+      - if: env.RELEASE_PR != 'true'
+        run: pnpm test
+      - if: env.RELEASE_PR != 'true'
+        run: pnpm build
+
+  windows:
+    name: check (Windows)
+    # 仅发布 PR 合并前跳过；普通 PR、main 推送和手动 CI 均保留专项检查。
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'github-actions[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'release-please--branches--main--components--remote-code-mcp') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
+      - run: pnpm --filter @rcm/runtime typecheck
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
+      - run: pnpm --filter @rcm/runtime build
+
+  macos:
+    name: check (macOS)
+    # 仅发布 PR 合并前跳过；普通 PR、main 推送和手动 CI 均保留专项检查。
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'github-actions[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'release-please--branches--main--components--remote-code-mcp') }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
+      - run: pnpm --filter @rcm/runtime typecheck
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
+      - run: pnpm --filter @rcm/runtime build

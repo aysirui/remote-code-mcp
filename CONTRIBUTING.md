@@ -25,7 +25,9 @@ pnpm format:check
 
 优先运行受影响模块的检查，例如 `pnpm --filter @rcm/runtime test`。`pnpm check` 包含 lint、类型检查和格式检查，不包含测试与构建。
 
-GitHub Actions 在 Ubuntu 和 Windows 中分别执行完整检查、测试和构建。涉及回环 HTTP、WebSocket 或目录链接的集成测试，请在允许连接本机回环端口和创建测试链接的环境中运行。
+GitHub Actions 在 Ubuntu 执行 `pnpm check`、`pnpm test`、`pnpm build` 全量检查；Windows 和 macOS 使用 pnpm 的包过滤功能执行 Server、Runtime、Protocol、Bot SDK 测试及 Runtime 类型检查和构建。涉及回环 HTTP、WebSocket 或目录链接的集成测试，请在允许连接本机回环端口和创建测试链接的环境中运行。
+
+普通 PR、main 推送和手动 CI 均执行上述三平台检查；同一 PR 更新时取消旧 CI。仅同仓库默认 `github-actions[bot]` 创建且来源分支为 `release-please--branches--main--components--remote-code-mcp` 的发布 PR 使用轻量检查（Ubuntu 安装锁定依赖及检查格式，跳过 Windows/macOS）。合并前人工核对发布 PR 只包含预期版本和更新日志；此条件不分析实际文件差异，意外业务变更仍需在合并后通过 main 三平台 CI 才能正式发布。
 
 安装依赖时会通过 Husky 自动启用 Git pre-commit 钩子。提交前 lint-staged 仅使用现有 Prettier 配置格式化暂存文件，并自动更新暂存区；未暂存的修改不纳入提交。格式化失败时提交会中止。已有工作区更新依赖后可执行 `pnpm prepare` 启用钩子。CI 和 Docker 安装依赖时设置 `HUSKY=0`，继续执行原有质量检查。
 
@@ -52,5 +54,5 @@ GitHub Actions 在 Ubuntu 和 Windows 中分别执行完整检查、测试和构
 - `main` 为可构建、可部署的主分支；小改动可在本地验证后直接推送，较大功能使用临时 `feat/*` 或 `fix/*` 分支，通过 PR 检查后合并。无需长期维护 test/dev 分支。
 - 提交采用 Conventional Commits，例如 `feat(runtime): 增加工作区搜索`、`fix(server): 修复授权异常`；scope 可选，中文描述应准确。不兼容变更使用 `!` 或 `BREAKING CHANGE:`，并说明升级步骤。
 - 根 package.json 与发布清单记录产品版本，Release Please 在 main 检查通过后维护发布 PR，并同步各应用及共享包的版本。未计划发布时保持 PR 打开，继续开发即可。
-- 正式发布前检查发布 PR 的版本、更新日志、协议兼容性、数据库迁移及配置变化；合并发布 PR 后，main CI 成功才会创建 Tag 和 GitHub Release。不要手动修改发布清单或重复创建 Tag。
+- 正式发布前检查发布 PR 的版本、更新日志、协议兼容性、数据库迁移及配置变化；合并发布 PR 后，main 的三平台 CI 成功才会创建 Tag 和 GitHub Release；Tag 和 Release 本身不触发额外 CI。不要手动修改发布清单或重复创建 Tag。
 - 发布仅包含源码，不自动发 npm 包、Docker 镜像或部署。发布 PR 由默认 GITHUB_TOKEN 创建，PR CI 可能需要人工触发或批准；正式发布仍以 main CI 为门槛。

@@ -92,7 +92,7 @@ export function approvalContent(approval: WriteApprovalInfo, showDetails: boolea
 
 export function eventContent(title: string, body: string) {
   return {
-    title: notificationText(title.startsWith('RCM · ') ? title : 'RCM · ' + title, 120),
+    title: notificationText(title.startsWith('RCM ') ? title : 'RCM · ' + title, 120),
     body: notificationText(body, 180),
   }
 }

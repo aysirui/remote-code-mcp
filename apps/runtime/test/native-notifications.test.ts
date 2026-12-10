@@ -381,6 +381,7 @@ test('文件与 Git 审批展示摘要，不泄露正文、搜索词和提交说
   const move = approvalContent({ ...base, operation: 'file.move', path: 'old.ts → new.ts' }, true)
   expect(move.body).toContain('old.ts → new.ts')
   expect(eventContent('任务完成', 'ok').title).toBe('RCM · 任务完成')
+  expect(eventContent('RCM 任务结果通知', 'ok').title).toBe('RCM 任务结果通知')
 })
 
 test('历史通知配置默认隐藏详情，不重置已有通知开关', () => {

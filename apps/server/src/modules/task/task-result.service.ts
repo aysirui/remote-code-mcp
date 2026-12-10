@@ -33,16 +33,17 @@ function clean(text: string): string {
 /** 格式化最终报告；过长报告明确拒绝而非静默截断验收项。 */
 function render(report: TaskReport, names: string[]) {
   const status = {
-    success: '任务已完成',
-    partial: '任务部分完成',
-    failed: '任务失败',
-    cancelled: '任务已中止',
-  }
+    success: '已完成',
+    partial: '部分完成',
+    failed: '失败',
+    cancelled: '已中止',
+  }[report.status]
   const checks = report.checks ?? []
   const labels = { passed: '通过', failed: '未通过', skipped: '未执行' }
   const body = [
     `任务：${clean(report.title)}`,
     `工作区：${names.map(clean).join('、')}`,
+    `任务状态：${status}`,
     `结果摘要：${clean(report.summary)}`,
     ...(report.completed?.length
       ? ['完成事项：', ...report.completed.map((item) => '- ' + clean(item))]
@@ -62,7 +63,11 @@ function render(report: TaskReport, names: string[]) {
     '结果由 AI 客户端提交，非 Server 独立核验。',
   ].join('\n')
   if (body.length > MAX_BODY_LENGTH) throw new DeviceRpcError('TASK_REPORT_TOO_LONG')
-  return { title: 'RCM ' + status[report.status], body }
+  return {
+    title: 'RCM 任务结果通知',
+    body,
+    nativeBody: clean(`任务状态：${status} · ${report.title} · ${report.summary}`).slice(0, 500),
+  }
 }
 
 /** 缓存仅保留身份、指纹、有效期及投递状态；并发相同报告共享投递。 */
@@ -110,7 +115,7 @@ export class TaskResultService {
         ),
       )
     if (rows.length !== ids.length) throw new DeviceRpcError('WORKSPACE_NOT_FOUND')
-    const { title, body } = render(
+    const { title, body, nativeBody } = render(
       report,
       ids.map((id) => {
         const row = rows.find((item) => item.id === id)!
@@ -138,7 +143,7 @@ export class TaskResultService {
       title,
       body,
       [...new Set(rows.map((row) => row.deviceId).filter(Boolean))],
-      clean(report.title + ' · ' + report.summary).slice(0, 500),
+      nativeBody,
     )
     this.reports.set(key, { userId, expiresAt: now + WINDOW_MS, result })
     try {

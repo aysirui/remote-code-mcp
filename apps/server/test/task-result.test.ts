@@ -32,18 +32,23 @@ const recipient = (channel: ApprovalRecipient['channel']): ApprovalRecipient => 
 })
 
 /** 模拟真实归属查询及各渠道结果，不依赖 Runtime、命令权限或审计表。 */
-function fixture() {
+function fixture(native = false) {
   const rows = [
-    { id: 'workspace-a', name: '项目 A', device: '离线设备' },
-    { id: 'workspace-b', name: '项目 B', device: '设备 B' },
+    { id: 'workspace-a', name: '项目 A', device: '离线设备', deviceId: 'device-a' },
+    { id: 'workspace-b', name: '项目 B', device: '设备 B', deviceId: 'device-b' },
   ]
   const where = jest.fn(async (_filter: unknown) => rows)
   const innerJoin = jest.fn((_table: unknown, _filter: unknown) => ({ where }))
   const store = { db: { select: () => ({ from: () => ({ innerJoin }) }) }, logOperation: jest.fn() }
   const recipients = jest.fn().mockResolvedValue([recipient('dingtalk')])
   const notifyTaskResult = jest.fn().mockResolvedValue(true)
-  const service = new TaskResultService(store as never, { recipients, notifyTaskResult } as never)
-  return { service, rows, where, innerJoin, store, recipients, notifyTaskResult }
+  const task = jest.fn().mockResolvedValue({ channel: 'runtime:device', status: 'sent' })
+  const service = new TaskResultService(
+    store as never,
+    { recipients, notifyTaskResult } as never,
+    native ? ({ notifications: { task } } as never) : undefined,
+  )
+  return { service, rows, where, innerJoin, store, recipients, notifyTaskResult, task }
 }
 
 test('离线工作区报告按真实授权归属查询，发送完整任务与验收摘要，不写命令审计', async () => {
@@ -62,11 +67,12 @@ test('离线工作区报告按真实授权归属查询，发送完整任务与�
   )
   expect(f.notifyTaskResult).toHaveBeenCalledWith(
     recipient('dingtalk'),
-    'RCM 任务部分完成',
+    'RCM 任务结果通知',
     expect.stringContaining('1 项通过，1 项未通过，1 项未执行'),
   )
   const body = f.notifyTaskResult.mock.calls[0][2] as string
   for (const text of [
+    '任务状态：部分完成',
     '项目 A（离线设备）',
     '项目 B（设备 B）',
     '替换旧工具',
@@ -81,11 +87,11 @@ test('离线工作区报告按真实授权归属查询，发送完整任务与�
 })
 
 test.each([
-  ['success', '任务已完成'],
-  ['partial', '任务部分完成'],
-  ['failed', '任务失败'],
-  ['cancelled', '任务已中止'],
-] as const)('无命令或验收记录也可报告 %s', async (status, title) => {
+  ['success', '已完成'],
+  ['partial', '部分完成'],
+  ['failed', '失败'],
+  ['cancelled', '已中止'],
+] as const)('无命令或验收记录也可报告 %s', async (status, label) => {
   const f = fixture()
   await expect(
     f.service.report('owner', 'client', {
@@ -97,9 +103,10 @@ test.each([
   ).resolves.toMatchObject({ status: 'sent' })
   expect(f.notifyTaskResult).toHaveBeenCalledWith(
     recipient('dingtalk'),
-    'RCM ' + title,
+    'RCM 任务结果通知',
     expect.not.stringContaining('最终验收：'),
   )
+  expect(f.notifyTaskResult.mock.calls[0][2]).toContain('任务状态：' + label)
 })
 
 test('跨工作区任一授权无效时整份报告拒绝，不发送通知', async () => {
@@ -207,16 +214,46 @@ test('任务通知只发给仍有效的个人绑定，普通文本无审批动�
     .spyOn(service, 'isCurrent')
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true)
-  expect(await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务已完成', '结果摘要')).toBe(
-    false,
-  )
+  expect(
+    await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
+  ).toBe(false)
   expect(send).not.toHaveBeenCalled()
-  expect(await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务已完成', '结果摘要')).toBe(
-    true,
-  )
+  expect(
+    await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
+  ).toBe(true)
   expect(send).toHaveBeenCalledWith(
     { botId: 'dingtalk', userId: 'private-user' },
-    'RCM 任务已完成\n结果摘要',
+    'RCM 任务结果通知\n结果摘要',
   )
   expect(current).toHaveBeenCalledTimes(2)
+})
+
+test('所有任务状态在 Bot 和 Runtime 渠道使用同一标题，并在正文区分状态', async () => {
+  const f = fixture(true)
+  for (const [status, label] of [
+    ['success', '已完成'],
+    ['partial', '部分完成'],
+    ['failed', '失败'],
+    ['cancelled', '已中止'],
+  ] as const) {
+    const result = await f.service.report('owner', 'client', { ...report, status })
+    expect(result.status).toBe('sent')
+    expect(f.notifyTaskResult).toHaveBeenLastCalledWith(
+      recipient('dingtalk'),
+      'RCM 任务结果通知',
+      expect.stringContaining('任务状态：' + label),
+    )
+    expect(f.task).toHaveBeenCalledWith(
+      'device-a',
+      'RCM 任务结果通知',
+      expect.stringContaining('任务状态：' + label),
+    )
+    expect(f.task).toHaveBeenCalledWith(
+      'device-b',
+      'RCM 任务结果通知',
+      expect.stringContaining('任务状态：' + label),
+    )
+  }
+  expect(f.notifyTaskResult).toHaveBeenCalledTimes(4)
+  expect(f.task).toHaveBeenCalledTimes(8)
 })

@@ -9,7 +9,7 @@ export const gitCommit = {
   inputSchema: McpToolInputs['git.commit'],
   outputSchema: McpToolOutputs['git.commit'],
   readOnly: McpToolDefinitions['git.commit'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.commit', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.commit', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.commit'], unknown>

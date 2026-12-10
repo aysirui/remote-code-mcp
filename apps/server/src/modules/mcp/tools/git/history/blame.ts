@@ -8,7 +8,7 @@ export const gitBlame = {
   inputSchema: McpToolInputs['git.blame'],
   outputSchema: McpToolOutputs['git.blame'],
   readOnly: McpToolDefinitions['git.blame'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.blame', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.blame', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.blame'], unknown>

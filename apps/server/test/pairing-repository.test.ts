@@ -1,7 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
-import { PairingRepository } from '../src/modules/device/pairing.repository'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
+import { PairingRepository } from '../src/modules/device/pairing/pairing.repository'
 
 /** 模拟行锁后的单条配对记录，覆盖批准、消费与异常事务路径。 */
 function setup(status: 'pending' | 'approved' | 'consumed' = 'pending') {
@@ -34,7 +34,7 @@ function setup(status: 'pending' | 'approved' | 'consumed' = 'pending') {
     callback(tx),
   )
   const store = { db: { transaction } }
-  const repository = new PairingRepository(store as unknown as Store)
+  const repository = new PairingRepository(store as unknown as DatabaseService)
   return { repository, pairing, lock, insert, update, transaction }
 }
 

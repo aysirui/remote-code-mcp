@@ -9,7 +9,7 @@ export const gitDiff = {
   readOnly: McpToolDefinitions['git.diff'].readOnly,
   inputSchema: McpToolInputs['git.diff'],
   outputSchema: McpToolOutputs['git.diff'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.diff', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.diff', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.diff'], unknown>

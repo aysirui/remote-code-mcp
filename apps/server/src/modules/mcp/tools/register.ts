@@ -4,19 +4,22 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 
-import type { Store } from '../../../infrastructure/database/store'
-import type { DeviceHub } from '../../device/device-hub'
-import { DeviceRpcError } from '../../device/device-rpc-pending'
+import type { DeviceConnections } from '../../device/connection/registry'
+import type { FileTransferService } from '../../device/file-transfer/file-transfer.service'
+import type { DeviceQueryService } from '../../device/query/query.service'
+import { DeviceRpcError } from '../../device/rpc/errors'
+import type { DeviceRpcService } from '../../device/rpc/rpc.service'
 import type { TaskResultService } from '../../task/task-result.service'
 
 /** 一次已认证 MCP 请求中的设备路由与授权信息。 */
 export interface McpToolContext {
-  /** 已连接设备及文件传输服务。 */
-  hub: DeviceHub
+  rpc: DeviceRpcService
+  connections: DeviceConnections
+  transfers: FileTransferService
   /** Server 本地任务结果通知，不经过设备 RPC。 */
   taskResults: TaskResultService
   /** 查询当前用户的设备和工作区。 */
-  store: Store
+  deviceQuery: DeviceQueryService
   /** 当前账号 ID。 */
   userId: string
   /** 当前 OAuth 客户端 ID。 */

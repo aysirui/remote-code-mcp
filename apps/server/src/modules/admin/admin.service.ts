@@ -5,17 +5,23 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 
-import { Store } from '../../infrastructure/database/store'
-import { DeviceHub } from '../device/device-hub'
+import { SecurityAuditService } from '../audit/security/security.service'
+import { DeviceConnections } from '../device/connection/registry'
 
 import { AdminRepository } from './admin.repository'
 
-/** 管理后台业务层：组合实时设备状态与数据库查询结果。 */
+/**
+ * 业务用途：平台管理服务，为管理员提供平台资源管理与运行概览。
+ *
+ * 主要职责：查询用户、设备及系统概览，编排账号状态变更、设备撤销、断连和安全审计。
+ * 职责边界：数据库访问交由 AdminRepository，实时连接和安全审计由各自领域处理。
+ * 安全约束：管理操作限定管理员权限范围，涉及账号状态或设备授权变更时记录安全事件。
+ */
 @Injectable()
 export class AdminService {
   constructor(
-    private readonly store: Store,
-    private readonly hub: DeviceHub,
+    private readonly securityAudit: SecurityAuditService,
+    private readonly connections: DeviceConnections,
     private readonly repository: AdminRepository,
   ) {}
 
@@ -27,16 +33,17 @@ export class AdminService {
   /** 保留未分页数组和分页对象两种兼容响应形式。 */
   async devices(paging?: { page: number; pageSize: number; offset: number }) {
     const result = await this.repository.devices(paging)
-    if (Array.isArray(result)) return result.map((d) => ({ ...d, online: this.hub.isOnline(d.id) }))
+    if (Array.isArray(result))
+      return result.map((d) => ({ ...d, online: this.connections.isOnline(d.id) }))
     return {
       ...result,
-      items: result.items.map((d) => ({ ...d, online: this.hub.isOnline(d.id) })),
+      items: result.items.map((d) => ({ ...d, online: this.connections.isOnline(d.id) })),
     }
   }
 
   /** 审计记录不包含 MCP 对话或工具参数。 */
   async securityAudits(paging?: { page: number; pageSize: number; offset: number }) {
-    return this.repository.securityAudits(paging)
+    return this.securityAudit.list(paging)
   }
 
   /** 组合持久化数量和实时在线设备数量。 */
@@ -45,7 +52,7 @@ export class AdminService {
     return {
       users: users.length,
       devices: devices.length,
-      online: devices.filter((d) => this.hub.isOnline(d.id)).length,
+      online: devices.filter((d) => this.connections.isOnline(d.id)).length,
       workspaces: workspaces.length,
     }
   }
@@ -62,8 +69,8 @@ export class AdminService {
       throw new ForbiddenException()
     // 先提交数据库事务，再断开在线设备；事务失败不得提前执行断连副作用。
     const deviceIds = await this.repository.updateUserStatus(target, status)
-    for (const deviceId of deviceIds) this.hub.disconnect(deviceId)
-    await this.store.securityAudit({
+    for (const deviceId of deviceIds) this.connections.disconnect(deviceId)
+    await this.securityAudit.record({
       actorType: 'admin',
       actorId: actor.id,
       eventType: 'user.status.change',
@@ -80,8 +87,8 @@ export class AdminService {
     if (!device) throw new NotFoundException()
     // 事务内复查失败不能误报成功，更不能断开其他用户的设备。
     if (!(await this.repository.revokeDevice(deviceId))) throw new NotFoundException()
-    this.hub.disconnect(deviceId)
-    await this.store.securityAudit({
+    this.connections.disconnect(deviceId)
+    await this.securityAudit.record({
       actorType: 'admin',
       actorId,
       eventType: 'device.revoke',

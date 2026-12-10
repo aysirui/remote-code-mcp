@@ -15,10 +15,14 @@ import {
   type RpcRequest,
 } from '@rcm/protocol'
 
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { Resource } from '../src/infrastructure/resource/resource'
-import type { DeviceHub } from '../src/modules/device/device-hub'
-import { DeviceRpcError } from '../src/modules/device/device-rpc-pending'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
+import type { FileTransferService } from '../src/modules/device/file-transfer/file-transfer.service'
+import { DeviceQueryRepository } from '../src/modules/device/query/query.repository'
+import { DeviceQueryService } from '../src/modules/device/query/query.service'
+import { DeviceRpcError } from '../src/modules/device/rpc/errors'
+import type { DeviceRpcService } from '../src/modules/device/rpc/rpc.service'
 import { registerMcpTools } from '../src/modules/mcp/mcp-tools'
 import { register } from '../src/modules/mcp/tools/register'
 import type { TaskResultService } from '../src/modules/task/task-result.service'
@@ -29,9 +33,11 @@ describe('MCP 工具结果包装', () => {
     async (content) => {
       const registerTool = jest.fn()
       const context = {
-        hub: {} as DeviceHub,
+        rpc: {} as DeviceRpcService,
+        connections: {} as DeviceConnections,
+        transfers: {} as FileTransferService,
         taskResults: {} as TaskResultService,
-        store: {} as Store,
+        deviceQuery: {} as DeviceQueryService,
         userId: 'user-1',
         clientId: 'client-1',
         authorizeTransfer: async () => {},
@@ -85,19 +91,29 @@ describe('MCP 输出契约', () => {
     where.mockReset()
     server = new McpServer({ name: 'rcm-test', version: '1.0.0' })
     client = new Client({ name: 'rcm-test-client', version: '1.0.0' })
-    const hub = {
-      execute,
-      runtimeSettings: async () => DEFAULT_SETTINGS,
-      files: { readPreview: preview },
-      prepareFileTransfer,
-      isOnline: () => true,
-    } as unknown as DeviceHub
+    const services = {
+      rpc: {
+        execute,
+        runtimeSettings: async () => DEFAULT_SETTINGS,
+      } as unknown as DeviceRpcService,
+      connections: { isOnline: () => true } as unknown as DeviceConnections,
+      transfers: { readPreview: preview, prepareFileTransfer } as unknown as FileTransferService,
+    }
     const store = {
       db: { select: () => ({ from: () => ({ where }) }) },
-    } as unknown as Store
-    registerMcpTools(server, hub, store, 'user-1', 'client-1', async () => {}, new Resource(), {
-      report: reportTaskResult,
-    } as unknown as TaskResultService)
+    } as unknown as DatabaseService
+    registerMcpTools(
+      server,
+      services,
+      new DeviceQueryService(new DeviceQueryRepository(store), services.connections),
+      'user-1',
+      'client-1',
+      async () => {},
+      new Resource(),
+      {
+        report: reportTaskResult,
+      } as unknown as TaskResultService,
+    )
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)

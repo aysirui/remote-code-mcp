@@ -8,7 +8,7 @@ export const gitCherryPick = {
   inputSchema: McpToolInputs['git.cherry_pick'],
   outputSchema: McpToolOutputs['git.cherry_pick'],
   readOnly: McpToolDefinitions['git.cherry_pick'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.cherry_pick', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.cherry_pick', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.cherry_pick'], unknown>

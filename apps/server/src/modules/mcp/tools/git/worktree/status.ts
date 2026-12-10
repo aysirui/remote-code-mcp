@@ -9,7 +9,7 @@ export const gitStatus = {
   readOnly: McpToolDefinitions['git.status'].readOnly,
   inputSchema: McpToolInputs['git.status'],
   outputSchema: McpToolOutputs['git.status'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.status', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.status', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.status'], unknown>

@@ -8,7 +8,7 @@ export const gitRestore = {
   inputSchema: McpToolInputs['git.restore'],
   outputSchema: McpToolOutputs['git.restore'],
   readOnly: McpToolDefinitions['git.restore'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.restore', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.restore', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.restore'], unknown>

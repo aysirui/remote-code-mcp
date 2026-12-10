@@ -8,7 +8,7 @@ export const gitSwitch = {
   inputSchema: McpToolInputs['git.switch'],
   outputSchema: McpToolOutputs['git.switch'],
   readOnly: McpToolDefinitions['git.switch'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.switch', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.switch', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.switch'], unknown>

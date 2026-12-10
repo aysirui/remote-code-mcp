@@ -8,7 +8,7 @@ export const gitPull = {
   inputSchema: McpToolInputs['git.pull'],
   outputSchema: McpToolOutputs['git.pull'],
   readOnly: McpToolDefinitions['git.pull'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.pull', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.pull', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.pull'], unknown>

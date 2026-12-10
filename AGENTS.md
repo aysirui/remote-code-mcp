@@ -26,11 +26,14 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 ### 目录与职责
 
 - `apps/server/src/app.module.ts`：NestJS 根模块装配；`main.ts` 为入口，`config/env.ts` 统一读取配置。
-- `apps/server/src/modules/`：按业务领域组织 `auth`、`account`、`admin`、`core`、`device`、`oauth`、`mcp`。Controller 处理协议入口，Service/Repository 负责对应业务与持久化；相关领域逻辑留在本模块。
-- `apps/server/src/modules/device/`：设备身份、连接生命周期、工作区同步、RPC 路由和操作审计。
+- `apps/server/src/modules/`：按业务领域组织 `auth`、`account`、`admin`、`core`、`device`、`approval`、`audit`、`notification`、`oauth`、`mcp`、`task`。Controller/MCP Tool 处理协议入口，Service 负责业务规则、授权与编排，Repository 负责 SQL、持久化和数据库事务。Service 类应在 `@Injectable()` 前提供多行中文 JSDoc，按「业务用途」「主要职责」「职责边界」「安全约束」组织，每项独立成行，说明真实业务语义、协作关系及适用的安全或数据约束；无专属安全约束时可省略该项，不编造规则或机械重复代码。业务 Service、Controller、MCP Tool 不直接访问 DatabaseService 或 ORM；跨领域协作依赖业务 Service，不导出其他领域的 Repository。事务内必要的行锁、原子条件复核及连接有效性检查保留在 Repository，HTTP 错误映射由 Service 负责。
+- `apps/server/src/modules/device/`：`connection/` 持有设备身份与唯一在线连接注册表，`transport/` 管理 WebSocket 生命周期和消息分发，`query/` 负责当前账号的设备和工作区只读列表查询（组合实时在线状态，不收纳其他子领域的数据库查询），`workspace/` 负责授权快照同步，`pairing/` 负责配对及撤销，`rpc/` 负责授权、请求响应、超时和审计（特殊工具逻辑按 `rpc/operations/` 领域组织），`file-transfer/` 负责一次性票据与流中继，`notifications/` 负责 Runtime 原生通知与 ACK。外部调用方直接注入所需服务，不引入聚合所有服务的 Hub。
+- `apps/server/src/modules/approval/`：RPC 审批路由、原连接约束、授权复核、决定确认和卡片结算；由 RPC 提供绑定原请求的授权回调，不反向依赖 DeviceModule。
+- `apps/server/src/modules/audit/`：`operation/` 负责工具操作审计读写、结果分类与脱敏；`security/` 负责管理面安全事件读写，各自的 Service 和 Repository 就近组织。操作审计故障只记录安全诊断，不覆盖 RPC 结果；安全审计故障维持向调用者传播。
+- `apps/server/src/modules/notification/`：Bot 注册、连接生命周期、账号绑定、交互卡片和结果投递；消息模板按用途组织，底层平台适配继续使用 bot-sdk。NotificationModule 不依赖 DeviceModule 或 ApprovalModule。
 - `apps/server/src/modules/mcp/`：MCP 协议入口和工具注册；按领域组织工具，使用统一的注册入口。
 - `apps/server/src/modules/task/`：Server 本地任务结果通知，独立于设备 RPC 和命令审计；只允许向当前账号有效绑定的渠道投递，正文不持久化。
-- `apps/server/src/infrastructure/database/`：Drizzle Schema、数据库连接、Store；迁移产物位于 `apps/server/drizzle/`。
+- `apps/server/src/infrastructure/database/`：Drizzle Schema、`pool.ts` 连接创建、`database.service.ts` 全局数据库连接池及 ORM 生命周期；禁止在基础设施中实现审计等业务，不保留 Store 或通用 one 查询封装；迁移产物位于 `apps/server/drizzle/`。
 - `apps/website/`：Astro 独立静态官网，负责公开产品展示、文档、控制台和代码仓库导航；不承载后端业务。
 - `docs/`：VitePress 文档站，承载产品用法和部署说明。
 - `apps/console/src/`：Vue 3 + Vue Router + Pinia + Element Plus；页面在 `views/`，页面复用组件在 `components/`，界面业务状态在 `composables/`，API 请求在 `api/`。

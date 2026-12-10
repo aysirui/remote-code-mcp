@@ -6,13 +6,12 @@ import {
 } from '@nestjs/common'
 
 import * as bcrypt from 'bcryptjs'
-import { and, eq, gt } from 'drizzle-orm'
 import type { Request } from 'express'
 
 import { hash, secret, uid } from '../../common/security'
 import { env } from '../../config/env'
-import * as S from '../../infrastructure/database/schema'
-import { Store } from '../../infrastructure/database/store'
+
+import { IdentityRepository } from './identity.repository'
 
 const within = (seconds: number) => new Date(Date.now() + seconds * 1000)
 
@@ -23,23 +22,24 @@ const within = (seconds: number) => new Date(Date.now() + seconds * 1000)
  */
 @Injectable()
 export class Identity {
-  constructor(public store: Store) {}
+  constructor(private readonly repository: IdentityRepository) {}
   /** 用 Cookie 中的随机会话令牌摘要查询有效 Session 和用户。 */
   async userBySession(req: Request) {
     const sid = req.cookies?.rcm_session
     if (!sid) return null
-    const s = await this.store.one(
-      this.store.db
-        .select()
-        .from(S.sessions)
-        .where(and(eq(S.sessions.id, hash(sid)), gt(S.sessions.expiresAt, new Date())))
-        .limit(1),
-    )
+    const s = await this.repository.session(hash(sid))
     if (!s) return null
-    return this.store.one(
-      this.store.db.select().from(S.users).where(eq(S.users.id, s.userId)).limit(1),
-    )
+    return this.repository.userById(s.userId)
   }
+  /** 重发激活邮件需要验证原始密码及活跃状态，但不创建 Session。 */
+  async activationUser(email: string, password: string) {
+    const user = await this.repository.userByEmail(email.trim().toLowerCase())
+    if (!user || !(await bcrypt.compare(password, user.passwordHash)))
+      throw new UnauthorizedException('邮箱或密码错误')
+    if (user.status !== 'active') throw new ForbiddenException('账号已禁用')
+    return { id: user.id, email: user.email }
+  }
+
   /** 验证当前账号有效、邮箱已验证且已完成首次密码修改。 */
   async requireUser(req: Request) {
     const u = await this.userBySession(req)
@@ -74,16 +74,14 @@ export class Identity {
       emailVerified: false,
     }
     try {
-      await this.store.db.insert(S.users).values(user)
+      await this.repository.createUser(user)
     } catch (error) {
       const cause =
         (error as { cause?: { code?: string }; code?: string }).cause ??
         (error as { code?: string })
       if (cause.code !== 'ER_DUP_ENTRY') throw error
       // 唯一约束处理并发注册；仅查询已有状态，不覆盖既有密码，也不自动重发邮件。
-      const existing = await this.store.one(
-        this.store.db.select().from(S.users).where(eq(S.users.email, email)).limit(1),
-      )
+      const existing = await this.repository.userByEmail(email)
       if (existing?.status === 'disabled') throw new ForbiddenException('账号已禁用')
       if (existing && !existing.emailVerified)
         throw new BadRequestException({
@@ -96,21 +94,17 @@ export class Identity {
   }
   /** 校验密码与邮箱激活状态后创建 Session；未激活账号不能获得 Cookie。 */
   async login(email: string, password: string) {
-    const user = await this.store.one(
-      this.store.db
-        .select()
-        .from(S.users)
-        .where(eq(S.users.email, email.trim().toLowerCase()))
-        .limit(1),
-    )
+    const user = await this.repository.userByEmail(email.trim().toLowerCase())
     if (!user || user.status !== 'active' || !(await bcrypt.compare(password, user.passwordHash)))
       throw new UnauthorizedException('Invalid credentials')
     if (!user.emailVerified)
       throw new ForbiddenException({ code: 'EMAIL_NOT_VERIFIED', message: '请先激活邮箱后再登录' })
     const raw = secret()
-    await this.store.db
-      .insert(S.sessions)
-      .values({ id: hash(raw), userId: user.id, expiresAt: within(60 * 60 * 24 * 7) })
+    await this.repository.createSession({
+      id: hash(raw),
+      userId: user.id,
+      expiresAt: within(60 * 60 * 24 * 7),
+    })
     return { user, raw }
   }
   /** 校验旧密码并更新 Hash；撤销该用户全部 Session。 */
@@ -124,11 +118,7 @@ export class Identity {
     if (bytes < 12 || bytes > 72 || currentPassword === nextPassword)
       throw new BadRequestException('New password must differ and contain 12–72 UTF-8 bytes')
     const passwordHash = await bcrypt.hash(nextPassword, 12)
-    await this.store.db
-      .update(S.users)
-      .set({ passwordHash, passwordChangeRequired: false })
-      .where(eq(S.users.id, user.id))
-    await this.store.db.delete(S.sessions).where(eq(S.sessions.userId, user.id))
+    await this.repository.updatePassword(user.id, passwordHash)
     // 密码变更后强制重新登录，旧会话立即失效。
     return { ok: true }
   }
@@ -136,6 +126,6 @@ export class Identity {
   /** 删除当前会话记录，避免旧 Cookie 继续有效。 */
   async logOut(req: Request) {
     const sid = req.cookies?.rcm_session
-    if (sid) await this.store.db.delete(S.sessions).where(eq(S.sessions.id, hash(sid)))
+    if (sid) await this.repository.deleteSession(hash(sid))
   }
 }

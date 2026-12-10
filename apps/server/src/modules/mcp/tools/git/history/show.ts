@@ -8,7 +8,7 @@ export const gitShow = {
   inputSchema: McpToolInputs['git.show'],
   outputSchema: McpToolOutputs['git.show'],
   readOnly: McpToolDefinitions['git.show'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.show', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.show', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.show'], unknown>

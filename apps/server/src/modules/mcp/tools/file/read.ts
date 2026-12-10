@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import { McpToolDefinitions, McpToolInputs, McpToolOutputs, ToolOutputs } from '@rcm/protocol'
 
 import { env } from '../../../../config/env'
-import { DeviceRpcError } from '../../../device/device-rpc-pending'
+import { DeviceRpcError } from '../../../device/rpc/errors'
 import type { McpToolContext } from '../register'
 
 const inputSchema = McpToolInputs['file.read']
@@ -16,10 +16,10 @@ const inputSchema = McpToolInputs['file.read']
  */
 async function readFile(
   { workspaceId, ...payload }: z.output<typeof inputSchema>,
-  { hub, userId, clientId, authorizeTransfer }: McpToolContext,
+  { rpc, transfers, userId, clientId, authorizeTransfer }: McpToolContext,
 ) {
   if (payload.encoding === 'stream') {
-    const ticket = await hub.prepareFileTransfer(
+    const ticket = await transfers.prepareFileTransfer(
       userId,
       clientId,
       workspaceId,
@@ -32,7 +32,7 @@ async function readFile(
   }
   // 文本读取必须包含正文，空文件的正文为空字符串。
   const result = ToolOutputs['file.read'].safeParse(
-    await hub.execute(userId, clientId, workspaceId, 'file.read', payload),
+    await rpc.execute(userId, clientId, workspaceId, 'file.read', payload),
   )
   if (!result.success || result.data.encoding !== 'utf8' || result.data.content === undefined)
     throw new DeviceRpcError('INVALID_TOOL_RESULT')

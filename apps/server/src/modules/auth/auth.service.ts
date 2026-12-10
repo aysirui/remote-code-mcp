@@ -1,28 +1,32 @@
 import {
   BadRequestException,
-  ForbiddenException,
   HttpException,
   Injectable,
   ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common'
 
-import * as bcrypt from 'bcryptjs'
-import { and, eq, gt } from 'drizzle-orm'
 import type { Request } from 'express'
 
 import { hash, secret } from '../../common/security'
 import { env } from '../../config/env'
-import * as S from '../../infrastructure/database/schema'
 import { Identity } from '../core/identity'
 import { MailService } from '../mail/mail.service'
 
-/** 认证业务服务：封装注册、登录、改密和会话生命周期；HTTP Cookie/CSRF 留在 Controller。 */
+import { ActivationRepository } from './activation.repository'
+
+/**
+ * 业务用途：账号认证服务，为用户提供账号注册、激活及会话认证流程。
+ *
+ * 主要职责：编排注册、邮箱激活、登录、改密和退出，复用 Identity 的凭据及会话能力。
+ * 职责边界：激活记录由 ActivationRepository 管理，凭据及会话基础能力由 Identity 提供，HTTP Cookie 和 CSRF 由 Controller 处理。
+ * 安全约束：遵循账号激活、凭据校验及会话有效性规则，不绕过认证流程。
+ */
 @Injectable()
 export class AuthService {
   constructor(
     private readonly identity: Identity,
     private readonly mail: MailService,
+    private readonly activations: ActivationRepository,
   ) {}
 
   /** 公开注册创建未验证的普通账号并发送激活邮件；返回账号摘要与需激活标记。 */
@@ -39,30 +43,13 @@ export class AuthService {
    */
   private async sendActivation(userId: string, email: string, registering = false) {
     const raw = secret()
-    await this.identity.store.db.transaction(async (tx) => {
-      const [user] = await tx.select().from(S.users).where(eq(S.users.id, userId)).for('update')
-      if (!user || user.status !== 'active' || user.emailVerified)
-        throw new BadRequestException('账号无需激活或已禁用')
-      const [previous] = await tx
-        .select()
-        .from(S.emailActivations)
-        .where(eq(S.emailActivations.userId, userId))
-      const now = new Date()
-      if (previous) {
-        const retryAfter = Math.ceil((previous.sentAt.getTime() + 60000 - now.getTime()) / 1000)
-        if (retryAfter > 0)
-          throw new HttpException({ message: `请在 ${retryAfter} 秒后重试`, retryAfter }, 429)
-      }
-      const values = {
-        tokenHash: hash(raw),
-        expiresAt: new Date(now.getTime() + 86400000),
-        sentAt: now,
-      }
-      await tx
-        .insert(S.emailActivations)
-        .values({ userId, ...values })
-        .onDuplicateKeyUpdate({ set: values })
-    })
+    const issued = await this.activations.issue(userId, hash(raw))
+    if (issued.status === 'invalid') throw new BadRequestException('账号无需激活或已禁用')
+    if (issued.status === 'cooldown')
+      throw new HttpException(
+        { message: '请在 ' + issued.retryAfter + ' 秒后重试', retryAfter: issued.retryAfter },
+        429,
+      )
     try {
       await this.mail.sendActivation(email, raw)
     } catch {
@@ -78,16 +65,7 @@ export class AuthService {
 
   /** 验证邮箱与密码后重发，仅未激活且未禁用的账号可以发送。 */
   async resendActivation(email: string, password: string) {
-    const user = await this.identity.store.one(
-      this.identity.store.db
-        .select()
-        .from(S.users)
-        .where(eq(S.users.email, email.trim().toLowerCase()))
-        .limit(1),
-    )
-    if (!user || !(await bcrypt.compare(password, user.passwordHash)))
-      throw new UnauthorizedException('邮箱或密码错误')
-    if (user.status !== 'active') throw new ForbiddenException('账号已禁用')
+    const user = await this.identity.activationUser(email, password)
     await this.sendActivation(user.id, user.email)
     return { ok: true }
   }
@@ -96,36 +74,10 @@ export class AuthService {
   async activateEmail(token: string) {
     if (!token || token.length > 256) throw new BadRequestException('激活链接无效或已过期')
     const digest = hash(token)
-    const candidate = await this.identity.store.one(
-      this.identity.store.db
-        .select()
-        .from(S.emailActivations)
-        .where(eq(S.emailActivations.tokenHash, digest))
-        .limit(1),
-    )
+    const candidate = await this.activations.candidate(digest)
     if (!candidate) throw new BadRequestException('激活链接无效或已过期')
-    await this.identity.store.db.transaction(async (tx) => {
-      // 与重发统一按用户加锁，防止旧链接在重发后被并发消费。
-      const [user] = await tx
-        .select()
-        .from(S.users)
-        .where(eq(S.users.id, candidate.userId))
-        .for('update')
-      const [activation] = await tx
-        .select()
-        .from(S.emailActivations)
-        .where(
-          and(
-            eq(S.emailActivations.userId, candidate.userId),
-            eq(S.emailActivations.tokenHash, digest),
-            gt(S.emailActivations.expiresAt, new Date()),
-          ),
-        )
-      if (!user || !activation || user.emailVerified)
-        throw new BadRequestException('激活链接无效或已过期')
-      await tx.update(S.users).set({ emailVerified: true }).where(eq(S.users.id, user.id))
-      await tx.delete(S.emailActivations).where(eq(S.emailActivations.userId, user.id))
-    })
+    if (!(await this.activations.consume(candidate, digest)))
+      throw new BadRequestException('激活链接无效或已过期')
     return { ok: true }
   }
 

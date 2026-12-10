@@ -9,7 +9,7 @@ export const fileSearch = {
   readOnly: McpToolDefinitions['file.search'].readOnly,
   inputSchema: McpToolInputs['file.search'],
   outputSchema: McpToolOutputs['file.search'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.search', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.search', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.search'], unknown>

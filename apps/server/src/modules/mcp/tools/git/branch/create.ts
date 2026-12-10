@@ -8,7 +8,7 @@ export const gitBranchCreate = {
   inputSchema: McpToolInputs['git.branch_create'],
   outputSchema: McpToolOutputs['git.branch_create'],
   readOnly: McpToolDefinitions['git.branch_create'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.branch_create', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.branch_create', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.branch_create'], unknown>

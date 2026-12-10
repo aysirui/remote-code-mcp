@@ -16,7 +16,7 @@ import type { Request } from 'express'
 import { csrf } from '../../common/http-security'
 import { parsePagination } from '../../common/pagination'
 import { Identity } from '../core/identity'
-import { ApprovalChannelService } from '../device/approval-channel.service'
+import { BotBindingService } from '../notification/channels/bot/binding.service'
 
 import { AccountService } from './account.service'
 
@@ -33,7 +33,7 @@ export class AccountController {
   constructor(
     private readonly id: Identity,
     private readonly account: AccountService,
-    private readonly channels: ApprovalChannelService,
+    private readonly channels: BotBindingService,
   ) {}
 
   /** 当前账号默认运行配置。 */

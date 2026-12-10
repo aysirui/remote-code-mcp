@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common'
 import { McpToolDefinitions, McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
 import { env } from '../../../../config/env'
-import { DeviceRpcError } from '../../../device/device-rpc-pending'
+import { DeviceRpcError } from '../../../device/rpc/errors'
 import type { McpToolDefinition } from '../register'
 
 /** 短链接最多跳转三次，每一跳都必须属于已配置的 HTTPS 源。 */
@@ -97,19 +97,19 @@ export const fileWrite = {
   meta: { 'openai/fileParams': ['file'] },
   async execute(
     { workspaceId, file, ...payload },
-    { hub, userId, clientId, authorizeTransfer },
+    { rpc, transfers, userId, clientId, authorizeTransfer },
     signal,
   ) {
     if (payload.encoding === 'attachment') {
       // 附件地址留在 Server，Runtime 只接收写入参数和设备传输凭据。
       const { download_url, mime_type } = file!
       const url = resolveAttachmentUrl(new URL(download_url))
-      const settings = await hub.runtimeSettings(userId, workspaceId, 'file.write')
-      return hub.files.writeFromSource(
+      const settings = await rpc.runtimeSettings(userId, workspaceId, 'file.write')
+      return transfers.writeFromSource(
         (transferSignal) =>
           readAttachment(url, mime_type, transferSignal, settings.fileBinaryLimitBytes),
         (transfer) =>
-          hub.execute(
+          rpc.execute(
             userId,
             clientId,
             workspaceId,
@@ -127,7 +127,7 @@ export const fileWrite = {
       )
     }
     if (payload.encoding === 'stream') {
-      const ticket = await hub.prepareFileTransfer(
+      const ticket = await transfers.prepareFileTransfer(
         userId,
         clientId,
         workspaceId,
@@ -138,6 +138,6 @@ export const fileWrite = {
       )
       return { path: payload.path, ...ticket }
     }
-    return hub.execute(userId, clientId, workspaceId, 'file.write', payload)
+    return rpc.execute(userId, clientId, workspaceId, 'file.write', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.write'], unknown>

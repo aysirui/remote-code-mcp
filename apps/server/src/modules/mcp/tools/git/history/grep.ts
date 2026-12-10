@@ -8,7 +8,7 @@ export const gitGrep = {
   inputSchema: McpToolInputs['git.grep'],
   outputSchema: McpToolOutputs['git.grep'],
   readOnly: McpToolDefinitions['git.grep'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.grep', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.grep', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.grep'], unknown>

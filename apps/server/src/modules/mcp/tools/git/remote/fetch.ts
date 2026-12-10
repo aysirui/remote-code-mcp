@@ -8,7 +8,7 @@ export const gitFetch = {
   inputSchema: McpToolInputs['git.fetch'],
   outputSchema: McpToolOutputs['git.fetch'],
   readOnly: McpToolDefinitions['git.fetch'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.fetch', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.fetch', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.fetch'], unknown>

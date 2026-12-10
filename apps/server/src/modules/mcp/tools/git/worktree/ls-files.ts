@@ -8,7 +8,7 @@ export const gitLsFiles = {
   inputSchema: McpToolInputs['git.ls_files'],
   outputSchema: McpToolOutputs['git.ls_files'],
   readOnly: McpToolDefinitions['git.ls_files'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.ls_files', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.ls_files', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.ls_files'], unknown>

@@ -8,7 +8,7 @@ export const gitTagDelete = {
   inputSchema: McpToolInputs['git.tag_delete'],
   outputSchema: McpToolOutputs['git.tag_delete'],
   readOnly: McpToolDefinitions['git.tag_delete'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.tag_delete', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.tag_delete', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.tag_delete'], unknown>

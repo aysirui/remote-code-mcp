@@ -1,9 +1,9 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
 import type { AdminRepository } from '../src/modules/admin/admin.repository'
 import { AdminService } from '../src/modules/admin/admin.service'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 /** 验证管理员禁用用户时的事务边界与网络副作用顺序。 */
 function setup() {
@@ -16,10 +16,10 @@ function setup() {
     }),
   }
   const hub = { disconnect: jest.fn((id: string) => events.push('disconnect:' + id)) }
-  const store = { securityAudit: jest.fn(async () => events.push('audit')) }
+  const store = { record: jest.fn(async () => events.push('audit')) }
   const service = new AdminService(
-    store as unknown as Store,
-    hub as unknown as DeviceHub,
+    store as unknown as SecurityAuditService,
+    hub as unknown as DeviceConnections,
     repository as unknown as AdminRepository,
   )
   return { events, repository, hub, store, service }
@@ -41,7 +41,7 @@ test('事务失败：不提前断连，也不记录成功审计', async () => {
     service.changeUserStatus({ id: 'admin', role: 'admin' }, 'target', 'disabled'),
   ).rejects.toThrow('transaction rolled back')
   expect(hub.disconnect).not.toHaveBeenCalled()
-  expect(store.securityAudit).not.toHaveBeenCalled()
+  expect(store.record).not.toHaveBeenCalled()
 })
 
 test('角色边界：禁止修改自己及越权修改管理员', async () => {

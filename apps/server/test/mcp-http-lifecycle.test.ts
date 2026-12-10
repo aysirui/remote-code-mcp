@@ -58,6 +58,8 @@ describe('MCP HTTP 生命周期', () => {
       oauth as never,
       {} as never,
       {} as never,
+      {} as never,
+      {} as never,
       new Resource(),
       {} as never,
     )
@@ -75,6 +77,8 @@ describe('MCP HTTP 生命周期', () => {
     const oauth = { token: jest.fn().mockRejectedValue(new Error('Invalid MCP token')) }
     const controller = new McpController(
       oauth as never,
+      {} as never,
+      {} as never,
       {} as never,
       {} as never,
       new Resource(),
@@ -100,6 +104,8 @@ describe('MCP HTTP 生命周期', () => {
       oauth as never,
       {} as never,
       {} as never,
+      {} as never,
+      {} as never,
       new Resource(),
       {} as never,
     )
@@ -120,6 +126,8 @@ describe('MCP HTTP 生命周期', () => {
     handleRequest.mockRejectedValueOnce(new Error('broken'))
     const controller = new McpController(
       oauth as never,
+      {} as never,
+      {} as never,
       {} as never,
       {} as never,
       new Resource(),

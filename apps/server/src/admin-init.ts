@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/mysql2'
 import type { RowDataPacket } from 'mysql2/promise'
 
 import { env } from './config/env'
-import { createDatabaseConnection } from './infrastructure/database/database'
+import { createDatabaseConnection } from './infrastructure/database/pool'
 import * as S from './infrastructure/database/schema'
 
 /**

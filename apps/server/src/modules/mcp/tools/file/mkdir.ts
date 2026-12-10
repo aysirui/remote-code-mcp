@@ -9,7 +9,7 @@ export const fileMkdir = {
   inputSchema: McpToolInputs['file.mkdir'],
   outputSchema: McpToolOutputs['file.mkdir'],
   readOnly: McpToolDefinitions['file.mkdir'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.mkdir', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.mkdir', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.mkdir'], unknown>

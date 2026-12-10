@@ -1,6 +1,8 @@
 import { commandAuditSummary, sanitizeCommandAudit } from '@rcm/protocol'
 
-import { Store } from '../src/infrastructure/database/store'
+import { DatabaseService } from '../src/infrastructure/database/database.service'
+import { OperationAuditRepository } from '../src/modules/audit/operation/operation.repository'
+import { OperationAuditService } from '../src/modules/audit/operation/operation.service'
 
 test('常见任务保留具体程序和参数，程序绝对路径不会进入摘要', () => {
   expect(
@@ -32,8 +34,8 @@ test('未知程序名和全部参数隐藏', () => {
 
 test('数据库仅持久化再次脱敏后的摘要，不保留命令结构或原值', async () => {
   const values = jest.fn().mockResolvedValue(undefined)
-  const store = { db: { insert: () => ({ values }) } } as unknown as Store
-  await Store.prototype.logOperation.call(store, {
+  const store = { db: { insert: () => ({ values }) } } as unknown as DatabaseService
+  await new OperationAuditService(new OperationAuditRepository(store)).record({
     operationId: 'operation',
     userId: 'user',
     workspaceId: 'workspace',

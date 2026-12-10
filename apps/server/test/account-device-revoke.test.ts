@@ -1,9 +1,10 @@
 import { NotFoundException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 /** 设备撤销在事务内复查用户归属，避免预查询后的权限竞态。 */
 function repositorySetup(found: boolean) {
@@ -26,7 +27,7 @@ function repositorySetup(found: boolean) {
     events.push('commit')
     return result
   })
-  const repository = new AccountRepository({ db: { transaction } } as unknown as Store)
+  const repository = new AccountRepository({ db: { transaction } } as unknown as DatabaseService)
   return { repository, events, forUpdate, update, transaction }
 }
 
@@ -61,14 +62,16 @@ function serviceSetup(result: boolean | Error) {
   }
   const hub = { disconnect: jest.fn(() => events.push('disconnect')) }
   const store = {
-    securityAudit: jest.fn(async () => {
+    record: jest.fn(async () => {
       events.push('audit')
     }),
   }
   const service = new AccountService(
-    store as unknown as Store,
-    hub as unknown as DeviceHub,
+    store as unknown as SecurityAuditService,
+    hub as unknown as DeviceConnections,
     repository as unknown as AccountRepository,
+    {} as never,
+    {} as never,
   )
   return { events, repository, hub, store, service }
 }
@@ -88,6 +91,6 @@ test.each([false, new Error('transaction failed')])(
       result === false ? NotFoundException : 'transaction failed',
     )
     expect(state.hub.disconnect).not.toHaveBeenCalled()
-    expect(state.store.securityAudit).not.toHaveBeenCalled()
+    expect(state.store.record).not.toHaveBeenCalled()
   },
 )

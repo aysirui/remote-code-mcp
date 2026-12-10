@@ -11,13 +11,18 @@ import { WebSocket } from 'ws'
 
 import { COMMAND_RPC_TIMEOUT_MS, RPC_APPROVAL_TIMEOUT_MS, type RpcRequest } from '@rcm/protocol'
 
-import { Store } from '../src/infrastructure/database/store'
+import { DatabaseService } from '../src/infrastructure/database/database.service'
 import { AccountController } from '../src/modules/account/account.controller'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
+import { OperationAuditService } from '../src/modules/audit/operation/operation.service'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
 import { Identity } from '../src/modules/core/identity'
-import { ApprovalChannelService } from '../src/modules/device/approval-channel.service'
-import { DeviceHub } from '../src/modules/device/device-hub'
+import { DeviceConnections } from '../src/modules/device/connection/registry'
+import { DeviceNotifications } from '../src/modules/device/notifications/notification.service'
+import { BotBindingService } from '../src/modules/notification/channels/bot/binding.service'
+
+import { createDeviceServices } from './fixtures/device-services'
 
 const workspace = {
   id: '7ea14392-437e-40db-a10d-9261d7814f87',
@@ -50,9 +55,11 @@ test.each([true, false])('云端展示本地启用=%s及同步的五类权限', 
   const controller = new AccountController(
     identity as unknown as Identity,
     new AccountService(
-      store as unknown as Store,
-      {} as DeviceHub,
-      new AccountRepository(store as unknown as Store),
+      store as unknown as SecurityAuditService,
+      {} as DeviceConnections,
+      new AccountRepository(store as unknown as DatabaseService),
+      {} as never,
+      {} as never,
     ),
     {} as never,
   )
@@ -85,9 +92,12 @@ test('云端工作区接口只读，修改策略或停用的请求返回 404', a
           provide: Identity,
           useValue: { requireUser: jest.fn().mockResolvedValue({ id: 'owner' }) },
         },
-        { provide: Store, useValue: { db: database() } },
-        { provide: DeviceHub, useValue: {} },
-        { provide: ApprovalChannelService, useValue: {} },
+        { provide: DatabaseService, useValue: { db: database() } },
+        { provide: DeviceConnections, useValue: {} },
+        { provide: BotBindingService, useValue: {} },
+        { provide: DeviceNotifications, useValue: {} },
+        { provide: SecurityAuditService, useValue: {} },
+        { provide: OperationAuditService, useValue: {} },
         AccountRepository,
         AccountService,
       ],
@@ -125,16 +135,16 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
   const device = { id: 'device', userId: 'owner', status: 'active' }
   const store = {
     db: database(),
-    one: jest
+    nextRow: jest
       .fn()
       .mockResolvedValueOnce({ deviceId: 'device', revokedAt: null })
       .mockResolvedValueOnce(device)
       .mockResolvedValueOnce({ id: 'owner', status: 'active' }),
-    logOperation: jest.fn().mockResolvedValue(undefined),
+    recordOperation: jest.fn().mockResolvedValue(undefined),
   }
-  const hub = new DeviceHub(store as unknown as Store)
+  const hub = createDeviceServices(store as unknown as DatabaseService)
   const server = createServer()
-  hub.attach(server)
+  hub.websocket.attach(server)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const client = new WebSocket(
@@ -167,35 +177,35 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
     })
     // 允许及审批请求都交给 Runtime，由本地执行审批。
     for (const policy of ['allow', 'approval']) {
-      store.one
+      store.nextRow
         .mockResolvedValueOnce({ ...workspace, localFileWritePolicy: policy })
         .mockResolvedValueOnce(device)
         .mockResolvedValueOnce(undefined)
       await expect(
-        hub.execute('owner', 'ai-client', workspace.id, 'file.write', {
+        hub.rpc.execute('owner', 'ai-client', workspace.id, 'file.write', {
           path: 'sample.txt',
           content: '更新',
         }),
       ).resolves.toEqual({ done: true })
     }
     expect(requests).toHaveLength(2)
-    for (const [record] of store.logOperation.mock.calls) {
+    for (const [record] of store.recordOperation.mock.calls) {
       expect(record.commandAudit).toBeUndefined()
     }
-    store.one
+    store.nextRow
       .mockResolvedValueOnce({ ...workspace, localCommandPolicy: 'allow' })
       .mockResolvedValueOnce(device)
       .mockResolvedValueOnce(undefined)
     const beforeCommand = Date.now()
     await expect(
-      hub.execute('owner', 'ai-client', workspace.id, 'command.run', { command: 'build' }),
+      hub.rpc.execute('owner', 'ai-client', workspace.id, 'command.run', { command: 'build' }),
     ).rejects.toMatchObject({
       message: 'COMMAND_TIMEOUT',
       commandResult,
     })
     const commandRequest = requests[2]
     expect(commandRequest.deadlineAt).toBeGreaterThanOrEqual(beforeCommand + COMMAND_RPC_TIMEOUT_MS)
-    expect(store.logOperation).toHaveBeenLastCalledWith(
+    expect(store.recordOperation).toHaveBeenLastCalledWith(
       expect.objectContaining({
         operationId: commandRequest.id,
         toolName: 'command_run',
@@ -204,16 +214,16 @@ test('Server 转发工具请求不附加云端审批，本地只读权限仍生�
         commandAudit: { executable: 'pnpm', args: ['run', 'build'] },
       }),
     )
-    expect(JSON.stringify(store.logOperation.mock.calls)).not.toContain('不可入库')
+    expect(JSON.stringify(store.recordOperation.mock.calls)).not.toContain('不可入库')
     for (const request of requests.slice(0, 2)) {
       expect(request).not.toHaveProperty('approvalRequired')
       expect(request).toMatchObject({ workspaceId: workspace.id, operation: 'file.write' })
       expect(request.deadlineAt).toBeLessThanOrEqual(beforeCommand + RPC_APPROVAL_TIMEOUT_MS)
     }
-    store.one.mockResolvedValueOnce({ ...workspace, localFileWritePolicy: 'deny' })
-    await expect(hub.execute('owner', 'ai-client', workspace.id, 'file.write', {})).rejects.toThrow(
-      'PERMISSION_DENIED',
-    )
+    store.nextRow.mockResolvedValueOnce({ ...workspace, localFileWritePolicy: 'deny' })
+    await expect(
+      hub.rpc.execute('owner', 'ai-client', workspace.id, 'file.write', {}),
+    ).rejects.toThrow('PERMISSION_DENIED')
     expect(requests).toHaveLength(3)
   } finally {
     // 握手失败时 close 可能已经触发，避免清理阶段二次等待并掩盖原始错误。

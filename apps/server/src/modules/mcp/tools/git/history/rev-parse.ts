@@ -8,7 +8,7 @@ export const gitRevParse = {
   inputSchema: McpToolInputs['git.rev_parse'],
   outputSchema: McpToolOutputs['git.rev_parse'],
   readOnly: McpToolDefinitions['git.rev_parse'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.rev_parse', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.rev_parse', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.rev_parse'], unknown>

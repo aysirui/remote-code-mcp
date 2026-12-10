@@ -9,7 +9,7 @@ export const fileList = {
   readOnly: McpToolDefinitions['file.list'].readOnly,
   inputSchema: McpToolInputs['file.list'],
   outputSchema: McpToolOutputs['file.list'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.list', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.list', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.list'], unknown>

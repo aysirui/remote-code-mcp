@@ -4,7 +4,7 @@ import type { WebSocket } from 'ws'
 
 import { COMMAND_OUTPUT_LIMIT_BYTES, type RpcRequest } from '@rcm/protocol'
 
-import { DeviceRpcPending } from '../src/modules/device/device-rpc-pending'
+import { DeviceRpcPending } from '../src/modules/device/rpc/pending'
 
 /** 模拟 WebSocket 发送与重连，确保请求只由对应连接完成。 */
 function socket() {

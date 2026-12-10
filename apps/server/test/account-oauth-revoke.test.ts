@@ -1,9 +1,10 @@
 import { NotFoundException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 /** OAuth 授权撤销：锁定归属授权，所有凭据在一个事务中失效。 */
 function repositorySetup(found: boolean) {
@@ -26,7 +27,7 @@ function repositorySetup(found: boolean) {
     events.push('commit')
     return result
   })
-  const repository = new AccountRepository({ db: { transaction } } as unknown as Store)
+  const repository = new AccountRepository({ db: { transaction } } as unknown as DatabaseService)
   return { repository, events, forUpdate, update, transaction }
 }
 
@@ -54,28 +55,32 @@ test.each([false, new Error('transaction failed')])('撤销失败时不得写成
       return result
     }),
   }
-  const store = { securityAudit: jest.fn() }
+  const store = { record: jest.fn() }
   const service = new AccountService(
-    store as unknown as Store,
-    {} as DeviceHub,
+    store as unknown as SecurityAuditService,
+    {} as DeviceConnections,
     repository as unknown as AccountRepository,
+    {} as never,
+    {} as never,
   )
   await expect(service.revokeOauth('user-1', 'client-1')).rejects.toThrow(
     result === false ? NotFoundException : 'transaction failed',
   )
-  expect(store.securityAudit).not.toHaveBeenCalled()
+  expect(store.record).not.toHaveBeenCalled()
 })
 
 test('撤销成功后记录结构化审计', async () => {
   const repository = { revokeOauth: jest.fn(async () => true) }
-  const store = { securityAudit: jest.fn(async () => undefined) }
+  const store = { record: jest.fn(async () => undefined) }
   const service = new AccountService(
-    store as unknown as Store,
-    {} as DeviceHub,
+    store as unknown as SecurityAuditService,
+    {} as DeviceConnections,
     repository as unknown as AccountRepository,
+    {} as never,
+    {} as never,
   )
   await expect(service.revokeOauth('user-1', 'client-1')).resolves.toEqual({ ok: true })
-  expect(store.securityAudit).toHaveBeenCalledWith(
+  expect(store.record).toHaveBeenCalledWith(
     expect.objectContaining({
       actorId: 'user-1',
       resourceId: 'client-1',

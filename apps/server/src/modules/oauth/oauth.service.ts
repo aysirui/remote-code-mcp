@@ -7,7 +7,13 @@ import { parseOAuthRedirect } from './oauth-redirect'
 import { oauthLog } from './oauth-telemetry'
 import { canonicalResource } from './oauth-utils'
 
-/** OAuth 凭据校验服务：校验 Token 摘要、到期时间、受众和 Scope。 */
+/**
+ * 业务用途：OAuth 授权服务，为 AI 客户端访问 RCM 提供标准授权及凭据管理能力。
+ *
+ * 主要职责：处理客户端注册、授权确认、授权码兑换、Token 校验及刷新轮换。
+ * 职责边界：数据持久化与事务由 OAuthRepository 负责，HTTP 协议入口由 OAuthController 处理。
+ * 安全约束：校验凭据有效性、授权范围及客户端关联关系，遵循授权码和刷新凭据的生命周期规则。
+ */
 @Injectable()
 export class OAuthService {
   constructor(private readonly repository: OAuthRepository) {}

@@ -9,7 +9,7 @@ export const fileStat = {
   readOnly: McpToolDefinitions['file.stat'].readOnly,
   inputSchema: McpToolInputs['file.stat'],
   outputSchema: McpToolOutputs['file.stat'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.stat', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.stat', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.stat'], unknown>

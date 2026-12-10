@@ -9,7 +9,7 @@ export const gitLog = {
   readOnly: McpToolDefinitions['git.log'].readOnly,
   inputSchema: McpToolInputs['git.log'],
   outputSchema: McpToolOutputs['git.log'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.log', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.log', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.log'], unknown>

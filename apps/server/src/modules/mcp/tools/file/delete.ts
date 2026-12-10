@@ -9,7 +9,7 @@ export const fileDelete = {
   inputSchema: McpToolInputs['file.delete'],
   outputSchema: McpToolOutputs['file.delete'],
   readOnly: McpToolDefinitions['file.delete'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.delete', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.delete', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.delete'], unknown>

@@ -2,8 +2,9 @@ import { WebSocket } from 'ws'
 
 import type { DeviceNotificationState } from '@rcm/protocol'
 
-import type { Store } from '../src/infrastructure/database/store'
-import { DeviceNotifications } from '../src/modules/device/notifications/device-notifications'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
+import { DeviceNotificationRepository } from '../src/modules/device/notifications/notification.repository'
+import { DeviceNotifications } from '../src/modules/device/notifications/notification.service'
 
 const initial: DeviceNotificationState = {
   supported: true,
@@ -14,12 +15,15 @@ const initial: DeviceNotificationState = {
   profileEnabled: true,
 }
 function fixture() {
-  const query = { from: () => query, where: () => query, limit: () => query }
+  const query = {
+    from: () => query,
+    where: () => query,
+    limit: async () => [{ enabled: null as boolean | null }],
+  }
   const store = {
     db: { select: () => query },
-    one: jest.fn(async () => ({ enabled: null as boolean | null })),
-  } as unknown as Store
-  const router = new DeviceNotifications(store)
+  } as unknown as DatabaseService
+  const router = new DeviceNotifications(new DeviceNotificationRepository(store))
   const sent: Array<Record<string, unknown>> = []
   const socket = {
     readyState: WebSocket.OPEN,

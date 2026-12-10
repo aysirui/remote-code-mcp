@@ -9,7 +9,7 @@ export const gitAdd = {
   inputSchema: McpToolInputs['git.add'],
   outputSchema: McpToolOutputs['git.add'],
   readOnly: McpToolDefinitions['git.add'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.add', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.add', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.add'], unknown>

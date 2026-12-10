@@ -1,6 +1,5 @@
 import { ForbiddenException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
 import { Identity } from '../src/modules/core/identity'
 
 describe('administrator initialization boundary', () => {
@@ -13,14 +12,14 @@ describe('administrator initialization boundary', () => {
 
   test('public registration can never claim reserved ADMIN_EMAIL', async () => {
     process.env.ADMIN_EMAIL = 'admin@example.com'
-    const identity = new Identity({} as Store)
+    const identity = new Identity({} as never)
     await expect(identity.register('ADMIN@example.com', 'a-strong-password-123')).rejects.toThrow(
       'Reserved administrator address',
     )
   })
 
   test('a session requiring a password change cannot access guarded APIs', async () => {
-    const identity = new Identity({} as Store)
+    const identity = new Identity({} as never)
     jest.spyOn(identity, 'userBySession').mockResolvedValue({
       id: 'user-id',
       status: 'active',

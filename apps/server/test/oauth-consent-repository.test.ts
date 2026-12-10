@@ -1,4 +1,4 @@
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
@@ -30,7 +30,7 @@ function setup() {
   const insert = jest.fn(() => ({ values }))
   const tx = { select, update, insert }
   const transaction = jest.fn(async (fn: (value: typeof tx) => Promise<boolean>) => fn(tx))
-  const repository = new OAuthRepository({ db: { transaction } } as unknown as Store)
+  const repository = new OAuthRepository({ db: { transaction } } as unknown as DatabaseService)
   const params = {
     csrfHash: 'csrf-hash',
     userId: 'user-1',

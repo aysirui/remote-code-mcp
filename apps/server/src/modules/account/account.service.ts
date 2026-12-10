@@ -7,18 +7,28 @@ import {
   storedRuntimeSettings,
 } from '@rcm/protocol'
 
-import { Store } from '../../infrastructure/database/store'
-import { DeviceHub } from '../device/device-hub'
+import { OperationAuditService } from '../audit/operation/operation.service'
+import { SecurityAuditService } from '../audit/security/security.service'
+import { DeviceConnections } from '../device/connection/registry'
+import { DeviceNotifications } from '../device/notifications/notification.service'
 
 import { AccountRepository } from './account.repository'
 
-/** 当前用户的设备与工作区只读业务视图；仅按已认证 userId 查询。 */
+/**
+ * 业务用途：个人账号管理服务，为已认证用户提供个人资源与授权管理能力。
+ *
+ * 主要职责：查询设备、工作区、运行配置、OAuth 授权和操作历史，编排撤销授权及通知配置修改。
+ * 职责边界：持久化交由 AccountRepository，设备连接及通知由设备领域服务处理，审计由专属服务处理。
+ * 安全约束：数据访问限定当前已认证账号，撤销授权后同步处理相关连接或授权状态。
+ */
 @Injectable()
 export class AccountService {
   constructor(
-    private readonly store: Store,
-    private readonly hub: DeviceHub,
+    private readonly securityAudit: SecurityAuditService,
+    private readonly connections: DeviceConnections,
     private readonly repository: AccountRepository,
+    private readonly notifications: DeviceNotifications,
+    private readonly operationAudit: OperationAuditService,
   ) {}
 
   /** 返回覆盖项、有效配置及统一的字段定义。 */
@@ -39,7 +49,7 @@ export class AccountService {
     if (!parsed.success) throw new BadRequestException('运行配置无效')
     await this.settings(userId, workspaceId)
     await this.repository.saveSettings(userId, parsed.data, workspaceId)
-    await this.store.securityAudit({
+    await this.securityAudit.record({
       actorType: 'user',
       actorId: userId,
       eventType: 'settings.update',
@@ -54,15 +64,15 @@ export class AccountService {
   async devices(userId: string) {
     return (await this.repository.devices(userId)).map((device) => ({
       ...device,
-      online: this.hub.isOnline(device.id),
-      notifications: this.hub.notifications?.state(device.id),
+      online: this.connections.isOnline(device.id),
+      notifications: this.notifications?.state(device.id),
     }))
   }
 
   async deviceNotifications(userId: string, deviceId: string) {
     const device = await this.repository.ownedDevice(userId, deviceId)
     if (!device || device.status !== 'active') throw new NotFoundException()
-    const state = this.hub.notifications.state(deviceId)
+    const state = this.notifications.state(deviceId)
     const desired = device.notificationEnabled ?? true
     return {
       desired,
@@ -75,7 +85,7 @@ export class AccountService {
     if (typeof raw !== 'boolean') throw new BadRequestException('通知配置无效')
     await this.deviceNotifications(userId, deviceId)
     await this.repository.saveDeviceNotification(userId, deviceId, raw)
-    await this.hub.notifications.configure(deviceId, raw)
+    await this.notifications.configure(deviceId, raw)
     return this.deviceNotifications(userId, deviceId)
   }
 
@@ -100,7 +110,7 @@ export class AccountService {
   async revokeWorkspace(userId: string, workspaceId: string) {
     const revoked = await this.repository.revokeWorkspace(userId, workspaceId)
     if (!revoked) throw new NotFoundException()
-    await this.store.securityAudit({
+    await this.securityAudit.record({
       actorType: 'user',
       actorId: userId,
       eventType: 'workspace.revoke',
@@ -127,8 +137,8 @@ export class AccountService {
     if (!device) throw new NotFoundException()
     const revoked = await this.repository.revokeDevice(userId, deviceId)
     if (!revoked) throw new NotFoundException()
-    this.hub.disconnect(deviceId)
-    await this.store.securityAudit({
+    this.connections.disconnect(deviceId)
+    await this.securityAudit.record({
       actorType: 'user',
       actorId: userId,
       eventType: 'device.revoke',
@@ -148,7 +158,7 @@ export class AccountService {
   async revokeOauth(userId: string, clientId: string) {
     const revoked = await this.repository.revokeOauth(userId, clientId)
     if (!revoked) throw new NotFoundException()
-    await this.store.securityAudit({
+    await this.securityAudit.record({
       actorType: 'user',
       actorId: userId,
       eventType: 'oauth.grant.revoke',
@@ -161,6 +171,6 @@ export class AccountService {
 
   /** 用户操作日志不返回 MCP 会话内容。 */
   async operationLogs(userId: string, paging?: { page: number; pageSize: number; offset: number }) {
-    return this.repository.operationLogs(userId, paging)
+    return this.operationAudit.list(userId, paging)
   }
 }

@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { OAuthRepository } from '../src/modules/oauth/oauth.repository'
 import { canonicalResource } from '../src/modules/oauth/oauth-utils'
 
@@ -70,7 +70,7 @@ function setup() {
   const transaction = jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) =>
     callback(tx),
   )
-  const repository = new OAuthRepository({ db: { transaction } } as unknown as Store)
+  const repository = new OAuthRepository({ db: { transaction } } as unknown as DatabaseService)
   return {
     repository,
     code,

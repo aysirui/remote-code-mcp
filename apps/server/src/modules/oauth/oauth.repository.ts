@@ -3,8 +3,8 @@ import { Injectable } from '@nestjs/common'
 import { and, eq, gt, isNull } from 'drizzle-orm'
 
 import { hash, secret, uid } from '../../common/security'
+import { DatabaseService } from '../../infrastructure/database/database.service'
 import * as S from '../../infrastructure/database/schema'
-import { Store } from '../../infrastructure/database/store'
 
 import { oauthLog } from './oauth-telemetry'
 import { canonicalResource } from './oauth-utils'
@@ -12,50 +12,48 @@ import { canonicalResource } from './oauth-utils'
 /** OAuth 持久化仓储：封装凭据查询、事务行锁和原子状态变更。 */
 @Injectable()
 export class OAuthRepository {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly database: DatabaseService) {}
 
   /** 根据 Token 摘要和有效期读取 Access Token。 */
   async accessToken(tokenHash: string) {
-    return this.store.one(
-      this.store.db
+    return (
+      await this.database.db
         .select()
         .from(S.oauthTokens)
         .where(and(eq(S.oauthTokens.tokenHash, tokenHash), gt(S.oauthTokens.expiresAt, new Date())))
-        .limit(1),
-    )
+        .limit(1)
+    )[0]
   }
 
   /** 仅返回尚未撤销的持久授权。 */
   async activeGrant(grantId: string) {
-    return this.store.one(
-      this.store.db
+    return (
+      await this.database.db
         .select()
         .from(S.oauthGrants)
         .where(and(eq(S.oauthGrants.id, grantId), isNull(S.oauthGrants.revokedAt)))
-        .limit(1),
-    )
+        .limit(1)
+    )[0]
   }
 
   /** 校验 Token 归属用户当前状态。 */
   async user(userId: string) {
-    return this.store.one(
-      this.store.db.select().from(S.users).where(eq(S.users.id, userId)).limit(1),
-    )
+    return (await this.database.db.select().from(S.users).where(eq(S.users.id, userId)).limit(1))[0]
   }
 
   /** 根据公开 client_id 查找动态注册客户端。 */
   async client(clientId: string) {
-    return this.store.one(
-      this.store.db
+    return (
+      await this.database.db
         .select()
         .from(S.oauthClients)
         .where(eq(S.oauthClients.clientId, clientId))
-        .limit(1),
-    )
+        .limit(1)
+    )[0]
   }
   /** 注册公共客户端，仅持久化经过业务层验证的回调 URI。 */
   async registerClient(data: { clientId: string; redirectUris: string[]; clientName: string }) {
-    await this.store.db.insert(S.oauthClients).values({
+    await this.database.db.insert(S.oauthClients).values({
       id: uid(),
       clientId: data.clientId,
       redirectUris: JSON.stringify(data.redirectUris),
@@ -64,7 +62,7 @@ export class OAuthRepository {
   }
   /** 按 tokenHash 锁定并轮换令牌；可选 clientId 必须匹配，requestId 关联诊断。返回新凭据、重放标记或 null。 */
   async rotateRefreshToken(tokenHash: string, clientId: string | undefined, requestId?: string) {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       // 仅记录数据库记录 ID，不记录 Token 原文或摘要；这些 ID 不能作为凭据使用。
       const fields: Record<string, string | undefined> = { requestId, clientId }
       /** 记录具体拒绝原因并保持原有 null 返回契约；原因只写服务端日志。 */
@@ -157,9 +155,13 @@ export class OAuthRepository {
   }
   /** 按授权码摘要查询未消费的授权码，供 PKCE 预校验。 */
   async authorizationCode(codeHash: string) {
-    return this.store.one(
-      this.store.db.select().from(S.oauthCodes).where(eq(S.oauthCodes.codeHash, codeHash)).limit(1),
-    )
+    return (
+      await this.database.db
+        .select()
+        .from(S.oauthCodes)
+        .where(eq(S.oauthCodes.codeHash, codeHash))
+        .limit(1)
+    )[0]
   }
 
   /** 锁定并一次性消费授权码，授权关系与 Token 签发在同一事务内提交。 */
@@ -172,7 +174,7 @@ export class OAuthRepository {
     access: string
     refresh: string
   }) {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       const rows = await tx
         .select()
         .from(S.oauthCodes)
@@ -253,7 +255,7 @@ export class OAuthRepository {
   }
   /** 保存一次性浏览器授权确认状态，仅持久化 CSRF 摘要。 */
   async createConsent(csrfHash: string, userId: string, expiresAt: Date) {
-    await this.store.db.insert(S.oauthConsents).values({
+    await this.database.db.insert(S.oauthConsents).values({
       id: uid(),
       csrfHash,
       userId,
@@ -273,7 +275,7 @@ export class OAuthRepository {
     resource: string
     expiresAt: Date
   }) {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       const rows = await tx
         .select()
         .from(S.oauthConsents)

@@ -3,10 +3,12 @@ import type { SQL } from 'drizzle-orm'
 import { MySqlDialect } from 'drizzle-orm/mysql-core'
 
 import { hash } from '../src/common/security'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import * as S from '../src/infrastructure/database/schema'
-import type { Store } from '../src/infrastructure/database/store'
+import { ActivationRepository } from '../src/modules/auth/activation.repository'
 import { AuthService } from '../src/modules/auth/auth.service'
 import { Identity } from '../src/modules/core/identity'
+import { IdentityRepository } from '../src/modules/core/identity.repository'
 import type { MailService } from '../src/modules/mail/mail.service'
 
 /** 用内存记录执行真实查询条件，并串行模拟用户行锁保护的事务。 */
@@ -82,12 +84,16 @@ function setup() {
     return result
   })
   const store = {
-    one: async (query: Promise<unknown[]>) => (await query)[0],
     db: { ...tx, transaction },
-  } as unknown as Store
-  const identity = new Identity(store)
+  } as unknown as DatabaseService
+  const identities = new IdentityRepository(store)
+  const identity = new Identity(identities)
   const mail = { sendActivation: jest.fn().mockResolvedValue(undefined) }
-  const auth = new AuthService(identity, mail as unknown as MailService)
+  const auth = new AuthService(
+    identity,
+    mail as unknown as MailService,
+    new ActivationRepository(store),
+  )
   return { user, identity, auth, mail, insert, getActivation: () => activation }
 }
 
@@ -172,7 +178,9 @@ test('激活不会解除管理员禁用，密码错误或禁用账号不能重�
 
 test('公开注册显式创建未验证账号，注册邮件投递失败返回可恢复业务码', async () => {
   const values = jest.fn().mockResolvedValue(undefined)
-  const identity = new Identity({ db: { insert: () => ({ values }) } } as unknown as Store)
+  const identity = new Identity(
+    new IdentityRepository({ db: { insert: () => ({ values }) } } as unknown as DatabaseService),
+  )
   const created = await identity.register('New@Example.com', 'password-123456')
   expect(created.emailVerified).toBe(false)
   expect(values).toHaveBeenCalledWith(

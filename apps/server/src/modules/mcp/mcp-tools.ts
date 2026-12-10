@@ -1,8 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
-import type { Store } from '../../infrastructure/database/store'
 import type { Resource } from '../../infrastructure/resource/resource'
-import type { DeviceHub } from '../device/device-hub'
+import type { DeviceQueryService } from '../device/query/query.service'
 import type { TaskResultService } from '../task/task-result.service'
 
 import { commandList } from './tools/command/list'
@@ -47,6 +46,7 @@ import { gitDiff } from './tools/git/worktree/diff'
 import { gitLsFiles } from './tools/git/worktree/ls-files'
 import { gitRestore } from './tools/git/worktree/restore'
 import { gitStatus } from './tools/git/worktree/status'
+import type { McpToolContext } from './tools/register'
 import { register } from './tools/register'
 import { taskReportResult } from './tools/task/report-result'
 import { workspaceList } from './tools/workspace/list'
@@ -54,15 +54,15 @@ import { workspaceList } from './tools/workspace/list'
 /** 为当前用户与客户端注册工具，保留领取文件地址时的签发授权复查。 */
 export function registerMcpTools(
   server: McpServer,
-  hub: DeviceHub,
-  store: Store,
+  services: Pick<McpToolContext, 'rpc' | 'connections' | 'transfers'>,
+  deviceQuery: DeviceQueryService,
   userId: string,
   clientId: string,
   authorizeTransfer: () => Promise<void>,
   resource: Resource,
   taskResults: TaskResultService,
 ) {
-  const context = { hub, store, userId, clientId, authorizeTransfer, taskResults }
+  const context = { ...services, deviceQuery, userId, clientId, authorizeTransfer, taskResults }
   const { name, uri, mimeType, description, path } = filePreviewResource
   server.registerResource(name, uri, { mimeType, description }, async () => ({
     contents: [{ uri, mimeType, text: resource.text(path) }],

@@ -14,12 +14,17 @@ import { WebSocket } from 'ws'
 import { McpToolOutputs, RPC_MESSAGE_LIMIT_BYTES, type RpcRequest } from '@rcm/protocol'
 
 import { configureHttp } from '../src/http-bootstrap'
-import { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { Resource } from '../src/infrastructure/resource/resource'
-import { DeviceHub } from '../src/modules/device/device-hub'
+import { DeviceConnections } from '../src/modules/device/connection/registry'
+import { FileTransferService } from '../src/modules/device/file-transfer/file-transfer.service'
+import { DeviceQueryService } from '../src/modules/device/query/query.service'
+import { DeviceRpcService } from '../src/modules/device/rpc/rpc.service'
 import { McpController } from '../src/modules/mcp/mcp.controller'
 import { OAuthService } from '../src/modules/oauth/oauth.service'
 import { TaskResultService } from '../src/modules/task/task-result.service'
+
+import { createDeviceServices } from './fixtures/device-services'
 
 test('凭一次性地址分块传输原始字节，上传和下载领取时复查签发授权', async () => {
   const workspace = {
@@ -38,7 +43,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
   let accessQuery = 0
   const store = {
     db: { select: () => query },
-    one: jest
+    nextRow: jest
       .fn(
         async (): Promise<unknown> =>
           [
@@ -50,9 +55,9 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
       .mockResolvedValueOnce({ deviceId: device.id, revokedAt: null })
       .mockResolvedValueOnce(device)
       .mockResolvedValueOnce({ status: 'active' }),
-    logOperation: jest.fn().mockResolvedValue(undefined),
+    recordOperation: jest.fn().mockResolvedValue(undefined),
   }
-  const hub = new DeviceHub(store as unknown as Store)
+  const hub = createDeviceServices(store as unknown as DatabaseService)
   const tokenHash = 'test-token-hash'
   let revoked = false
   const tokenByHash = jest.fn(async (hash: string) => {
@@ -64,8 +69,10 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
       controllers: [McpController],
       providers: [
         Resource,
-        { provide: Store, useValue: store },
-        { provide: DeviceHub, useValue: hub },
+        { provide: DeviceQueryService, useValue: hub.deviceQuery },
+        { provide: DeviceConnections, useValue: hub.connections },
+        { provide: DeviceRpcService, useValue: hub.rpc },
+        { provide: FileTransferService, useValue: hub.transfers },
         { provide: TaskResultService, useValue: { report: jest.fn() } },
         {
           provide: OAuthService,
@@ -85,7 +92,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
   let restoreAttachmentFetch: (() => void) | undefined
   try {
     configureHttp(app)
-    hub.attach(app.getHttpServer())
+    hub.websocket.attach(app.getHttpServer())
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     process.env.PUBLIC_URL = base
@@ -305,7 +312,7 @@ test('凭一次性地址分块传输原始字节，上传和下载领取时复�
     expect(card.content).not.toContainEqual(expect.objectContaining({ type: 'image' }))
     expect(controlSizes).toHaveLength(3)
     expect(Math.max(...controlSizes)).toBeLessThan(4096)
-    expect(store.logOperation).toHaveBeenCalledTimes(3)
+    expect(store.recordOperation).toHaveBeenCalledTimes(3)
 
     // 宿主文件引用替身没有 Content-Length，MCP 调用完成时应已精确写入字节。
     const attachmentUrl = 'https://files.example.net/file-fixture?signature=test'

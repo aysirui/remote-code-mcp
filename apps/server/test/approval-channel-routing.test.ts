@@ -6,11 +6,10 @@ import { WebSocket } from 'ws'
 import type { ApprovalNotice } from '@rcm/protocol'
 
 import { env } from '../src/config/env'
-import {
-  ApprovalChannelService,
-  type ApprovalRecipient,
-} from '../src/modules/device/approval-channel.service'
-import { DeviceHub } from '../src/modules/device/device-hub'
+import type { ApprovalRecipient } from '../src/modules/notification/channels/bot/types'
+
+import { createBotServices } from './fixtures/device-services'
+import { createDeviceServices } from './fixtures/device-services'
 
 test.each([
   ['feishu', 'updated'],
@@ -19,16 +18,16 @@ test.each([
   ['wecom', 'accepted'],
   ['wecom', 'unavailable'],
 ] as const)('结算 %s（%s）使用统一更新，仅在不可更新时补发文字', async (channel, result) => {
-  const service = new ApprovalChannelService({} as never)
+  const service = createBotServices({} as never)
   const ref = { botId: channel, cardId: 'test-card', userId: 'test-user' }
   const cards = {
     send: jest.fn().mockResolvedValue(ref),
     update: jest.fn().mockResolvedValue(result),
   }
-  service['channels'].set(channel, { appId: 'test-app' })
+  service.registry.channels.set(channel, { appId: 'test-app' })
   const sendText = jest.fn().mockResolvedValue(undefined)
-  Object.assign(service, { manager: { cards, messages: { send: sendText } } })
-  jest.spyOn(service, 'isCurrent').mockResolvedValue(true)
+  Object.assign(service.registry, { manager: { cards, messages: { send: sendText } } })
+  jest.spyOn(service.bindings, 'isCurrent').mockResolvedValue(true)
   const recipient: ApprovalRecipient = {
     channel,
     userId: 'owner',
@@ -45,7 +44,7 @@ test.each([
     summary: '工作区：项目\n完整命令：node --version',
   }
   const answer = jest.fn(async () => true)
-  await service.deliver(recipient, notice, '测试电脑', answer)
+  await service.cards.deliver(recipient, notice, '测试电脑', answer)
   expect(cards.send).toHaveBeenCalledWith(
     { botId: channel, userId: recipient.platformUserId },
     expect.any(Object),
@@ -57,7 +56,7 @@ test.each([
   if (result === 'throws') cards.update.mockRejectedValue(new Error('平台故障'))
   const original = cards.send.mock.calls[0][1].body
   const update = jest.fn().mockResolvedValue('accepted')
-  await service['handleAction']({
+  await service.cards.handleAction({
     botId: channel,
     cardId: ref.cardId,
     actorId: 'other-user',
@@ -66,7 +65,7 @@ test.each([
   })
   expect(answer).not.toHaveBeenCalled()
   // SDK 允许群卡回调，但 RCM 审批业务只接受私发场景，即使点击者身份相同也拒绝群事件。
-  await service['handleAction']({
+  await service.cards.handleAction({
     botId: channel,
     cardId: ref.cardId,
     actorId: recipient.platformUserId,
@@ -75,7 +74,7 @@ test.each([
     conversation: { botId: channel, type: 'group', chatId: 'group-room' },
   })
   expect(answer).not.toHaveBeenCalled()
-  await service['handleAction']({
+  await service.cards.handleAction({
     botId: channel,
     cardId: ref.cardId,
     actorId: recipient.platformUserId,
@@ -83,7 +82,7 @@ test.each([
     update,
   })
   expect(answer).toHaveBeenCalledWith(true)
-  await service.close(ref, 'approved')
+  await service.cards.close(ref, 'approved')
   expect(cards.update).toHaveBeenCalledWith(ref, {
     title: '审批已通过',
     body: original,
@@ -123,15 +122,19 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
     ) => {
       if (recipient.channel === 'dingtalk') throw new Error('平台故障')
       answers.set(recipient.channel, decide)
-      return { cardId: recipient.channel }
+      return {
+        botId: recipient.channel,
+        userId: recipient.platformUserId,
+        cardId: recipient.channel,
+      }
     },
   )
   const close = jest.fn().mockResolvedValue(undefined)
   const query = { from: () => query, where: () => query, limit: () => query }
-  const hub = new DeviceHub(
+  const hub = createDeviceServices(
     {
       db: { select: () => query },
-      one: jest.fn().mockResolvedValue({
+      nextRow: jest.fn().mockResolvedValue({
         id: 'device',
         deviceId: 'device',
         localFileReadPolicy: 'approval',
@@ -139,10 +142,10 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
         status: 'active',
         name: '办公室电脑',
       }),
-      logOperation: jest.fn().mockResolvedValue(undefined),
+      recordOperation: jest.fn().mockResolvedValue(undefined),
     } as never,
     undefined,
-    { recipients, isCurrent, deliver, close } as unknown as ApprovalChannelService,
+    { recipients, isCurrent, deliver, close },
   )
   const socket = new EventEmitter() as WebSocket
   Object.defineProperty(socket, 'readyState', { value: WebSocket.OPEN })
@@ -154,10 +157,10 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
   )
   socket.send = send
   const other = new EventEmitter() as WebSocket
-  hub['accept'](socket, 'device')
-  hub['accept'](other, 'other-device')
+  hub.websocket['accept'](socket, 'device')
+  hub.websocket['accept'](other, 'other-device')
   try {
-    const completion = hub.execute('owner', 'client', randomUUID(), 'file.read', {
+    const completion = hub.rpc.execute('owner', 'client', randomUUID(), 'file.read', {
       path: 'demo.txt',
     })
     await new Promise<void>((resolve) => setImmediate(resolve))
@@ -208,8 +211,14 @@ test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同�
     )
     await expect(decision).resolves.toBe(true)
     await expect(completion).resolves.toBe('ok')
-    expect(close).toHaveBeenCalledWith({ cardId: 'feishu' }, 'approved')
-    expect(close).toHaveBeenCalledWith({ cardId: 'wecom' }, 'approved')
+    expect(close).toHaveBeenCalledWith(
+      { botId: 'feishu', userId: binding.platformUserId, cardId: 'feishu' },
+      'approved',
+    )
+    expect(close).toHaveBeenCalledWith(
+      { botId: 'wecom', userId: binding.platformUserId, cardId: 'wecom' },
+      'approved',
+    )
     expect(close).toHaveBeenCalledTimes(2)
   } finally {
     socket.emit('close')
@@ -222,14 +231,14 @@ test('未配置机器人时不访问绑定表、不返回渠道也不启动适�
   jest.spyOn(env, 'wecomApproval', 'get').mockReturnValue(undefined)
   jest.spyOn(env, 'dingtalkApproval', 'get').mockReturnValue(undefined)
   const store = { db: { select: jest.fn() } }
-  const service = new ApprovalChannelService(store as never)
+  const service = createBotServices(store as never)
   try {
-    service.onApplicationBootstrap()
-    await expect(service.status('owner')).resolves.toEqual([])
-    await expect(service.recipients('owner')).resolves.toEqual([])
+    service.lifecycle.onApplicationBootstrap()
+    await expect(service.bindings.status('owner')).resolves.toEqual([])
+    await expect(service.bindings.recipients('owner')).resolves.toEqual([])
     expect(store.db.select).not.toHaveBeenCalled()
   } finally {
-    await service.onApplicationShutdown()
+    await service.lifecycle.onApplicationShutdown()
     jest.restoreAllMocks()
   }
 })
@@ -237,15 +246,15 @@ test('未配置机器人时不访问绑定表、不返回渠道也不启动适�
 test.each(['feishu', 'wecom', 'dingtalk'] as const)(
   '%s 自动执行结果无审批按钮、展示完整命令；原审批卡可更新',
   async (channel) => {
-    const service = new ApprovalChannelService({} as never)
+    const service = createBotServices({} as never)
     const ref = { botId: channel, cardId: 'test-card', userId: 'test-user' }
     const cards = {
       send: jest.fn().mockResolvedValue(ref),
       update: jest.fn().mockResolvedValue('updated'),
     }
     const sendText = jest.fn().mockResolvedValue(undefined)
-    Object.assign(service, { manager: { cards, messages: { send: sendText } } })
-    const current = jest.spyOn(service, 'isCurrent').mockResolvedValue(true)
+    Object.assign(service.registry, { manager: { cards, messages: { send: sendText } } })
+    const current = jest.spyOn(service.bindings, 'isCurrent').mockResolvedValue(true)
     const recipient: ApprovalRecipient = {
       channel,
       userId: 'owner',
@@ -264,7 +273,7 @@ test.each(['feishu', 'wecom', 'dingtalk'] as const)(
       durationMs: 10,
       mode: 'automatic' as const,
     }
-    await service.notifyCommandResult(recipient, notice)
+    await service.results.notifyCommandResult(recipient, notice)
     expect(cards.send).toHaveBeenCalledWith(
       { botId: channel, userId: 'test-user' },
       expect.objectContaining({
@@ -276,17 +285,17 @@ test.each(['feishu', 'wecom', 'dingtalk'] as const)(
     expect(JSON.stringify(cards.send.mock.calls)).toContain(
       '完整命令：node --version --token example-value',
     )
-    await service.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
+    await service.results.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
     expect(cards.update).toHaveBeenCalledWith(
       ref,
       expect.objectContaining({ buttons: [], body: expect.stringContaining('人工审批') }),
     )
     expect(cards.send).toHaveBeenCalledTimes(1)
     cards.update.mockResolvedValue('unavailable')
-    await service.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
+    await service.results.notifyCommandResult(recipient, { ...notice, mode: 'approved' }, ref)
     expect(sendText).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('退出码：0'))
     cards.send.mockRejectedValue(Error('card unavailable'))
-    await service.notifyCommandResult(recipient, {
+    await service.results.notifyCommandResult(recipient, {
       ...notice,
       status: 'blocked',
       errorCode: 'COMMAND_SAFETY_DENIED',
@@ -297,7 +306,7 @@ test.each(['feishu', 'wecom', 'dingtalk'] as const)(
       expect.stringContaining('RCM 安全拦截'),
     )
     current.mockResolvedValue(false)
-    await service.notifyCommandResult(recipient, notice)
+    await service.results.notifyCommandResult(recipient, notice)
     expect(cards.send).toHaveBeenCalledTimes(2)
   },
 )
@@ -320,10 +329,10 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
     close: jest.fn(),
   }
   const query = { from: () => query, where: () => query, limit: () => query }
-  const hub = new DeviceHub(
+  const hub = createDeviceServices(
     {
       db: { select: () => query },
-      one: jest.fn().mockResolvedValue({
+      nextRow: jest.fn().mockResolvedValue({
         id: 'device',
         deviceId: 'device',
         localFileWritePolicy: 'approval',
@@ -332,10 +341,10 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
         status: 'active',
         name: '项目',
       }),
-      logOperation: jest.fn().mockResolvedValue(undefined),
+      recordOperation: jest.fn().mockResolvedValue(undefined),
     } as never,
     undefined,
-    channels as unknown as ApprovalChannelService,
+    channels,
   )
   const socket = new EventEmitter() as WebSocket
   Object.defineProperty(socket, 'readyState', { value: WebSocket.OPEN })
@@ -346,9 +355,9 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
     },
   )
   socket.send = send
-  hub['accept'](socket, 'device')
+  hub.websocket['accept'](socket, 'device')
   try {
-    const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+    const completion = hub.rpc.execute('owner', 'client', randomUUID(), 'command.run', {
       executable: 'node',
       args: ['--version'],
     })
@@ -380,7 +389,7 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
       const success = errorCode === undefined
       const before = notifyCommandResult.mock.calls.length
       const index = send.mock.calls.length
-      const completion = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+      const completion = hub.rpc.execute('owner', 'client', randomUUID(), 'command.run', {
         command: 'test',
       })
       const settled = success
@@ -417,13 +426,13 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
           undefined,
         )
     }
-    expect(JSON.stringify((hub.store.logOperation as jest.Mock).mock.calls)).not.toContain(
+    expect(JSON.stringify((hub.audit.record as jest.Mock).mock.calls)).not.toContain(
       'example-value',
     )
     const beforeBlocked = notifyCommandResult.mock.calls.length
     const blockedIndex = send.mock.calls.length
     notifyCommandResult.mockRejectedValueOnce(Error('bot unavailable'))
-    const blocked = hub.execute('owner', 'client', randomUUID(), 'command.run', {
+    const blocked = hub.rpc.execute('owner', 'client', randomUUID(), 'command.run', {
       executable: 'rm',
       args: ['--version'],
     })
@@ -448,7 +457,7 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
     )
     const payload = { message: '仅通知使用的提交说明' }
     const commitIndex = send.mock.calls.length
-    const commit = hub.execute('owner', 'client', randomUUID(), 'git.commit', payload)
+    const commit = hub.rpc.execute('owner', 'client', randomUUID(), 'git.commit', payload)
     await new Promise<void>((resolve) => setImmediate(resolve))
     const requestForCommit = JSON.parse(String(send.mock.calls[commitIndex][0]))
     const receipt = { branch: 'main', hash: 'a'.repeat(40) }
@@ -463,7 +472,7 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
     socket.emit('message', JSON.stringify(gitResponse))
     await expect(commit).resolves.toMatchObject({ committed: ['sample.txt'] })
     expect(notifyGitResult).not.toHaveBeenCalled()
-    expect(JSON.stringify((hub.store.logOperation as jest.Mock).mock.calls)).not.toContain(
+    expect(JSON.stringify((hub.audit.record as jest.Mock).mock.calls)).not.toContain(
       payload.message,
     )
   } finally {

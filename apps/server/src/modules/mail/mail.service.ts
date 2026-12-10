@@ -4,7 +4,13 @@ import nodemailer from 'nodemailer'
 
 import { env } from '../../config/env'
 
-/** 复用 SMTP 发送器，不记录密码、邮件正文或激活链接。 */
+/**
+ * 业务用途：邮件投递服务，为账号激活流程提供邮件发送能力。
+ *
+ * 主要职责：复用 SMTP 发送器投递激活邮件，并管理发送器生命周期。
+ * 职责边界：账号激活、令牌生成和状态更新由认证领域负责，不在本服务实现。
+ * 安全约束：不记录 SMTP 密码、邮件正文或激活链接。
+ */
 @Injectable()
 export class MailService implements OnModuleDestroy {
   private transporter?: ReturnType<typeof nodemailer.createTransport>

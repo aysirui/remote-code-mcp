@@ -2,11 +2,11 @@ import { MySqlDialect } from 'drizzle-orm/mysql-core'
 
 import { McpToolInputs, McpToolOutputs } from '@rcm/protocol'
 
-import {
-  ApprovalChannelService,
-  type ApprovalRecipient,
-} from '../src/modules/device/approval-channel.service'
+import type { ApprovalRecipient } from '../src/modules/notification/channels/bot/types'
+import { TaskResultRepository } from '../src/modules/task/task-result.repository'
 import { TaskResultService } from '../src/modules/task/task-result.service'
+
+import { createBotServices } from './fixtures/device-services'
 
 const report = McpToolInputs['task.report_result'].parse({
   workspaceIds: ['workspace-b', 'workspace-a'],
@@ -44,9 +44,10 @@ function fixture(native = false) {
   const notifyTaskResult = jest.fn().mockResolvedValue(true)
   const task = jest.fn().mockResolvedValue({ channel: 'runtime:device', status: 'sent' })
   const service = new TaskResultService(
-    store as never,
-    { recipients, notifyTaskResult } as never,
-    native ? ({ notifications: { task } } as never) : undefined,
+    new TaskResultRepository(store as never),
+    { recipients } as never,
+    { notifyTaskResult } as never,
+    native ? ({ task } as never) : undefined,
   )
   return { service, rows, where, innerJoin, store, recipients, notifyTaskResult, task }
 }
@@ -205,21 +206,21 @@ test('限频按账号而非客户端，超长报告不截断验收项', async ()
 })
 
 test('任务通知只发给仍有效的个人绑定，普通文本无审批动作', async () => {
-  const service = new ApprovalChannelService({} as never)
+  const service = createBotServices({} as never)
   const send = jest.fn().mockResolvedValue(undefined)
-  Object.assign(service, {
+  Object.assign(service.registry, {
     manager: { get: () => ({ isConnected: () => true }), messages: { send } },
   })
   const current = jest
-    .spyOn(service, 'isCurrent')
+    .spyOn(service.bindings, 'isCurrent')
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true)
   expect(
-    await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
+    await service.results.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
   ).toBe(false)
   expect(send).not.toHaveBeenCalled()
   expect(
-    await service.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
+    await service.results.notifyTaskResult(recipient('dingtalk'), 'RCM 任务结果通知', '结果摘要'),
   ).toBe(true)
   expect(send).toHaveBeenCalledWith(
     { botId: 'dingtalk', userId: 'private-user' },

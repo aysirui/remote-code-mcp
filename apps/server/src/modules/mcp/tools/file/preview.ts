@@ -29,13 +29,13 @@ const outputSchema = McpToolOutputs['file.preview']
  */
 async function previewFile(
   { workspaceId, path: relative }: z.output<typeof inputSchema>,
-  { hub, userId, clientId }: McpToolContext,
+  { rpc, transfers, userId, clientId }: McpToolContext,
   signal: AbortSignal,
 ) {
-  const settings = await hub.runtimeSettings(userId, workspaceId, 'file.read')
-  const preview = await hub.files.readPreview(
+  const settings = await rpc.runtimeSettings(userId, workspaceId, 'file.read')
+  const preview = await transfers.readPreview(
     (transfer) =>
-      hub.execute(
+      rpc.execute(
         userId,
         clientId,
         workspaceId,

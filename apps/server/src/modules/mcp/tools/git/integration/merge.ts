@@ -8,7 +8,7 @@ export const gitMerge = {
   inputSchema: McpToolInputs['git.merge'],
   outputSchema: McpToolOutputs['git.merge'],
   readOnly: McpToolDefinitions['git.merge'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.merge', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.merge', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.merge'], unknown>

@@ -1,32 +1,32 @@
 import { Injectable } from '@nestjs/common'
 
-import { and, count, desc, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 
-import { operationOutcome, rpcErrorCategory, type RuntimeSettings } from '@rcm/protocol'
+import type { RuntimeSettings } from '@rcm/protocol'
 
+import { DatabaseService } from '../../infrastructure/database/database.service'
 import * as S from '../../infrastructure/database/schema'
-import { Store } from '../../infrastructure/database/store'
 
 /** Account 数据访问层：所有查询必须以当前认证用户 ID 为过滤条件。 */
 @Injectable()
 export class AccountRepository {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly database: DatabaseService) {}
 
   /** 查询当前用户和指定工作区的运行配置。 */
   async settings(userId: string, workspaceId?: string) {
-    const user = await this.store.one(
-      this.store.db
+    const user = (
+      await this.database.db
         .select({ settings: S.users.settings })
         .from(S.users)
-        .where(eq(S.users.id, userId)),
-    )
+        .where(eq(S.users.id, userId))
+    )[0]
     const workspace = workspaceId
-      ? await this.store.one(
-          this.store.db
+      ? (
+          await this.database.db
             .select({ settings: S.workspaces.settings })
             .from(S.workspaces)
-            .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId))),
-        )
+            .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId)))
+        )[0]
       : undefined
     if (!user || (workspaceId && !workspace)) return undefined
     return { user: user.settings, workspace: workspace?.settings }
@@ -35,35 +35,35 @@ export class AccountRepository {
   /** 替换当前账号或其工作区的覆盖项，空对象恢复继承。 */
   async saveSettings(userId: string, settings: Partial<RuntimeSettings>, workspaceId?: string) {
     if (workspaceId) {
-      await this.store.db
+      await this.database.db
         .update(S.workspaces)
         .set({ settings })
         .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId)))
     } else {
-      await this.store.db.update(S.users).set({ settings }).where(eq(S.users.id, userId))
+      await this.database.db.update(S.users).set({ settings }).where(eq(S.users.id, userId))
     }
   }
 
   /** 按用户 ID 查询设备，不允许跨用户枚举。 */
   async devices(userId: string) {
-    return this.store.db.select().from(S.devices).where(eq(S.devices.userId, userId))
+    return this.database.db.select().from(S.devices).where(eq(S.devices.userId, userId))
   }
 
   /** 仅查询同步的工作区权限元数据，不读取 Runtime 私有绝对路径。 */
   async workspaces(userId: string) {
-    return this.store.db.select().from(S.workspaces).where(eq(S.workspaces.userId, userId))
+    return this.database.db.select().from(S.workspaces).where(eq(S.workspaces.userId, userId))
   }
   /** 持久撤销当前用户的工作区授权，墓碑与删除在同一事务提交。 */
   async revokeWorkspace(userId: string, workspaceId: string) {
     // 设备定位放在事务外，避免 MySQL REPEATABLE READ 提前创建一致性快照。
     // 事务内部首先锁设备，再用当前读重新校验工作区归属。
-    const candidates = await this.store.db
+    const candidates = await this.database.db
       .select({ deviceId: S.workspaces.deviceId })
       .from(S.workspaces)
       .where(and(eq(S.workspaces.id, workspaceId), eq(S.workspaces.userId, userId)))
       .limit(1)
     if (!candidates[0]) return false
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       // 用户 -> 设备 -> 工作区的锁顺序与 hello、账号禁用保持一致。
       const users = await tx
         .select({ id: S.users.id })
@@ -101,7 +101,7 @@ export class AccountRepository {
 
   /** 按用户和设备双重条件修改设备名称。 */
   async saveDeviceNotification(userId: string, deviceId: string, enabled: boolean) {
-    await this.store.db
+    await this.database.db
       .update(S.devices)
       .set({ notificationEnabled: enabled })
       .where(
@@ -114,7 +114,7 @@ export class AccountRepository {
   }
 
   async renameDevice(userId: string, deviceId: string, name: string) {
-    await this.store.db
+    await this.database.db
       .update(S.devices)
       .set({ name })
       .where(and(eq(S.devices.id, deviceId), eq(S.devices.userId, userId)))
@@ -122,18 +122,18 @@ export class AccountRepository {
 
   /** 只允许查找当前用户自己的设备。 */
   async ownedDevice(userId: string, deviceId: string) {
-    return this.store.one(
-      this.store.db
+    return (
+      await this.database.db
         .select()
         .from(S.devices)
         .where(and(eq(S.devices.id, deviceId), eq(S.devices.userId, userId)))
-        .limit(1),
-    )
+        .limit(1)
+    )[0]
   }
 
   /** 事务内再次校验设备归属，原子撤销设备及其凭据，防止检查与写入之间的竞态。 */
   async revokeDevice(userId: string, deviceId: string) {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       // 与 hello 统一先锁用户再锁设备，避免并发禁用账号时出现反向等待。
       const users = await tx
         .select({ id: S.users.id })
@@ -164,7 +164,7 @@ export class AccountRepository {
 
   /** 仅返回未撤销的当前用户 OAuth 授权。 */
   async oauthGrants(userId: string) {
-    return this.store.db
+    return this.database.db
       .select({
         id: S.oauthGrants.id,
         clientId: S.oauthGrants.clientId,
@@ -180,7 +180,7 @@ export class AccountRepository {
 
   /** 锁定当前用户授权并原子撤销 Grant、Access 与 Refresh，未找到时不写入。 */
   async revokeOauth(userId: string, clientId: string) {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       const grants = await tx
         .select({ id: S.oauthGrants.id })
         .from(S.oauthGrants)
@@ -201,32 +201,5 @@ export class AccountRepository {
       await tx.update(S.oauthGrants).set({ revokedAt }).where(eq(S.oauthGrants.id, grant.id))
       return true
     })
-  }
-
-  /** 读取当前用户操作日志；未传分页时保留原有数组响应。 */
-  async operationLogs(userId: string, paging?: { page: number; pageSize: number; offset: number }) {
-    const filter = eq(S.operationLogs.userId, userId)
-    const query = this.store.db
-      .select()
-      .from(S.operationLogs)
-      .where(filter)
-      .orderBy(desc(S.operationLogs.createdAt), desc(S.operationLogs.id))
-    // 共享协议定义结果语义，数据库继续只保存原有执行状态及脱敏结果码。
-    const present = (row: typeof S.operationLogs.$inferSelect) => ({
-      ...row,
-      outcome: operationOutcome(row.status === 'success' ? 'success' : 'failed', row.errorCode),
-      errorCategory: row.status === 'failed' ? rpcErrorCategory(row.errorCode) : null,
-    })
-    if (!paging) return (await query.limit(100)).map(present)
-    const [items, totals] = await Promise.all([
-      query.limit(paging.pageSize).offset(paging.offset),
-      this.store.db.select({ total: count() }).from(S.operationLogs).where(filter),
-    ])
-    return {
-      items: items.map(present),
-      total: Number(totals[0].total),
-      page: paging.page,
-      pageSize: paging.pageSize,
-    }
   }
 }

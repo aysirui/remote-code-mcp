@@ -8,7 +8,7 @@ export const gitStashPop = {
   inputSchema: McpToolInputs['git.stash_pop'],
   outputSchema: McpToolOutputs['git.stash_pop'],
   readOnly: McpToolDefinitions['git.stash_pop'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.stash_pop', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.stash_pop', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.stash_pop'], unknown>

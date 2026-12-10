@@ -1,15 +1,19 @@
 import type { Request } from 'express'
 
 import { parsePagination } from '../src/common/pagination'
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { AccountController } from '../src/modules/account/account.controller'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
 import { AdminController } from '../src/modules/admin/admin.controller'
 import { AdminRepository } from '../src/modules/admin/admin.repository'
 import { AdminService } from '../src/modules/admin/admin.service'
+import { OperationAuditRepository } from '../src/modules/audit/operation/operation.repository'
+import { OperationAuditService } from '../src/modules/audit/operation/operation.service'
+import { SecurityAuditRepository } from '../src/modules/audit/security/security.repository'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
 import type { Identity } from '../src/modules/core/identity'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 test('分页参数保持旧客户端兼容并限制查询大小', () => {
   expect(parsePagination({})).toBeUndefined()
@@ -62,9 +66,11 @@ test('个人记录分页的数据和总数查询都必须限制为当前用户',
   const controller = new AccountController(
     identity as unknown as Identity,
     new AccountService(
-      store as unknown as Store,
-      {} as DeviceHub,
-      new AccountRepository(store as unknown as Store),
+      new SecurityAuditService(new SecurityAuditRepository(store as unknown as DatabaseService)),
+      {} as DeviceConnections,
+      new AccountRepository(store as unknown as DatabaseService),
+      {} as never,
+      new OperationAuditService(new OperationAuditRepository(store as unknown as DatabaseService)),
     ),
     {} as never,
   )
@@ -86,9 +92,9 @@ test('管理用户和审计分页保留管理员鉴权及稳定排序', async ()
     const controller = new AdminController(
       identity as unknown as Identity,
       new AdminService(
-        store as unknown as Store,
-        {} as DeviceHub,
-        new AdminRepository(store as unknown as Store),
+        new SecurityAuditService(new SecurityAuditRepository(store as unknown as DatabaseService)),
+        {} as DeviceConnections,
+        new AdminRepository(store as unknown as DatabaseService),
       ),
     )
     await expect(
@@ -110,9 +116,9 @@ test('平台设备分页附带在线状态，旧请求仍返回数组', async ()
   const controller = new AdminController(
     identity as unknown as Identity,
     new AdminService(
-      store as unknown as Store,
-      hub as unknown as DeviceHub,
-      new AdminRepository(store as unknown as Store),
+      new SecurityAuditService(new SecurityAuditRepository(store as unknown as DatabaseService)),
+      hub as unknown as DeviceConnections,
+      new AdminRepository(store as unknown as DatabaseService),
     ),
   )
   await expect(
@@ -129,9 +135,9 @@ test('分页接口鉴权失败时不会读取数据库', async () => {
   const controller = new AdminController(
     identity as unknown as Identity,
     new AdminService(
-      store as unknown as Store,
-      {} as DeviceHub,
-      new AdminRepository(store as unknown as Store),
+      new SecurityAuditService(new SecurityAuditRepository(store as unknown as DatabaseService)),
+      {} as DeviceConnections,
+      new AdminRepository(store as unknown as DatabaseService),
     ),
   )
   await expect(controller.users({ query: { page: '1' } } as unknown as Request)).rejects.toThrow(

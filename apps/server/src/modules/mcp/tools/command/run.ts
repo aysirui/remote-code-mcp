@@ -9,9 +9,9 @@ export const commandRun = {
   inputSchema: McpToolInputs['command.run'],
   outputSchema: McpToolOutputs['command.run'],
   readOnly: McpToolDefinitions['command.run'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
     // 校验两种命令参数的互斥关系，并补齐临时命令的默认参数。
-    return hub.execute(
+    return rpc.execute(
       userId,
       clientId,
       workspaceId,

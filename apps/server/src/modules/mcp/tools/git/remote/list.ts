@@ -8,7 +8,7 @@ export const gitRemoteList = {
   inputSchema: McpToolInputs['git.remote_list'],
   outputSchema: McpToolOutputs['git.remote_list'],
   readOnly: McpToolDefinitions['git.remote_list'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.remote_list', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.remote_list', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.remote_list'], unknown>

@@ -9,7 +9,7 @@ export const fileMove = {
   inputSchema: McpToolInputs['file.move'],
   outputSchema: McpToolOutputs['file.move'],
   readOnly: McpToolDefinitions['file.move'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'file.move', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'file.move', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['file.move'], unknown>

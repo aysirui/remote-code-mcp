@@ -8,7 +8,7 @@ export const gitTagCreate = {
   inputSchema: McpToolInputs['git.tag_create'],
   outputSchema: McpToolOutputs['git.tag_create'],
   readOnly: McpToolDefinitions['git.tag_create'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.tag_create', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.tag_create', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.tag_create'], unknown>

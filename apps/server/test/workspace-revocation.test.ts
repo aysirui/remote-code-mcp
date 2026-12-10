@@ -1,9 +1,10 @@
 import { NotFoundException } from '@nestjs/common'
 
-import type { Store } from '../src/infrastructure/database/store'
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 /** 工作区撤销墓碑与原授权删除必须位于同一事务。 */
 function setup(found: boolean, failInsert = false) {
@@ -35,7 +36,9 @@ function setup(found: boolean, failInsert = false) {
     events.push('commit')
     return result
   })
-  const repository = new AccountRepository({ db: { transaction, select } } as unknown as Store)
+  const repository = new AccountRepository({
+    db: { transaction, select },
+  } as unknown as DatabaseService)
   return { repository, events, forUpdate, tx, transaction }
 }
 
@@ -69,30 +72,34 @@ test.each([false, new Error('database unavailable')])(
         return result
       }),
     }
-    const store = { securityAudit: jest.fn() }
+    const store = { record: jest.fn() }
     const service = new AccountService(
-      store as unknown as Store,
-      {} as DeviceHub,
+      store as unknown as SecurityAuditService,
+      {} as DeviceConnections,
       repository as unknown as AccountRepository,
+      {} as never,
+      {} as never,
     )
     await expect(service.revokeWorkspace('owner', 'ws-1')).rejects.toThrow(
       result === false ? NotFoundException : 'database unavailable',
     )
-    expect(store.securityAudit).not.toHaveBeenCalled()
+    expect(store.record).not.toHaveBeenCalled()
   },
 )
 
 test('成功撤销只记录结构化审计，不传输本地路径', async () => {
   const repository = { revokeWorkspace: jest.fn(async () => true) }
-  const store = { securityAudit: jest.fn(async () => undefined) }
+  const store = { record: jest.fn(async () => undefined) }
   const service = new AccountService(
-    store as unknown as Store,
-    {} as DeviceHub,
+    store as unknown as SecurityAuditService,
+    {} as DeviceConnections,
     repository as unknown as AccountRepository,
+    {} as never,
+    {} as never,
   )
   await expect(service.revokeWorkspace('owner', 'ws-1')).resolves.toEqual({ ok: true })
   expect(repository.revokeWorkspace).toHaveBeenCalledWith('owner', 'ws-1')
-  expect(store.securityAudit).toHaveBeenCalledWith(
+  expect(store.record).toHaveBeenCalledWith(
     expect.objectContaining({
       actorId: 'owner',
       resourceId: 'ws-1',

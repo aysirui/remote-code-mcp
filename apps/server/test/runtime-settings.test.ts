@@ -9,10 +9,10 @@ import {
   RuntimeSettingsOverrideSchema,
 } from '@rcm/protocol'
 
-import type { Store } from '../src/infrastructure/database/store'
 import type { AccountRepository } from '../src/modules/account/account.repository'
 import { AccountService } from '../src/modules/account/account.service'
-import type { DeviceHub } from '../src/modules/device/device-hub'
+import { SecurityAuditService } from '../src/modules/audit/security/security.service'
+import type { DeviceConnections } from '../src/modules/device/connection/registry'
 
 test('配置继承按系统、用户、工作区逐项覆盖，且不修改系统默认值', () => {
   const settings = resolveRuntimeSettings(
@@ -43,11 +43,13 @@ test('工作区配置仅允许所属用户修改，非法配置不持久化或�
     ),
     saveSettings: jest.fn(),
   }
-  const store = { securityAudit: jest.fn() }
+  const store = { record: jest.fn() }
   const service = new AccountService(
-    store as unknown as Store,
-    {} as DeviceHub,
+    store as unknown as SecurityAuditService,
+    {} as DeviceConnections,
     repository as unknown as AccountRepository,
+    {} as never,
+    {} as never,
   )
   await expect(service.settings('owner', 'workspace')).resolves.toMatchObject({
     inherited: { commandTimeoutMs: 120_000 },
@@ -59,10 +61,10 @@ test('工作区配置仅允许所属用户修改，非法配置不持久化或�
     BadRequestException,
   )
   expect(repository.saveSettings).not.toHaveBeenCalled()
-  expect(store.securityAudit).not.toHaveBeenCalled()
+  expect(store.record).not.toHaveBeenCalled()
   await service.saveSettings('owner', {}, 'workspace')
   expect(repository.saveSettings).toHaveBeenCalledWith('owner', {}, 'workspace')
-  expect(store.securityAudit).toHaveBeenCalledWith(
+  expect(store.record).toHaveBeenCalledWith(
     expect.objectContaining({
       actorId: 'owner',
       resourceId: 'workspace',

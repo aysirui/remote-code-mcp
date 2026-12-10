@@ -8,7 +8,7 @@ export const gitRevert = {
   inputSchema: McpToolInputs['git.revert'],
   outputSchema: McpToolOutputs['git.revert'],
   readOnly: McpToolDefinitions['git.revert'].readOnly,
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'git.revert', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'git.revert', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['git.revert'], unknown>

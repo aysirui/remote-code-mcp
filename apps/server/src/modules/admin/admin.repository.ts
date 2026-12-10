@@ -2,17 +2,17 @@ import { Injectable } from '@nestjs/common'
 
 import { count, desc, eq } from 'drizzle-orm'
 
+import { DatabaseService } from '../../infrastructure/database/database.service'
 import * as S from '../../infrastructure/database/schema'
-import { Store } from '../../infrastructure/database/store'
 
 /** 管理后台数据访问层：仅供完成管理员身份校验的业务服务调用。 */
 @Injectable()
 export class AdminRepository {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly database: DatabaseService) {}
 
   /** 查询用户摘要，避免返回密码摘要等敏感字段。 */
   async users(paging?: { page: number; pageSize: number; offset: number }) {
-    const query = this.store.db
+    const query = this.database.db
       .select({
         id: S.users.id,
         email: S.users.email,
@@ -25,35 +25,21 @@ export class AdminRepository {
     if (!paging) return query.limit(500)
     const [items, totals] = await Promise.all([
       query.limit(paging.pageSize).offset(paging.offset),
-      this.store.db.select({ total: count() }).from(S.users),
+      this.database.db.select({ total: count() }).from(S.users),
     ])
     return { items, total: Number(totals[0].total), page: paging.page, pageSize: paging.pageSize }
   }
 
   /** 读取设备元数据，在线状态由业务服务实时补充。 */
   async devices(paging?: { page: number; pageSize: number; offset: number }) {
-    const query = this.store.db
+    const query = this.database.db
       .select()
       .from(S.devices)
       .orderBy(desc(S.devices.lastSeenAt), desc(S.devices.id))
     if (!paging) return query.limit(500)
     const [items, totals] = await Promise.all([
       query.limit(paging.pageSize).offset(paging.offset),
-      this.store.db.select({ total: count() }).from(S.devices),
-    ])
-    return { items, total: Number(totals[0].total), page: paging.page, pageSize: paging.pageSize }
-  }
-
-  /** 安全审计只查询结构化事件元数据，不读取工具参数和对话正文。 */
-  async securityAudits(paging?: { page: number; pageSize: number; offset: number }) {
-    const query = this.store.db
-      .select()
-      .from(S.securityAudits)
-      .orderBy(desc(S.securityAudits.createdAt), desc(S.securityAudits.id))
-    if (!paging) return query.limit(200)
-    const [items, totals] = await Promise.all([
-      query.limit(paging.pageSize).offset(paging.offset),
-      this.store.db.select({ total: count() }).from(S.securityAudits),
+      this.database.db.select({ total: count() }).from(S.devices),
     ])
     return { items, total: Number(totals[0].total), page: paging.page, pageSize: paging.pageSize }
   }
@@ -61,17 +47,15 @@ export class AdminRepository {
   /** 统计概览只获取标识字段，不查询用户敏感信息。 */
   async overview() {
     const [users, devices, workspaces] = await Promise.all([
-      this.store.db.select({ id: S.users.id }).from(S.users),
-      this.store.db.select({ id: S.devices.id }).from(S.devices),
-      this.store.db.select({ id: S.workspaces.id }).from(S.workspaces),
+      this.database.db.select({ id: S.users.id }).from(S.users),
+      this.database.db.select({ id: S.devices.id }).from(S.devices),
+      this.database.db.select({ id: S.workspaces.id }).from(S.workspaces),
     ])
     return { users, devices, workspaces }
   }
   /** 查询目标用户，供 Service 执行管理员角色层级校验。 */
   async userById(userId: string) {
-    return this.store.one(
-      this.store.db.select().from(S.users).where(eq(S.users.id, userId)).limit(1),
-    )
+    return (await this.database.db.select().from(S.users).where(eq(S.users.id, userId)).limit(1))[0]
   }
 
   /**
@@ -80,7 +64,7 @@ export class AdminRepository {
    * 仅返回待断连的设备 ID，网络副作用必须在事务提交后执行。
    */
   async updateUserStatus(userId: string, status: 'active' | 'disabled') {
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       await tx.update(S.users).set({ status }).where(eq(S.users.id, userId))
       if (status !== 'disabled') return [] as string[]
 
@@ -108,21 +92,21 @@ export class AdminRepository {
 
   /** 查询待撤销设备，未找到时交由 Service 返回 404。 */
   async deviceById(deviceId: string) {
-    return this.store.one(
-      this.store.db.select().from(S.devices).where(eq(S.devices.id, deviceId)).limit(1),
-    )
+    return (
+      await this.database.db.select().from(S.devices).where(eq(S.devices.id, deviceId)).limit(1)
+    )[0]
   }
 
   /** 原子撤销设备与全部设备令牌；事务提交后由 Service 断开实时连接。 */
   async revokeDevice(deviceId: string) {
     // 事务外仅定位归属；事务内按用户 -> 设备顺序加锁并再次验证。
-    const candidates = await this.store.db
+    const candidates = await this.database.db
       .select({ userId: S.devices.userId })
       .from(S.devices)
       .where(eq(S.devices.id, deviceId))
       .limit(1)
     if (!candidates[0]) return false
-    return this.store.db.transaction(async (tx) => {
+    return this.database.db.transaction(async (tx) => {
       const users = await tx
         .select({ id: S.users.id })
         .from(S.users)

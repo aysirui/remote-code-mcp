@@ -2,9 +2,10 @@ import { EventEmitter } from 'node:events'
 
 import { WebSocket } from 'ws'
 
+import type { DatabaseService } from '../src/infrastructure/database/database.service'
 import * as S from '../src/infrastructure/database/schema'
-import type { Store } from '../src/infrastructure/database/store'
-import { DeviceHub } from '../src/modules/device/device-hub'
+
+import { createDeviceServices } from './fixtures/device-services'
 
 /** 模拟连接消息与事务等待，不依赖真实设备或持久数据库。 */
 function setup() {
@@ -38,10 +39,9 @@ function setup() {
       return null
     }),
   }
-  const hub = new DeviceHub({
+  const hub = createDeviceServices({
     db,
-    one: async (value: Promise<unknown[]>) => (await value)[0],
-  } as unknown as Store)
+  } as unknown as DatabaseService)
   const socket = new EventEmitter() as WebSocket
   Object.defineProperty(socket, 'readyState', { value: WebSocket.OPEN })
   const send = jest.fn()
@@ -49,7 +49,7 @@ function setup() {
   socket.close = jest.fn()
   socket.ping = jest.fn()
   socket.terminate = jest.fn()
-  hub['accept'](socket, 'device-1')
+  hub.websocket['accept'](socket, 'device-1')
   const hello = (runtimeVersion: string) =>
     socket.emit(
       'message',
@@ -107,7 +107,7 @@ test('旧连接被替换：队列中尚未执行的 hello 被丢弃', async () =
     state.hello('first')
     await state.firstStarted
     state.hello('stale-second')
-    state.hub['accept'](replacement, 'device-1')
+    state.hub.websocket['accept'](replacement, 'device-1')
     expect(state.socket.close).toHaveBeenCalledWith(4001, 'Replaced')
     state.releaseFirst()
     await new Promise<void>((resolve) => setImmediate(resolve))
@@ -131,7 +131,7 @@ test('连接替换后旧连接消息不再触发任何数据库同步', async ()
   replacement.ping = jest.fn()
   replacement.terminate = jest.fn()
   try {
-    state.hub['accept'](replacement, 'device-1')
+    state.hub.websocket['accept'](replacement, 'device-1')
     state.hello('stale')
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(state.db.transaction).not.toHaveBeenCalled()
@@ -191,10 +191,9 @@ test('事务执行期间连接被替换：提交前抛错并回滚旧快照', as
       events.push('rollback')
     }
   })
-  const hub = new DeviceHub({
+  const hub = createDeviceServices({
     db: { select: jest.fn(makeQuery), transaction },
-    one: async (value: Promise<unknown[]>) => (await value)[0],
-  } as unknown as Store)
+  } as unknown as DatabaseService)
   const makeSocket = () => {
     const socket = new EventEmitter() as WebSocket
     Object.defineProperty(socket, 'readyState', { value: WebSocket.OPEN })
@@ -206,7 +205,7 @@ test('事务执行期间连接被替换：提交前抛错并回滚旧快照', as
   }
   const oldSocket = makeSocket()
   const newSocket = makeSocket()
-  hub['accept'](oldSocket, 'device-1')
+  hub.websocket['accept'](oldSocket, 'device-1')
   try {
     oldSocket.emit(
       'message',
@@ -232,7 +231,7 @@ test('事务执行期间连接被替换：提交前抛错并回滚旧快照', as
       ),
     )
     await writeStarted
-    hub['accept'](newSocket, 'device-1')
+    hub.websocket['accept'](newSocket, 'device-1')
     releaseWrite?.()
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(events).toEqual(['begin', 'rollback'])

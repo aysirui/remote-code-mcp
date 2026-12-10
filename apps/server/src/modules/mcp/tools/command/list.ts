@@ -9,7 +9,7 @@ export const commandList = {
   readOnly: McpToolDefinitions['command.list'].readOnly,
   inputSchema: McpToolInputs['command.list'],
   outputSchema: McpToolOutputs['command.list'],
-  execute({ workspaceId, ...payload }, { hub, userId, clientId }) {
-    return hub.execute(userId, clientId, workspaceId, 'command.list', payload)
+  execute({ workspaceId, ...payload }, { rpc, userId, clientId }) {
+    return rpc.execute(userId, clientId, workspaceId, 'command.list', payload)
   },
 } satisfies McpToolDefinition<(typeof McpToolInputs)['command.list'], unknown>

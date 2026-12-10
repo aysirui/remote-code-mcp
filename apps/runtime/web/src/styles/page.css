@@ -1,0 +1,151 @@
+/* Runtime 页面布局规范：页面只声明标题、描述、操作及业务内容。 */
+:root {
+  --runtime-space-xs: 4px;
+  --runtime-space-sm: 8px;
+  --runtime-space-md: 12px;
+  --runtime-space-lg: 16px;
+  --runtime-space-xl: 24px;
+  --runtime-page-padding: var(--runtime-space-xl);
+  --runtime-panel-padding: var(--runtime-space-xl);
+  --runtime-page-title-size: 22px;
+  --runtime-section-title-size: 16px;
+}
+
+.runtime-page,
+.runtime-page-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--runtime-space-lg);
+}
+
+.runtime-page {
+  gap: var(--runtime-space-xl);
+}
+
+.runtime-page-heading,
+.runtime-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--runtime-space-lg);
+  min-width: 0;
+}
+
+.runtime-page-heading {
+  min-height: calc(var(--runtime-page-title-size) * 1.4 + 4px + 13px * 1.6);
+}
+
+.runtime-heading-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.runtime-page-heading h1,
+.runtime-panel-heading h2 {
+  margin: 0;
+  color: var(--ui-ink);
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.runtime-page-heading h1 {
+  font-size: var(--runtime-page-title-size);
+}
+
+.runtime-panel-heading h2 {
+  font-size: var(--runtime-section-title-size);
+}
+
+.runtime-heading-copy p {
+  margin: var(--runtime-space-xs) 0 0;
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.runtime-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--runtime-space-sm);
+  min-width: 0;
+}
+
+.runtime-actions > .el-button,
+.runtime-actions > .el-button + .el-button {
+  margin: 0;
+}
+
+.runtime-panel {
+  min-width: 0;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  padding: var(--runtime-panel-padding);
+}
+
+.runtime-panel-heading {
+  margin-bottom: var(--runtime-space-lg);
+}
+
+.runtime-panel-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--runtime-space-lg);
+}
+
+.runtime-panel-body > p {
+  margin: 0;
+}
+
+.runtime-empty {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.runtime-field-hint {
+  margin: var(--runtime-space-xs) 0 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.65;
+  width: 100%;
+}
+
+.runtime-page .el-button--small {
+  font-size: 12px;
+}
+
+.runtime-page .el-form-item {
+  margin-bottom: var(--runtime-space-lg);
+}
+
+.runtime-page .el-form-item__label {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  :root {
+    --runtime-page-padding: var(--runtime-space-lg);
+    --runtime-panel-padding: var(--runtime-space-lg);
+    --runtime-page-title-size: 20px;
+  }
+  .runtime-page-heading,
+  .runtime-panel-heading {
+    flex-wrap: wrap;
+  }
+  .runtime-heading-copy {
+    flex-basis: 200px;
+  }
+  .runtime-page-actions,
+  .runtime-panel-heading > .runtime-actions {
+    margin-left: auto;
+  }
+}

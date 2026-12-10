@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { inject, onMounted, onUnmounted, ref } from 'vue'
 
+import RuntimePage from '../../components/RuntimePage.vue'
+import RuntimePanel from '../../components/RuntimePanel.vue'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
 
 const { status, writeApprovals, answerWriteApproval } = inject<RuntimeContext>('runtime')!
@@ -68,19 +70,14 @@ function formatBytes(bytes: number) {
 </script>
 
 <template>
-  <main class="approval-page">
-    <header class="approval-header">
-      <div class="approval-heading">
-        <div class="approval-eyebrow">RUNTIME SECURITY CENTER</div>
-        <h1>本地操作审批</h1>
-        <p>需要人工确认的请求集中在这里；操作遵循本地授权策略。</p>
-      </div>
-      <div class="approval-counter" :class="{ 'has-pending': writeApprovals.length }">
-        <span class="counter-number">{{ writeApprovals.length }}</span>
-        <span class="counter-label">待处理</span>
-      </div>
-    </header>
-
+  <RuntimePage
+    title="本地操作审批"
+    description="集中处理需要人工确认的请求，每次审批仅对当前操作有效。">
+    <template #actions>
+      <el-tag size="large" :type="writeApprovals.length ? 'warning' : 'info'" effect="plain">
+        待处理 {{ writeApprovals.length }} 项
+      </el-tag>
+    </template>
     <section class="connection-strip">
       <span class="connection-dot" :class="{ online: status.online }"></span>
       <div class="connection-copy">
@@ -90,16 +87,12 @@ function formatBytes(bytes: number) {
       <span class="connection-state">{{ status.online ? '设备在线' : '设备离线' }}</span>
     </section>
 
-    <div v-if="writeApprovals.length" class="approval-guidance">
-      <span class="guidance-icon">!</span>
-      <div>
-        <strong>请逐项核对请求内容</strong>
-        <p>
-          审批仅对当前这一次请求有效。请求将在 5 分钟后自动失效，切换服务器或断开连接也会取消审批。
-        </p>
-      </div>
-    </div>
-
+    <el-alert
+      v-if="writeApprovals.length"
+      type="warning"
+      :closable="false"
+      title="请逐项核对请求内容"
+      description="审批仅对当前这一次请求有效。请在请求有效期内处理，切换服务器或断开连接也会取消审批。" />
     <section v-if="writeApprovals.length" class="approval-list">
       <article v-for="approval in writeApprovals" :key="approval.id" class="approval-card">
         <div class="card-topline">
@@ -120,7 +113,7 @@ function formatBytes(bytes: number) {
               <span class="request-time">请求于 {{ formatTime(approval.createdAt) }}</span>
             </div>
           </div>
-          <span class="risk-pill">等待确认</span>
+          <el-tag size="small" type="warning" effect="plain">等待确认</el-tag>
         </div>
 
         <div class="workspace-block">
@@ -185,7 +178,7 @@ function formatBytes(bytes: number) {
 
         <footer class="approval-actions">
           <span class="expiry-note">{{ remaining(approval.expiresAt) }}</span>
-          <div class="action-buttons">
+          <div class="runtime-actions">
             <el-button
               plain
               :disabled="submitting.has(approval.id) || now >= approval.expiresAt"
@@ -204,86 +197,27 @@ function formatBytes(bytes: number) {
       </article>
     </section>
 
-    <section v-else class="empty-state">
-      <div class="empty-icon">✓</div>
-      <h2>当前没有待审批操作</h2>
-      <p>新的本地访问或修改请求到达时，会显示在这里。</p>
-    </section>
+    <RuntimePanel v-else class="runtime-empty">
+      <el-empty description="当前没有待审批操作">
+        <p class="muted empty-hint">新的本地访问或修改请求到达时，会显示在这里。</p>
+      </el-empty>
+    </RuntimePanel>
 
     <p class="privacy-note">
       启用渠道通知时，机器人会收到审批详情和需要提醒的执行结果。文件正文仅在 Runtime 查看。
     </p>
-  </main>
+  </RuntimePage>
 </template>
 
 <style scoped>
-.approval-page {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  color: #182230;
-}
-.approval-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 22px;
-}
-.approval-eyebrow {
-  margin-bottom: 8px;
-  color: #718096;
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 1.5px;
-}
-.approval-heading h1 {
-  margin: 0;
-  font-size: 25px;
-  line-height: 1.3;
-  font-weight: 730;
-  letter-spacing: -0.6px;
-}
-.approval-heading p {
-  margin: 7px 0 0;
-  color: #718096;
-  font-size: 13px;
-}
-.approval-counter {
-  display: flex;
-  min-width: 76px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 15px;
-  border: 1px solid #e6eaf0;
-  border-radius: 13px;
-  background: #fff;
-}
-.counter-number {
-  font-size: 25px;
-  line-height: 1.1;
-  font-weight: 750;
-  color: #64748b;
-  font-variant-numeric: tabular-nums;
-}
-.has-pending .counter-number {
-  color: #d97706;
-}
-.counter-label {
-  margin-top: 4px;
-  color: #8792a2;
-  font-size: 11px;
-}
 .connection-strip {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 12px 15px;
-  border: 1px solid #e8edf3;
-  border-radius: 12px;
-  background: #fff;
+  gap: 12px;
+  padding: 12px var(--runtime-panel-padding);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
 }
 .connection-dot {
   width: 8px;
@@ -301,7 +235,7 @@ function formatBytes(bytes: number) {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .connection-copy strong {
   font-size: 12px;
@@ -309,60 +243,27 @@ function formatBytes(bytes: number) {
 }
 .connection-copy span {
   overflow: hidden;
-  color: #8792a2;
-  font-size: 11px;
+  color: var(--ui-muted);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .connection-state {
-  color: #718096;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.approval-guidance {
-  display: flex;
-  gap: 11px;
-  margin: 17px 0;
-  padding: 13px 15px;
-  border: 1px solid #f3dfb5;
-  border-radius: 12px;
-  background: #fffaf0;
-}
-.guidance-icon {
-  display: flex;
-  width: 21px;
-  height: 21px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #f4dfb5;
-  color: #8a5700;
-  font-size: 13px;
-  font-weight: 800;
-}
-.approval-guidance strong {
-  color: #704b0b;
+  color: var(--ui-muted);
   font-size: 12px;
-}
-.approval-guidance p {
-  margin: 4px 0 0;
-  color: #8a7043;
-  font-size: 11px;
-  line-height: 1.6;
+  white-space: nowrap;
 }
 .approval-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .approval-card {
   overflow: hidden;
-  padding: 18px 19px 0;
-  border: 1px solid #e6eaf0;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 3px 12px rgb(22 34 51 / 3%);
+  padding: var(--runtime-panel-padding) var(--runtime-panel-padding) 0;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
 }
 .card-topline {
   display: flex;
@@ -374,7 +275,7 @@ function formatBytes(bytes: number) {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
 }
 .operation-symbol {
   display: flex;
@@ -383,7 +284,7 @@ function formatBytes(bytes: number) {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--ui-radius-card);
   background: #edf4ff;
   color: #3269bd;
   font-size: 17px;
@@ -391,23 +292,14 @@ function formatBytes(bytes: number) {
 }
 .operation-heading h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--runtime-section-title-size);
+  font-weight: 600;
 }
 .request-time {
   display: block;
   margin-top: 4px;
-  color: #98a2b1;
-  font-size: 10px;
-}
-.risk-pill {
-  padding: 5px 9px;
-  border-radius: 20px;
-  background: #f1f5f9;
-  color: #64748b;
-  font-size: 10px;
-  font-weight: 650;
-  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 .target-block .command-text {
   white-space: pre-wrap;
@@ -436,12 +328,12 @@ function formatBytes(bytes: number) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 7px 10px;
-  margin-top: 17px;
+  gap: 8px 12px;
+  margin-top: 16px;
 }
 .field-label {
-  color: #8a95a5;
-  font-size: 10px;
+  color: var(--ui-muted);
+  font-size: 12px;
   font-weight: 600;
 }
 .workspace-block strong {
@@ -450,29 +342,29 @@ function formatBytes(bytes: number) {
   font-weight: 650;
 }
 .workspace-id {
-  color: #a0a9b6;
-  font-size: 10px;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 .target-block {
   align-items: flex-start;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .target-block code {
   box-sizing: border-box;
   width: 100%;
   overflow-wrap: anywhere;
-  padding: 9px 11px;
+  padding: 12px;
   border: 1px solid #edf0f4;
-  border-radius: 8px;
+  border-radius: var(--ui-radius-card);
   background: #f8fafc;
   color: #344256;
-  font-size: 11px;
+  font-size: 12px;
 }
 .impact-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
+  gap: 8px;
   margin-top: 12px;
 }
 .impact-item {
@@ -480,9 +372,9 @@ function formatBytes(bytes: number) {
   min-width: 0;
   flex-direction: column;
   gap: 6px;
-  padding: 10px;
+  padding: 12px;
   border: 1px solid #edf0f4;
-  border-radius: 9px;
+  border-radius: var(--ui-radius-card);
 }
 .impact-item strong {
   overflow-wrap: anywhere;
@@ -492,39 +384,39 @@ function formatBytes(bytes: number) {
 }
 .impact-item .irreversible {
   color: #bd3e34;
-  font-size: 11px;
+  font-size: 12px;
 }
 .impact-summary {
   display: flex;
   justify-content: space-between;
   margin-top: 12px;
-  color: #8490a0;
-  font-size: 11px;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 .impact-summary strong {
   color: #344256;
 }
 .detail-panel {
-  margin-top: 13px;
+  margin-top: 12px;
   border-top: 1px solid #edf0f4;
 }
 .detail-panel summary {
-  padding: 11px 0;
+  padding: 12px 0;
   color: #526176;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .detail-panel pre {
   max-height: 190px;
   overflow: auto;
-  margin: 0 0 9px;
-  padding: 11px;
-  border-radius: 8px;
+  margin: 0 0 8px;
+  padding: 12px;
+  border-radius: var(--ui-radius-card);
   background: #f7f9fc;
   color: #445166;
   font:
-    11px/1.65 ui-monospace,
+    12px/1.65 ui-monospace,
     SFMono-Regular,
     Menlo,
     monospace;
@@ -533,110 +425,47 @@ function formatBytes(bytes: number) {
 }
 .truncated-note {
   display: block;
-  margin-bottom: 9px;
+  margin-bottom: 8px;
   color: #9a7a39;
-  font-size: 10px;
+  font-size: 12px;
 }
 .approval-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 15px -19px 0;
-  padding: 12px 19px;
+  margin: 16px calc(-1 * var(--runtime-panel-padding)) 0;
+  padding: 12px var(--runtime-panel-padding);
   border-top: 1px solid #edf0f4;
-  background: #fcfdff;
+  background: var(--ui-nav);
 }
 .expiry-note {
-  color: #9aa4b2;
-  font-size: 10px;
-}
-.action-buttons {
-  display: flex;
-  gap: 8px;
-}
-.action-buttons :deep(.el-button) {
-  margin-left: 0;
-}
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  margin-top: 20px;
-  padding: 62px 20px;
-  border: 1px dashed #dce3eb;
-  border-radius: 14px;
-  background: #fff;
-  text-align: center;
-}
-.empty-icon {
-  display: flex;
-  width: 42px;
-  height: 42px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #eaf7f0;
-  color: #199765;
-  font-size: 21px;
-  font-weight: 700;
-}
-.empty-state h2 {
-  margin: 15px 0 5px;
-  color: #344256;
-  font-size: 14px;
-}
-.empty-state p {
-  margin: 0;
-  color: #98a2b1;
-  font-size: 11px;
-}
-.privacy-note {
-  margin: 15px 0 0;
-  color: #a0a9b6;
-  font-size: 10px;
-  text-align: center;
-}
-@media (max-width: 620px) {
-  .approval-heading h1 {
-    font-size: 21px;
-  }
-  .approval-heading p {
-    line-height: 1.55;
-  }
-  .approval-card {
-    padding: 15px 13px 0;
-  }
-  .approval-actions {
-    align-items: flex-start;
-    flex-direction: column;
-    margin-right: -13px;
-    margin-left: -13px;
-    padding: 12px 13px;
-  }
-  .action-buttons {
-    width: 100%;
-  }
-  .action-buttons :deep(.el-button) {
-    flex: 1;
-  }
-  .impact-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-</style>
-
-<style scoped>
-.expiry-note,
-.field-label,
-.request-time,
-.privacy-note {
-  color: #526176;
+  color: var(--ui-muted);
   font-size: 12px;
 }
+.privacy-note {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.empty-hint {
+  margin: 0;
+}
 .detail-panel summary:focus-visible {
-  outline: 2px solid #3269bd;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .approval-actions {
+    flex-wrap: wrap;
+  }
+  .approval-actions .runtime-actions {
+    margin-left: auto;
+  }
+  .impact-grid {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
 }
 </style>

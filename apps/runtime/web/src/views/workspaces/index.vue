@@ -12,6 +12,8 @@ import {
   Unlock,
 } from '@element-plus/icons-vue'
 
+import RuntimePage from '../../components/RuntimePage.vue'
+import RuntimePanel from '../../components/RuntimePanel.vue'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
 
 const {
@@ -68,24 +70,27 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 </script>
 
 <template>
-  <section class="card workspace-page">
-    <header class="workspace-page-header">
-      <div class="workspace-heading">
-        <h1>本地工作区</h1>
-        <div class="workspace-server">
-          当前服务器
-          <strong>{{ status.serverName }}</strong>
-          <span>·</span>
-          {{ status.gateway }}
-        </div>
-      </div>
+  <RuntimePage
+    title="本地工作区"
+    description="管理本机项目、服务器访问授权、操作权限及自定义命令。">
+    <template v-if="workspaces.length" #actions>
       <el-button type="primary" :icon="Plus" @click="showAdd = true">添加项目</el-button>
-    </header>
-    <p class="workspace-description">
-      五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认，完全允许-自动执行正常操作。已识别且来源可核验的常规开发命令可自动执行；风险不确定或较高的命令仍须审批，安全禁止规则始终生效。
-    </p>
-
-    <el-empty v-if="!workspaces.length" description="尚未添加本地工作区" />
+    </template>
+    <RuntimePanel
+      :title="status.serverName || '尚未选择服务器'"
+      :description="status.gateway || '尚未配置服务器'">
+      <template #actions><el-tag type="info" effect="plain">当前服务器</el-tag></template>
+      <el-alert
+        type="info"
+        :closable="false"
+        title="权限策略说明"
+        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认，完全允许-自动执行正常操作。已识别且来源可核验的常规开发命令可自动执行；风险不确定或较高的命令仍须审批，安全禁止规则始终生效。" />
+    </RuntimePanel>
+    <RuntimePanel v-if="!workspaces.length" class="runtime-empty">
+      <el-empty description="尚未添加本地工作区">
+        <el-button type="primary" :icon="Plus" @click="showAdd = true">添加项目</el-button>
+      </el-empty>
+    </RuntimePanel>
 
     <div v-else class="workspace-grid">
       <article v-for="w in workspaces" :key="w.id" class="workspace-card">
@@ -139,7 +144,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         <div class="workspace-card-footer">
           <div class="workspace-policy-toolbar">
             <strong class="workspace-field-label">权限策略</strong>
-            <div class="workspace-policy-actions">
+            <div class="runtime-actions workspace-policy-actions">
               <el-button
                 plain
                 type="warning"
@@ -225,7 +230,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         </div>
       </article>
     </div>
-  </section>
+  </RuntimePage>
   <el-dialog
     :model-value="!!commandWorkspace"
     title="添加自定义命令"
@@ -235,7 +240,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       title="登记命令仅用于快捷调用，不改变审批策略或安全规则。命令以本机账号权限运行，可访问项目外文件与网络。"
       type="warning"
       :closable="false"
-      style="margin-bottom: 16px" />
+      class="command-notice" />
     <el-form label-position="top" @submit.prevent="addCommand">
       <el-form-item label="命令 ID（英文小写，唯一）">
         <el-input v-model="commandId" placeholder="lint-check" maxlength="40" />
@@ -267,11 +272,13 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   <el-dialog v-model="showAdd" title="添加本地工作区" width="min(520px,95vw)">
     <el-form label-position="top">
       <el-form-item label="项目文件夹绝对路径">
-        <div class="row" style="width: 100%">
+        <div class="directory-input">
           <el-input v-model="folder" placeholder="选择或输入项目文件夹路径" />
           <el-button @click="openBrowse(folder || undefined)">浏览目录</el-button>
         </div>
-        <div class="fine">本地文件夹路径只保存在 Runtime 中；云端仅获取项目名称与权限。</div>
+        <div class="runtime-field-hint">
+          本地文件夹路径只保存在 Runtime 中；云端仅获取项目名称与权限。
+        </div>
       </el-form-item>
       <el-form-item label="显示名称（可选）">
         <el-input v-model="folderName" placeholder="my-app" />
@@ -293,18 +300,18 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
     width="min(620px,95vw)"
     @close="browse = null">
     <template v-if="browse">
-      <div class="muted" style="word-break: break-all">当前目录：{{ browse.path }}</div>
-      <el-button style="margin: 14px 0" @click="openBrowse(browse.parent)">上一级目录</el-button>
+      <div class="muted directory-path">当前目录：{{ browse.path }}</div>
+      <el-button class="directory-parent" @click="openBrowse(browse.parent)">上一级目录</el-button>
       <el-scrollbar max-height="330px">
-        <div
+        <button
           v-for="d in browse.entries"
           :key="d.path"
-          class="project row"
-          style="cursor: pointer"
+          class="directory-entry"
+          type="button"
           @click="openBrowse(d.path)">
           <el-icon><FolderOpened /></el-icon>
           <span>{{ d.name }}</span>
-        </div>
+        </button>
         <el-empty v-if="!browse.entries.length" description="没有子目录" />
       </el-scrollbar>
     </template>
@@ -316,97 +323,56 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 </template>
 
 <style scoped>
-.workspace-page {
-  padding: 30px;
-}
-.workspace-page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-}
-.workspace-heading {
-  min-width: 0;
-}
-.workspace-heading h1 {
-  font-size: 22px;
-  font-weight: 750;
-  margin: 0 0 10px;
-  letter-spacing: -0.02em;
-}
-.workspace-server {
-  color: #7b8798;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  line-height: 1.6;
-}
-.workspace-server strong {
-  color: #52647b;
-  font-weight: 600;
-}
-.workspace-server span {
-  margin: 0 5px;
-}
-.workspace-description {
-  margin: 4px 0 16px;
-  color: #8290a3;
-  font-size: 13px;
-  line-height: 1.6;
-}
 .workspace-grid {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 .workspace-card {
-  border: 1px solid #e7ecf3;
-  border-radius: 12px;
-  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
   overflow: hidden;
-  transition:
-    border-color 0.18s,
-    box-shadow 0.18s;
+  transition: border-color 0.18s;
 }
 .workspace-card:hover {
-  border-color: #d5e0ef;
-  box-shadow: 0 5px 20px rgba(28, 48, 84, 0.045);
+  border-color: #c8d4e5;
 }
 .workspace-card-main {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 20px 20px 19px;
+  gap: 12px;
+  padding: var(--runtime-panel-padding);
 }
 .workspace-folder-icon {
-  height: 44px;
-  width: 44px;
-  flex: 0 0 44px;
+  height: 36px;
+  width: 36px;
+  flex: 0 0 36px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: var(--ui-radius-card);
   background: #eff5ff;
   color: #3069df;
-  font-size: 21px;
+  font-size: 18px;
 }
 .workspace-identity {
   flex: 1;
   min-width: 0;
-  padding-top: 1px;
 }
 .workspace-name {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: var(--runtime-section-title-size);
+  font-weight: 600;
   line-height: 1.5;
   color: #1c293e;
 }
 .workspace-path {
   font-size: 12px;
   line-height: 1.65;
-  color: #8290a3;
+  color: var(--ui-muted);
   overflow-wrap: anywhere;
   margin-top: 4px;
 }
 .workspace-badges {
-  padding-top: 5px;
+  margin-top: 4px;
 }
 .workspace-more {
   flex: 0 0 auto;
@@ -424,8 +390,8 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   flex-wrap: wrap;
   gap: 16px;
   min-height: 32px;
-  padding: 12px 20px;
-  background: #fafbfe;
+  padding: 16px var(--runtime-panel-padding);
+  background: var(--ui-nav);
   border-top: 1px solid #edf0f5;
 }
 .workspace-policy-toolbar {
@@ -444,7 +410,6 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 }
 .workspace-policy-actions .el-button {
   margin: 0;
-  height: 28px;
 }
 .workspace-policy-grid {
   display: grid;
@@ -456,11 +421,11 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 .policy-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 .workspace-field-label {
-  color: #64748b;
+  color: var(--ui-muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -469,7 +434,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
 }
 .workspace-policy-description {
   font-size: 12px;
-  color: #99a4b4;
+  color: var(--ui-muted);
 }
 .workspace-card-actions {
   flex-shrink: 0;
@@ -478,21 +443,21 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   margin: 0;
 }
 .workspace-command-section {
-  padding: 14px 20px 16px;
+  padding: 16px var(--runtime-panel-padding);
   border-top: 1px solid #edf0f5;
 }
 .workspace-command-heading {
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: #64748b;
+  gap: 8px;
+  color: var(--ui-muted);
   font-size: 12px;
   font-weight: 600;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .workspace-command-heading span {
   padding: 1px 6px;
-  border-radius: 9px;
+  border-radius: var(--ui-radius-sm);
   background: #f0f3f8;
 }
 .workspace-command-row {
@@ -501,7 +466,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 0;
+  padding: 8px 0;
 }
 .workspace-command-controls {
   display: flex;
@@ -516,133 +481,63 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 3px;
+  gap: 4px;
   font-size: 13px;
 }
 .workspace-command-code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 11px;
-  color: #8793a5;
+  font-size: 12px;
+  color: var(--ui-muted);
   overflow-wrap: anywhere;
 }
-@media (max-width: 650px) {
-  .workspace-page {
-    padding: 18px;
-  }
-  .workspace-page-header {
-    align-items: center;
-  }
-  .workspace-page-header > .el-button {
-    flex-shrink: 0;
-  }
-  .workspace-description {
-    margin: 16px 0 20px;
-  }
+
+.command-notice {
+  margin-bottom: 16px;
+}
+.directory-input {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  align-items: center;
+}
+.directory-path {
+  overflow-wrap: anywhere;
+}
+.directory-parent {
+  margin: 12px 0;
+}
+.directory-entry {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  background: transparent;
+  text-align: left;
+  color: var(--ui-ink);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.directory-entry:hover {
+  background: var(--ui-selected);
+}
+@media (max-width: 760px) {
   .workspace-card-main {
-    padding: 16px;
-    gap: 11px;
     flex-wrap: wrap;
-  }
-  .workspace-folder-icon {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
-    font-size: 18px;
   }
   .workspace-identity {
-    flex-basis: calc(100% - 100px);
+    flex: 1 1 160px;
   }
-  .workspace-badges {
-    padding-left: 49px;
-    padding-top: 0;
-  }
-  .workspace-more {
+  .workspace-policy-actions {
     margin-left: auto;
   }
-  .workspace-card-footer {
-    padding: 12px 16px;
-    flex-wrap: wrap;
+  .workspace-badges {
+    align-self: flex-start;
   }
   .workspace-card-actions {
     margin-left: auto;
-  }
-  .workspace-command-section {
-    padding: 12px 16px;
-  }
-}
-@media (max-width: 400px) {
-  .workspace-page-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .workspace-card-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .workspace-card-actions,
-  .workspace-card-actions .el-button {
-    width: 100%;
-  }
-}
-</style>
-
-<style scoped>
-.workspace-page {
-  background: transparent;
-  border: 0;
-  padding: 0 !important;
-  box-shadow: none;
-}
-.workspace-heading h1 {
-  font-size: 23px;
-  font-weight: 650;
-  margin-bottom: 6px;
-}
-.workspace-description,
-.workspace-server,
-.workspace-path {
-  color: var(--ui-muted);
-}
-.workspace-card {
-  border-radius: 8px;
-  border-color: var(--ui-line);
-}
-.workspace-card:hover {
-  box-shadow: none;
-  border-color: #c8d4e5;
-}
-.workspace-folder-icon {
-  width: 36px;
-  height: 36px;
-  flex-basis: 36px;
-  border-radius: 7px;
-  font-size: 18px;
-}
-.workspace-name {
-  font-size: 15px;
-  font-weight: 600;
-}
-.workspace-card-main {
-  padding: 20px;
-}
-.workspace-card-footer {
-  background: #f8f9fb;
-}
-.workspace-command-code,
-.workspace-policy-description {
-  color: var(--ui-muted);
-}
-@media (max-width: 760px) {
-  .workspace-heading h1 {
-    font-size: 21px;
-  }
-  .workspace-card-main {
-    padding: 16px;
-    flex-wrap: wrap;
-  }
-  .workspace-card-footer {
-    padding: 16px;
-    flex-wrap: wrap;
   }
 }
 </style>

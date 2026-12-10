@@ -9,6 +9,11 @@ import RuntimeWorkspacesPage from './views/workspaces/index.vue'
 export function createRuntimeRouter(acceptFragment: (hash: string) => boolean) {
   const router = createRouter({
     history: createWebHistory(),
+    // 页面之间从同一内容起点展示；浏览器前进/后退仍恢复原滚动位置。
+    scrollBehavior(to, from, savedPosition) {
+      if (savedPosition) return savedPosition
+      return to.path !== from.path ? { top: 0, left: 0 } : false
+    },
     routes: [
       { path: '/', redirect: '/connection' },
       { path: '/connection', name: 'connection', component: RuntimeConnectionPage },

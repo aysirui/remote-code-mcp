@@ -10,12 +10,17 @@ import type {
 } from '@rcm/protocol'
 
 import { requestLocal } from '../../api/http'
+import RuntimePage from '../../components/RuntimePage.vue'
+import RuntimePanel from '../../components/RuntimePanel.vue'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
 
 const ctx = inject<RuntimeContext>('runtime')!
 const settings = ref<NotificationSettings>()
 const state = ref<DeviceNotificationState>()
 const busy = ref(false)
+const loading = ref(false)
+const testing = ref(false)
+const loadError = ref('')
 const checking = ref(false)
 const diagnostic = computed(() => state.value?.diagnostic)
 const reasons: Record<NotificationDiagnostic['code'], string> = {
@@ -67,12 +72,16 @@ const items = [
 type Snapshot = { settings: NotificationSettings; state: DeviceNotificationState }
 
 async function load() {
+  loading.value = true
+  loadError.value = ''
   try {
     const data = await requestLocal<Snapshot>('notifications', ctx.token.value)
     settings.value = data.settings
     state.value = data.state
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '读取通知设置失败')
+    loadError.value = error instanceof Error ? error.message : '读取通知设置失败'
+  } finally {
+    loading.value = false
   }
 }
 
@@ -97,26 +106,37 @@ async function save() {
   }
 }
 async function test() {
+  testing.value = true
   try {
     await requestLocal('notifications/test', ctx.token.value, 'POST')
     ElMessage.success('已提交测试通知，请查看系统通知中心')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '发送失败')
+  } finally {
+    testing.value = false
   }
 }
 onMounted(() => void load())
 </script>
 
 <template>
-  <section>
-    <h2>通知设置</h2>
-    <p>管理本机原生通知、快捷审批和浏览器降级提醒。关闭浏览器不影响原生通知。</p>
-    <el-card v-if="state" shadow="never" class="diagnostic-card">
-      <template #header>
-        <div class="diagnostic-header">
-          <strong>系统通知诊断</strong>
-          <el-button :loading="checking" @click="refreshDiagnostic">重新检测</el-button>
-        </div>
+  <RuntimePage
+    title="通知设置"
+    description="管理本机原生通知、快捷审批和浏览器降级提醒。关闭浏览器不影响原生通知。">
+    <template #actions>
+      <el-button
+        :loading="testing"
+        :disabled="!state?.enabled || !state.available || busy"
+        @click="test">
+        发送测试通知
+      </el-button>
+      <el-button type="primary" :loading="busy" :disabled="!settings || loading" @click="save">
+        保存设置
+      </el-button>
+    </template>
+    <RuntimePanel v-if="state" title="系统通知诊断" description="检查系统通知组件及当前运行环境。">
+      <template #actions>
+        <el-button :loading="checking" @click="refreshDiagnostic">重新检测</el-button>
       </template>
       <el-alert
         :type="state.available ? 'success' : 'warning'"
@@ -129,7 +149,7 @@ onMounted(() => void load())
               : '当前系统通知不可用'
         "
         :description="description" />
-      <el-descriptions v-if="diagnostic" :column="2" class="diagnostic-details">
+      <el-descriptions v-if="diagnostic" :column="2" class="diagnostic-details" border>
         <el-descriptions-item label="操作系统">
           {{ diagnostic.platform }} / {{ diagnostic.arch }}
         </el-descriptions-item>
@@ -153,15 +173,25 @@ onMounted(() => void load())
           {{ new Date(diagnostic.retryAt).toLocaleTimeString() }}
         </el-descriptions-item>
       </el-descriptions>
-    </el-card>
+    </RuntimePanel>
     <el-alert
       v-if="state && !state.profileEnabled"
       type="info"
       :closable="false"
       title="当前服务器的通知已关闭"
       description="可在 Console 的设备管理中恢复当前服务器通知。" />
-    <el-card v-loading="busy" shadow="never">
-      <el-form v-if="settings" label-position="top">
+    <RuntimePanel title="通知偏好" description="设置本机提醒方式与通知事件；修改后点击保存设置。">
+      <el-skeleton v-if="loading" animated :rows="5" />
+      <el-alert v-else-if="loadError" type="error" :title="loadError" :closable="false" />
+      <div v-if="!loading && loadError" class="runtime-actions">
+        <el-button @click="load">重新加载</el-button>
+      </div>
+      <el-form
+        v-if="settings && !loading && !loadError"
+        v-loading="busy"
+        label-position="top"
+        class="notification-form"
+        :disabled="busy">
         <el-form-item label="本机系统通知"><el-switch v-model="settings.enabled" /></el-form-item>
         <el-form-item label="通知事件">
           <div class="notification-events">
@@ -178,7 +208,7 @@ onMounted(() => void load())
           <el-switch
             v-model="settings.showApprovalDetails"
             :disabled="!settings.enabled || !settings.approvalRequired" />
-          <p class="hint">
+          <p class="runtime-field-hint">
             开启后系统通知会展示命令摘要或文件相对路径（可能显示在锁屏）。敏感信息识别并不保证覆盖所有情况；请按需开启。关闭后，仅展示操作类型，需查看详情才能批准有具体参数的操作。
           </p>
         </el-form-item>
@@ -186,7 +216,7 @@ onMounted(() => void load())
           <el-switch
             v-model="settings.quickApproval"
             :disabled="!settings.enabled || !settings.approvalRequired" />
-          <p class="hint">
+          <p class="runtime-field-hint">
             仅在通知中能够完整确认的低风险操作允许批准；其他操作请进入审批页面。锁屏通知可能可见，请谨慎开启。
           </p>
         </el-form-item>
@@ -202,43 +232,36 @@ onMounted(() => void load())
             {{ ctx.notificationLabel.value }}
           </el-button>
         </el-form-item>
-        <div class="notification-actions">
-          <el-button :disabled="!state?.enabled || !state.available" @click="test">
-            发送测试通知
-          </el-button>
-          <el-button type="primary" :loading="busy" @click="save">保存设置</el-button>
-        </div>
       </el-form>
-    </el-card>
-  </section>
+    </RuntimePanel>
+  </RuntimePage>
 </template>
 
 <style scoped>
-.diagnostic-card {
-  margin-bottom: 16px;
-}
-.diagnostic-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 .diagnostic-details {
-  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.notification-form {
+  min-width: 0;
 }
 .notification-events {
   display: grid;
-  grid-template-columns: repeat(2, minmax(180px, 1fr));
-  gap: 8px;
-}
-.notification-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.hint {
   width: 100%;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  margin: 4px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px 16px;
+}
+.notification-events :deep(.el-checkbox) {
+  margin-right: 0;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
+.notification-form :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  .diagnostic-details :deep(.el-descriptions__body) {
+    overflow-x: auto;
+  }
 }
 </style>

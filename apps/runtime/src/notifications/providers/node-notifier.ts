@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { satisfies } from 'semver'
 
-import type { NotificationDiagnostic } from '@rcm/protocol'
+import type { NotificationDiagnostic, NotificationEnvironment } from '@rcm/protocol'
 
 import { createMacAdapter } from './macos'
 import type {
@@ -63,6 +63,12 @@ export class NodeNotifierProvider implements NativeProvider {
   private code: DiagnosticCode = 'UNKNOWN'
   private retryAt?: number
   private failures = 0
+  private adapterGeneration = 0
+  private environment?: NotificationEnvironment
+
+  generation() {
+    return this.adapterGeneration
+  }
 
   constructor(
     private readonly platform: NodeJS.Platform = process.platform,
@@ -88,7 +94,11 @@ export class NodeNotifierProvider implements NativeProvider {
         ? 'UNSUPPORTED_PLATFORM'
         : !supportsNotifierNode(this.nodeVersion)
           ? 'UNSUPPORTED_NODE_VERSION'
-          : this.code
+          : this.code === 'AVAILABLE' && this.environment?.desktopSession === 'unavailable'
+            ? 'DESKTOP_SESSION_UNAVAILABLE'
+            : this.code === 'AVAILABLE' && this.environment?.permission === 'denied'
+              ? 'PERMISSION_DENIED'
+              : this.code
     return {
       code,
       platform: this.platform,
@@ -96,6 +106,11 @@ export class NodeNotifierProvider implements NativeProvider {
       nodeVersion: this.nodeVersion,
       nodeRange: notificationNodeRange,
       branding: this.adapter?.branding ?? 'unverified',
+      componentReady: !this.stopped && this.code === 'AVAILABLE' && !!this.adapter,
+      environment: this.environment ?? {
+        permission: this.platform === 'darwin' || !this.supported ? 'unsupported' : 'unknown',
+        desktopSession: this.supported ? 'unknown' : 'unsupported',
+      },
       ...(this.retryAt && !this.stopped ? { retryAt: this.retryAt } : {}),
     }
   }
@@ -113,18 +128,40 @@ export class NodeNotifierProvider implements NativeProvider {
 
   ensureReady(): Promise<void> {
     if (this.initializing) return this.initializing
-    if (
-      this.stopped ||
-      !this.supported ||
-      !supportsNotifierNode(this.nodeVersion) ||
-      (this.available() && (this.adapter?.branding !== 'default' || this.ids.size > 0))
-    )
+    if (this.stopped || !this.supported || !supportsNotifierNode(this.nodeVersion))
       return Promise.resolve()
     // 品牌降级后可手动重试；仍有通知时保留原适配器，避免丢失审批回调。
-    this.initializing = this.initialize().finally(() => {
+    this.initializing = this.prepare().finally(() => {
       this.initializing = undefined
     })
     return this.initializing
+  }
+
+  private async prepare() {
+    // 正常适配器只刷新系统诊断；失败或品牌降级且无活动通知时才重新创建。
+    if (
+      !this.adapter ||
+      this.code !== 'AVAILABLE' ||
+      (this.adapter.branding === 'default' && !this.ids.size)
+    ) {
+      await this.initialize()
+    }
+    const adapter = this.adapter
+    if (this.stopped || this.code !== 'AVAILABLE' || !adapter) return
+    let environment: NotificationEnvironment | undefined
+    try {
+      environment = await adapter.inspectEnvironment?.()
+    } catch {
+      environment = { permission: 'unknown', desktopSession: 'unknown', checkedAt: Date.now() }
+    }
+    if (this.stopped || this.adapter !== adapter) return
+    this.environment = environment
+    if (this.code === 'AVAILABLE') {
+      this.retryAt =
+        environment?.permission === 'denied' || environment?.desktopSession === 'unavailable'
+          ? Date.now() + 60000
+          : undefined
+    }
   }
 
   private async initialize() {
@@ -142,7 +179,13 @@ export class NodeNotifierProvider implements NativeProvider {
         adapter.clearAll?.()
         return
       }
+      // 旧通知必须撤回，否则其回调将无法再被原适配器处理。
+      if (this.adapter && this.adapter !== adapter) {
+        for (const key of this.ids.keys()) this.remove(key)
+      }
       this.adapter = adapter
+      this.adapterGeneration += 1
+      this.environment = undefined
       this.code = 'AVAILABLE'
       this.retryAt = undefined
     } catch {

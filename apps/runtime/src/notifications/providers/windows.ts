@@ -14,6 +14,7 @@ import {
   runHelper,
 } from './branding'
 import type { Adapter, NotifierModule } from './node-notifier-types'
+import { inspectWindowsEnvironment } from './windows-environment'
 
 /** 注册当前用户独立的通知身份，不提升权限、不修改其他应用的快捷方式。 */
 async function prepareWindowsBrand(packageRoot: string) {
@@ -128,6 +129,7 @@ export async function createWindowsAdapter(
   }
   return {
     branding: brand.registered ? 'registered' : 'default',
+    inspectEnvironment: () => inspectWindowsEnvironment(brand.registered),
     notify: (options, callback) =>
       adapter.notify(windowsNotificationOptions(options, brand.registered, brand.icon), callback),
     clearAll: () => adapter.clearAll?.(),

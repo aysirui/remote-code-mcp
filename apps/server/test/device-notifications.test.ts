@@ -63,3 +63,44 @@ test('配置仅以原连接确认状态为准，断线使等待中的通知失�
   router.disconnect('device', socket)
   expect(router.state('device')).toBeUndefined()
 })
+
+test('设备通知诊断保留本机环境及送达确认快照，旧版本仍兼容且断线不保留快照', async () => {
+  const { router, socket } = fixture()
+  const state: DeviceNotificationState = {
+    ...initial,
+    diagnostic: {
+      code: 'AVAILABLE',
+      platform: 'win32',
+      arch: 'x64',
+      nodeVersion: '24.15.0',
+      nodeRange: '^24.15.0',
+      componentReady: true,
+      environment: {
+        permission: 'allowed',
+        permissionReason: 'Enabled',
+        desktopSession: 'interactive',
+        checkedAt: 1000,
+      },
+    },
+    test: {
+      id: '12345678-1234-4123-8123-123456789012',
+      status: 'received',
+      startedAt: 2000,
+      expiresAt: 122000,
+      completedAt: 3000,
+    },
+  }
+  await router.hello('device', socket, state, () => true)
+  expect(router.state('device')).toEqual(state)
+  await router.hello(
+    'device',
+    socket,
+    { ...state, test: { ...state.test!, status: 'invalidated' } },
+    () => true,
+  )
+  expect(router.state('device')?.test?.status).toBe('invalidated')
+  await router.hello('device', socket, initial, () => true)
+  expect(router.state('device')).toEqual(initial)
+  router.disconnect('device', socket)
+  expect(router.state('device')).toBeUndefined()
+})

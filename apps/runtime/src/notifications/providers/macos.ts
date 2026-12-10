@@ -13,6 +13,7 @@ import {
   pngIcon,
   runHelper,
 } from './branding'
+import { inspectMacEnvironment } from './macos-environment'
 import type { Adapter, NotifierModule } from './node-notifier-types'
 
 const helperPath = path.join('Contents', 'MacOS', 'terminal-notifier')
@@ -119,6 +120,7 @@ export async function createMacAdapter(lib: NotifierModule, packageRoot: string)
   })
   return {
     branding: customPath ? 'registered' : 'default',
+    inspectEnvironment: () => inspectMacEnvironment(),
     notify: (options, callback) => adapter.notify(options, callback),
     clearAll: () => adapter.clearAll?.(),
   }

@@ -1,13 +1,19 @@
+import { once } from 'node:events'
+
 import sharp from 'sharp'
 
 import {
   type ApprovalEvent,
   DEFAULT_NOTIFICATION_SETTINGS,
+  DeviceNotificationStateSchema,
+  type NotificationEnvironment,
   NotificationSettingsSchema,
   type RpcRequest,
 } from '@rcm/protocol'
 
 import { LocalLaunchTickets } from '../src/local/launch/launch-ticket'
+import { LocalEvents } from '../src/local/local-events'
+import { startLocalServer } from '../src/local/local-server'
 import { approvalContent, eventContent } from '../src/notifications/notification-content'
 import { approvalMessage } from '../src/notifications/notification-policy'
 import { NotificationService } from '../src/notifications/notification-service'
@@ -17,6 +23,7 @@ import {
   pngIcon,
   roundedPngIcon,
 } from '../src/notifications/providers/branding'
+import { inspectMacEnvironment } from '../src/notifications/providers/macos-environment'
 import {
   decodeAction,
   NodeNotifierProvider,
@@ -29,6 +36,7 @@ import type {
   NotificationAction,
 } from '../src/notifications/providers/types'
 import { windowsNotificationOptions } from '../src/notifications/providers/windows'
+import { inspectWindowsEnvironment } from '../src/notifications/providers/windows-environment'
 import { type WriteApprovalInfo, WriteApprovalQueue } from '../src/requests/write-approvals'
 import type { Config, LocalWorkspace } from '../src/workspace/state'
 
@@ -454,4 +462,263 @@ test('品牌降级时可重试，活动通知期间保持原有适配器', async
   expect(loader).toHaveBeenCalledTimes(2)
   expect(provider.diagnostic().branding).toBe('registered')
   provider.dispose()
+})
+
+test('测试提交和底层无错误回调均不代表用户收到，确认后同步并保留结果', () => {
+  const f = fixture()
+  try {
+    expect(f.service.state().test).toBeUndefined()
+    expect(f.service.test()).toBe(true)
+    const pending = f.service.state().test!
+    expect(pending.status).toBe('pending')
+    expect(f.sent[0].expiresAt).toBe(pending.expiresAt)
+    expect(f.service.test()).toBe(false)
+    f.callbacks.get(pending.id)?.()
+    expect(f.service.state().test?.status).toBe('pending')
+    expect(f.service.confirmTest('wrong-id', true)).toBe(false)
+    expect(f.service.confirmTest(pending.id, true)).toBe(true)
+    expect(f.service.confirmTest(pending.id, false)).toBe(false)
+    expect(f.remove).toHaveBeenCalledWith(pending.id)
+    expect(DeviceNotificationStateSchema.parse(f.service.state()).test).toMatchObject({
+      id: pending.id,
+      status: 'received',
+      completedAt: expect.any(Number),
+    })
+    expect(f.changed).toHaveBeenCalledTimes(2)
+    expect(f.service.test()).toBe(true)
+    const next = f.service.state().test!
+    expect(next.id).not.toBe(pending.id)
+    expect(f.service.confirmTest(pending.id, true)).toBe(false)
+    expect(f.service.confirmTest(next.id, false)).toBe(true)
+    expect(f.service.state().test?.status).toBe('notReceived')
+    expect(f.service.state().available).toBe(true)
+  } finally {
+    f.service.dispose()
+  }
+})
+
+test('测试确认超时或通知关闭后旧确认不能生效，重新测试可恢复', () => {
+  jest.useFakeTimers()
+  const f = fixture()
+  try {
+    expect(f.service.test()).toBe(true)
+    const id = f.service.state().test!.id
+    jest.advanceTimersByTime(120001)
+    expect(f.service.state().test?.status).toBe('expired')
+    expect(f.remove).toHaveBeenCalledWith(id)
+    expect(f.service.confirmTest(id, true)).toBe(false)
+    expect(f.service.test()).toBe(true)
+    const next = f.service.state().test!.id
+    f.config.notifications!.enabled = false
+    f.service.reconcile()
+    expect(f.service.state().test?.status).toBe('invalidated')
+    expect(f.service.confirmTest(next, true)).toBe(false)
+    expect(f.remove).toHaveBeenCalledWith(next)
+    f.config.notifications!.enabled = true
+    expect(f.service.test()).toBe(true)
+  } finally {
+    f.service.dispose()
+    jest.useRealTimers()
+  }
+})
+
+test('测试发送失败独立于权限检测，并使先前收到确认在后续发送故障时失效', () => {
+  const f = fixture()
+  try {
+    f.service.test()
+    const first = f.service.state().test!.id
+    f.callbacks.get(first)?.(undefined, true)
+    expect(f.service.state().test?.status).toBe('failed')
+    expect(f.service.confirmTest(first, true)).toBe(false)
+    expect(f.service.test()).toBe(true)
+    expect(f.service.confirmTest(f.service.state().test!.id, true)).toBe(true)
+    expect(f.service.emit('taskResult', 'test', 'test', 'event')).toBe(true)
+    f.setUnavailable()
+    f.callbacks.get('event')?.(undefined, true)
+    expect(f.service.state().test?.status).toBe('invalidated')
+  } finally {
+    f.service.dispose()
+  }
+})
+
+test('系统明确禁止时降级，重新检测恢复而不重建正常组件；未知不等于禁止', async () => {
+  let environment: NotificationEnvironment = {
+    permission: 'allowed',
+    permissionReason: 'Enabled',
+    desktopSession: 'interactive',
+  }
+  const inspectEnvironment = jest.fn(async () => environment)
+  const notify = jest.fn()
+  const loader = jest.fn(async () => () => ({
+    notify,
+    inspectEnvironment,
+    branding: 'registered' as const,
+  }))
+  const provider = new NodeNotifierProvider('win32', '24.15.0', loader)
+  const f = fixture(provider)
+  try {
+    await f.service.refresh()
+    expect(f.service.state().diagnostic).toMatchObject({
+      code: 'AVAILABLE',
+      componentReady: true,
+      environment,
+    })
+    expect(f.service.test()).toBe(true)
+    f.service.confirmTest(f.service.state().test!.id, true)
+    environment = {
+      permission: 'denied',
+      permissionReason: 'DisabledForApplication',
+      desktopSession: 'interactive',
+    }
+    await f.service.refresh(true)
+    expect(f.service.state().diagnostic).toMatchObject({
+      code: 'PERMISSION_DENIED',
+      componentReady: true,
+    })
+    expect(f.service.state().test?.status).toBe('invalidated')
+    expect(f.service.browserFallback()).toBe(true)
+    expect(f.service.test()).toBe(false)
+    environment = { permission: 'unknown', desktopSession: 'unavailable' }
+    await f.service.refresh(true)
+    expect(f.service.state().diagnostic.code).toBe('DESKTOP_SESSION_UNAVAILABLE')
+    environment = { permission: 'unknown', desktopSession: 'unknown' }
+    await f.service.refresh(true)
+    expect(f.service.state().available).toBe(true)
+    expect(f.service.state().diagnostic.retryAt).toBeUndefined()
+    expect(loader).toHaveBeenCalledTimes(1)
+    expect(inspectEnvironment).toHaveBeenCalledTimes(4)
+  } finally {
+    f.service.dispose()
+  }
+})
+
+test('适配器重新创建后旧的成功测试证据失效', async () => {
+  const notify = jest.fn()
+  const loader = jest
+    .fn()
+    .mockResolvedValueOnce(() => ({ notify, branding: 'default' }))
+    .mockResolvedValueOnce(() => ({ notify, branding: 'registered' }))
+  const f = fixture(new NodeNotifierProvider('win32', '24.15.0', loader))
+  try {
+    await f.service.refresh()
+    f.service.test()
+    f.service.confirmTest(f.service.state().test!.id, true)
+    await f.service.refresh(true)
+    expect(f.service.state().diagnostic.branding).toBe('registered')
+    expect(f.service.state().test?.status).toBe('invalidated')
+  } finally {
+    f.service.dispose()
+  }
+})
+
+test('Windows 仅接受明确的 WinRT 枚举值，未知身份和命令失败不推断权限', async () => {
+  const run = jest.fn(async () =>
+    JSON.stringify({
+      permission: 'allowed',
+      permissionReason: 'Enabled',
+      desktopSession: 'interactive',
+    }),
+  )
+  await expect(inspectWindowsEnvironment(true, run)).resolves.toMatchObject({
+    permission: 'allowed',
+    desktopSession: 'interactive',
+  })
+  const [executable, args] = run.mock.calls[0] as unknown as [string, string[]]
+  expect(executable).toContain('powershell.exe')
+  expect(args).toContain('-NonInteractive')
+  expect(Buffer.from(args.at(-1)!, 'base64').toString('utf16le')).toContain(notificationAppId)
+  await expect(inspectWindowsEnvironment(false, run)).resolves.toMatchObject({
+    permission: 'unknown',
+    desktopSession: 'interactive',
+  })
+  run.mockResolvedValueOnce(
+    JSON.stringify({
+      permission: 'denied',
+      permissionReason: 'DisabledByGroupPolicy',
+      desktopSession: 'unavailable',
+    }),
+  )
+  await expect(inspectWindowsEnvironment(true, run)).resolves.toMatchObject({
+    permission: 'denied',
+    permissionReason: 'DisabledByGroupPolicy',
+    desktopSession: 'unavailable',
+  })
+  run.mockResolvedValueOnce(
+    JSON.stringify({
+      permission: 'denied',
+      permissionReason: 'made-up',
+      desktopSession: 'unknown',
+    }),
+  )
+  await expect(inspectWindowsEnvironment(true, run)).resolves.toMatchObject({
+    permission: 'unknown',
+  })
+  run.mockRejectedValueOnce(Error('powershell failed'))
+  await expect(inspectWindowsEnvironment(true, run)).resolves.toMatchObject({
+    permission: 'unknown',
+    desktopSession: 'unknown',
+  })
+})
+
+test('macOS 控制台用户匹配不是通知权限授权，其他用户登录时不推断会话不可用', async () => {
+  const run = jest.fn(async () => '501\n')
+  await expect(inspectMacEnvironment(run, 501)).resolves.toMatchObject({
+    permission: 'unsupported',
+    desktopSession: 'console-user',
+  })
+  await expect(inspectMacEnvironment(run, 502)).resolves.toMatchObject({
+    permission: 'unsupported',
+    desktopSession: 'unknown',
+  })
+  run.mockRejectedValueOnce(Error('stat failed'))
+  await expect(inspectMacEnvironment(run, 501)).resolves.toMatchObject({
+    permission: 'unsupported',
+    desktopSession: 'unknown',
+  })
+})
+
+test('本地测试通知接口受管理认证保护，确认必须关联当前测试且参数有效', async () => {
+  const f = fixture()
+  const server = startLocalServer({
+    port: 0,
+    localKey: 'local-notification-key',
+    config: f.config,
+    approvals: f.queue,
+    events: new LocalEvents(),
+    notifications: f.service,
+    status: () => ({ online: true }),
+    connect: () => {},
+    disconnect: () => {},
+    sync: async () => {},
+  })
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const request = (route: string, data?: object, authenticated = true) =>
+    fetch(base + '/local/api/notifications/' + route, {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        ...(authenticated ? { Authorization: 'Bearer local-notification-key' } : {}),
+      },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    })
+  try {
+    expect((await request('test', undefined, false)).status).toBe(401)
+    const response = await request('test')
+    expect(response.status).toBe(200)
+    const { state } = (await response.json()) as { state: ReturnType<typeof f.service.state> }
+    const id = state.test!.id
+    expect(state.test?.status).toBe('pending')
+    expect((await request('test')).status).toBe(409)
+    expect((await request('test/confirm', { id, received: 'true' })).status).toBe(400)
+    expect((await request('test/confirm', { id, received: true }, false)).status).toBe(401)
+    const confirm = await request('test/confirm', { id, received: true })
+    expect(confirm.status).toBe(200)
+    expect(await confirm.json()).toMatchObject({ state: { test: { id, status: 'received' } } })
+    expect((await request('test/confirm', { id, received: false })).status).toBe(409)
+  } finally {
+    f.service.dispose()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
 })

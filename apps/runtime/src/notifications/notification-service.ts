@@ -14,6 +14,7 @@ import { activeServer, type Config, save } from '../workspace/state'
 
 import { eventContent } from './notification-content'
 import { approvalMessage } from './notification-policy'
+import { NotificationTestSession } from './notification-test'
 import { NodeNotifierProvider } from './providers/node-notifier'
 import type { NativeProvider } from './providers/types'
 
@@ -32,6 +33,7 @@ export class NotificationService {
   private recoveryTimer?: ReturnType<typeof setTimeout>
   private refreshing?: Promise<void>
   private stopped = false
+  private readonly testSession: NotificationTestSession
 
   constructor(
     private readonly config: Config,
@@ -39,7 +41,12 @@ export class NotificationService {
     private readonly changed: () => void,
     private readonly openApprovals: () => void,
     private readonly provider: NativeProvider = new NodeNotifierProvider(),
-  ) {}
+  ) {
+    this.testSession = new NotificationTestSession(
+      (id) => this.provider.remove(id),
+      () => this.changed(),
+    )
+  }
 
   settings() {
     return this.config.notifications ?? DEFAULT_NOTIFICATION_SETTINGS
@@ -52,6 +59,7 @@ export class NotificationService {
       supported: this.provider.supported,
       available: this.provider.available(),
       diagnostic: this.provider.diagnostic(),
+      test: this.testSession.snapshot(),
       localEnabled: settings.enabled,
       profileEnabled,
       enabled: settings.enabled && profileEnabled,
@@ -89,10 +97,13 @@ export class NotificationService {
 
   private async refreshProvider(manual: boolean) {
     const previous = this.provider.diagnostic().code
+    const generation = this.provider.generation?.()
     // 禁用时不创建开始菜单快捷方式或辅助应用；显式重新检测可主动准备组件。
     if (this.settings().enabled || manual) await this.provider.ensureReady()
     if (this.stopped) return
     const diagnostic = this.provider.diagnostic()
+    if (generation !== this.provider.generation?.() || diagnostic.code !== 'AVAILABLE')
+      this.testSession.invalidate()
     if (diagnostic.code === 'UNSUPPORTED_NODE_VERSION')
       logger.warn('notification.unsupported_node', {
         code: diagnostic.code,
@@ -117,6 +128,7 @@ export class NotificationService {
 
   private deliveryFailed() {
     if (this.stopped) return
+    this.testSession.invalidate()
     this.reconcile()
     this.scheduleRecovery()
     this.changed()
@@ -168,6 +180,8 @@ export class NotificationService {
   }
 
   reconcile() {
+    const state = this.state()
+    if (!state.enabled || !state.available) this.testSession.invalidate()
     for (const [id, expires] of this.seen) if (expires <= Date.now()) this.seen.delete(id)
     const approvals = this.approvals.list()
     const current = new Set(approvals.map((item) => item.id))
@@ -292,32 +306,37 @@ export class NotificationService {
   }
 
   test() {
-    if (!this.state().enabled || !this.state().available) return false
-    if (this.timers.size >= 40) return false
-    const id = randomUUID()
-    this.provider.notify(
-      { id, title: 'RCM · 测试通知', body: '系统通知发送测试', sound: this.settings().sound },
-      (_action, failed) => {
-        if (failed) {
+    if (this.stopped || !this.state().enabled || !this.state().available) return false
+    return this.testSession.start((id, expiresAt, failed) => {
+      this.provider.notify(
+        {
+          id,
+          title: 'RCM · 测试通知',
+          body: '系统通知发送测试，请在 Runtime 中确认是否收到。',
+          expiresAt,
+          sound: this.settings().sound,
+        },
+        (_action, error) => {
+          if (!error || this.stopped) return
+          failed()
           logger.warn('notification.delivery_failed', {
             kind: 'test',
             code: this.provider.diagnostic().code,
           })
           this.deliveryFailed()
-        }
-      },
-    )
-    const timer = setTimeout(() => {
-      this.provider.remove(id)
-      this.timers.delete(id)
-    }, 15000)
-    timer.unref()
-    this.timers.set(id, timer)
-    return true
+        },
+      )
+    })
+  }
+
+  confirmTest(id: string, received: boolean) {
+    if (this.stopped || !this.state().enabled || !this.state().available) return false
+    return this.testSession.confirm(id, received)
   }
 
   dispose() {
     this.stopped = true
+    this.testSession.dispose()
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()

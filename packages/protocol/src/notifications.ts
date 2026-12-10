@@ -32,6 +32,38 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   connectionChanged: false,
   deviceRevoked: true,
 }
+export const NotificationEnvironmentSchema = z.object({
+  permission: z.enum(['allowed', 'denied', 'unknown', 'unsupported']),
+  permissionReason: z
+    .enum([
+      'Enabled',
+      'DisabledForApplication',
+      'DisabledForUser',
+      'DisabledByGroupPolicy',
+      'DisabledByManifest',
+    ])
+    .optional(),
+  desktopSession: z.enum(['interactive', 'unavailable', 'console-user', 'unknown', 'unsupported']),
+  checkedAt: z.number().int().optional(),
+})
+export type NotificationEnvironment = z.infer<typeof NotificationEnvironmentSchema>
+
+/** 测试结果是当前 Runtime 进程的历史证据，而非系统权限或送达保证。 */
+export const NotificationTestSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['pending', 'received', 'notReceived', 'failed', 'expired', 'invalidated']),
+  startedAt: z.number().int(),
+  expiresAt: z.number().int(),
+  completedAt: z.number().int().optional(),
+})
+export type NotificationTest = z.infer<typeof NotificationTestSchema>
+export const NotificationTestConfirmationSchema = z
+  .object({
+    id: z.string().uuid(),
+    received: z.boolean(),
+  })
+  .strict()
+
 export const NotificationDiagnosticSchema = z.object({
   code: z.enum([
     'AVAILABLE',
@@ -51,6 +83,8 @@ export const NotificationDiagnosticSchema = z.object({
   nodeRange: z.string().max(128),
   retryAt: z.number().int().optional(),
   branding: z.enum(['registered', 'default', 'unverified']).optional(),
+  environment: NotificationEnvironmentSchema.optional(),
+  componentReady: z.boolean().optional(),
 })
 export type NotificationDiagnostic = z.infer<typeof NotificationDiagnosticSchema>
 export const DeviceNotificationStateSchema = z.object({
@@ -61,6 +95,7 @@ export const DeviceNotificationStateSchema = z.object({
   quickApproval: z.boolean(),
   available: z.boolean(),
   diagnostic: NotificationDiagnosticSchema.optional(),
+  test: NotificationTestSchema.optional(),
 })
 export type DeviceNotificationState = z.infer<typeof DeviceNotificationStateSchema>
 export const NotificationPreferenceSchema = z

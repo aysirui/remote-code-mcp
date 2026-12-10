@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0](https://github.com/aysirui/remote-code-mcp/compare/v0.12.0...v0.13.0) (2026-12-10)
+
+
+### Features
+
+* **notification:** 完善系统通知环境诊断及送达验证机制 ([bdbe96d](https://github.com/aysirui/remote-code-mcp/commit/bdbe96d9a9c523e6fc97b0ec4494059abecabc5d))
+* **rcm:** 扩展 Git 专用工具体系并重构工具领域架构及共享协议 ([a63bbf4](https://github.com/aysirui/remote-code-mcp/commit/a63bbf482ee181c7407e10291aabb9dfecaad690))
+
+
+### Bug Fixes
+
+* **runtime:** 优化系统审批通知并统一 Bot 审批交互 ([5da3cd6](https://github.com/aysirui/remote-code-mcp/commit/5da3cd624a598095591c5d578fa8b5ee0cedb661))
+
 ## [0.12.0](https://github.com/aysirui/remote-code-mcp/compare/v0.11.1...v0.12.0) (2026-12-10)
 
 

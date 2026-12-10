@@ -5,7 +5,7 @@ export const NotificationSettingsSchema = z
   .object({
     enabled: z.boolean(),
     quickApproval: z.boolean(),
-    showApprovalDetails: z.boolean().default(false),
+    showApprovalDetails: z.boolean().default(true),
     sound: z.boolean(),
     browserFallback: z.boolean(),
     approvalRequired: z.boolean(),
@@ -21,7 +21,7 @@ export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,
   quickApproval: false,
-  showApprovalDetails: false,
+  showApprovalDetails: true,
   sound: true,
   browserFallback: true,
   approvalRequired: true,

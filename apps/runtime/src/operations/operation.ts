@@ -19,12 +19,19 @@ export interface OperationApprovalContext {
   fingerprint?: string
   /** 可发送到外部审批渠道的详情，不包含仅本机可见的正文。 */
   externalDetails?: string
-  /** 可快捷确认的短小明确操作，仅符合既有安全条件时设置。 */
+  /** 可快捷确认的短小明确操作候选；通知仍须检查完整性、风险说明及本机设置。 */
   quickApprovalText?: string
   bytes?: number
   truncated?: boolean
   itemCount?: number
-  command?: { text: string; cwd: string; registered: boolean; reason?: string }
+  command?: {
+    text: string
+    cwd: string
+    /** 与 Bot 审批摘要一致的工作区内目录文案，不含本机绝对路径。 */
+    directoryLabel?: string
+    registered: boolean
+    reason?: string
+  }
 }
 
 export interface ExecutionContext {

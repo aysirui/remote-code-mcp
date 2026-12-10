@@ -225,24 +225,20 @@ export class NotificationService {
             return
           }
           if (!this.pending.has(approval.id) || !this.enabled('approvalRequired')) return
-          if (action === '查看详情') this.openApprovals()
-          else if (
-            action === '拒绝' &&
-            this.settings().quickApproval &&
-            message.actions.includes(action)
-          )
-            this.approvals.answer(approval.id, false, 'system-notification')
-          else if (
-            action === '批准' &&
-            this.settings().quickApproval &&
-            message.actions.includes(action) &&
+          if (!action || !message.actions.includes(action)) return
+          if (action === '查看详情' || action === '查看并审批') {
+            this.openApprovals()
+            return
+          }
+          // 两种决定均复核当前展示和本机设置，旧通知不能绕过后来关闭的隐私或快捷审批选项。
+          if (
             approvalMessage(
               approval,
               this.settings().quickApproval,
               this.settings().showApprovalDetails,
             ).actions.includes(action)
           )
-            this.approvals.answer(approval.id, true, 'system-notification')
+            this.approvals.answer(approval.id, action === '批准', 'system-notification')
         },
       )
     }

@@ -24,7 +24,7 @@ export interface WriteApprovalInfo {
   truncated: boolean
   /** 目录删除影响条目数；可包含在通知摘要中。 */
   itemCount: number
-  /** 仅低风险且可完整展示的审批允许本机快捷批准。 */
+  /** 可快捷批准的操作候选，必须结合通知内容完整性与本机设置判断。 */
   quickApprovalText?: string
   /** 命令审批展示实际命令与授权范围；通知用「工作区根目录」代替本机工作目录。 */
   command?: {
@@ -32,6 +32,8 @@ export interface WriteApprovalInfo {
     text: string
     /** 本机实际执行目录。 */
     cwd: string
+    /** 与 Bot 一致的工作目录摘要，不包含本机绝对路径。 */
+    directoryLabel?: string
     /** 命令是否已登记；未登记命令的批准仅对本次有效。 */
     registered: boolean
     reason?: string

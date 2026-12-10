@@ -38,16 +38,15 @@ export function decodeAction(
       : typeof response === 'string'
         ? response
         : undefined
-  if (platform === 'win32' && response === 'activate')
-    return actions.includes('查看详情') ? '查看详情' : undefined
-  if (platform === 'darwin' && metadata?.activationType === 'contentsClicked')
-    return actions.includes('查看详情') ? '查看详情' : undefined
+  const review = actions.find((action) => action === '查看详情' || action === '查看并审批')
+  if (platform === 'win32' && response === 'activate') return review
+  if (platform === 'darwin' && metadata?.activationType === 'contentsClicked') return review
   if (
     platform === 'darwin' &&
     metadata?.activationType === 'actionClicked' &&
     !value &&
     actions.length === 1 &&
-    actions[0] === '查看详情'
+    actions[0] === review
   )
     return actions[0]
   return actions.find((action) => action === value || action.toLowerCase() === value)

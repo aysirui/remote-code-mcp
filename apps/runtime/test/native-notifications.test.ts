@@ -149,6 +149,23 @@ test('原生快捷批准与 Bot 共用审批生命周期，并发决定仅接受
   f.service.dispose()
 })
 
+test('完整高风险命令通过原生按钮人工批准，复用一次性审批队列', async () => {
+  const f = fixture()
+  f.workspace.root = process.cwd()
+  const result = f.queue.request(
+    f.request('command.run', { executable: 'npm', args: ['publish'] }),
+    f.workspace,
+  )
+  const approval = f.queue.list()[0]
+  expect(approval.command?.reason).toMatch(/^(高风险|风险不确定)：/)
+  expect(f.sent[0].body).toContain('命令：npm publish')
+  expect(f.sent[0].actions).toEqual(['拒绝', '批准', '查看详情'])
+  f.callbacks.get(approval.id)?.('批准')
+  await expect(result).resolves.toMatchObject({ approved: true })
+  expect(f.queue.list()).toHaveLength(0)
+  f.service.dispose()
+})
+
 test('复杂文件写入只允许拒绝或查看，通知关闭不等于拒绝', async () => {
   const f = fixture()
   const result = f.queue.request(
@@ -156,12 +173,12 @@ test('复杂文件写入只允许拒绝或查看，通知关闭不等于拒绝',
     f.workspace,
   )
   const id = f.queue.list()[0].id
-  expect(f.sent[0].actions).toEqual(['拒绝', '查看详情'])
+  expect(f.sent[0].actions).toEqual(['拒绝', '查看并审批'])
   expect(f.sent[0].body).not.toContain('secret')
   f.callbacks.get(id)?.('批准')
   f.callbacks.get(id)?.()
   expect(f.queue.list()).toHaveLength(1)
-  f.callbacks.get(id)?.('查看详情')
+  f.callbacks.get(id)?.('查看并审批')
   expect(f.open).toHaveBeenCalledTimes(1)
   f.callbacks.get(id)?.('拒绝')
   await expect(result).resolves.toMatchObject({ approved: false })
@@ -329,7 +346,13 @@ const commandApproval = (text: string, quickApprovalText?: string): WriteApprova
   preview: '',
   truncated: false,
   itemCount: 0,
-  command: { text, cwd: 'C:/private/workspace', registered: false },
+  command: {
+    text,
+    cwd: 'C:/private/workspace',
+    directoryLabel: '工作区根目录',
+    registered: false,
+    reason: '工作区策略要求人工确认',
+  },
   quickApprovalText,
   createdAt: 1,
   expiresAt: 60000,
@@ -341,23 +364,57 @@ test('复杂命令详情独立于快捷审批且不展示绝对工作目录', ()
   expect(view.title).toBe('RCM · 命令执行审批')
   expect(view.body).toContain(approval.command!.text)
   expect(view.body).not.toContain(approval.command!.cwd)
-  expect(view.actions).toEqual(['查看详情'])
-  expect(approvalMessage(approval, true, true).actions).toEqual(['拒绝', '查看详情'])
+  expect(view.actions).toEqual(['查看并审批'])
+  expect(approvalMessage(approval, true, true).actions).toEqual(['拒绝', '查看并审批'])
   expect(approvalMessage(approval, true, false).body).not.toContain('node -e')
+  expect(approvalMessage(approval, true, false).actions).toEqual(['查看并审批'])
+})
+
+test('高风险命令展示真实命令和审批原因，详情隐藏时不允许盲目拒绝', () => {
+  const approval = commandApproval('git reset --hard HEAD', 'git reset --hard HEAD')
+  approval.command!.reason = '高风险：可能丢弃工作区修改（GIT_RESET）'
+  const view = approvalMessage(approval, true, true)
+  expect(view.title).toBe('RCM · 高风险命令审批')
+  expect(view.body).toContain('工作区：rcm(win)')
+  expect(view.body).toContain('命令：git reset --hard HEAD')
+  expect(view.body).toContain('审批原因：高风险：可能丢弃工作区修改')
+  expect(view.body).not.toContain('command.run')
+  expect(view.body).toContain('工作目录：工作区根目录')
+  expect(view.body).toContain('授权范围：仅本次，不登记')
+  expect(view.actions).toEqual(['拒绝', '批准', '查看详情'])
+  expect(
+    approvalMessage(
+      {
+        ...approval,
+        command: { ...approval.command!, reason: '高风险：' + '风险描述'.repeat(60) },
+      },
+      true,
+      true,
+    ).actions,
+  ).not.toContain('批准')
+  const hidden = approvalMessage(approval, true, false)
+  expect(hidden.title).toBe(view.title)
+  expect(hidden.body).not.toContain('git reset')
+  expect(hidden.actions).toEqual(['查看并审批'])
+  expect(decodeAction('win32', 'activate', undefined, hidden.actions)).toBe('查看并审批')
+  expect(
+    decodeAction('darwin', undefined, { activationType: 'contentsClicked' }, hidden.actions),
+  ).toBe('查看并审批')
+  expect(decodeAction('win32', '拒绝', undefined, hidden.actions)).toBeUndefined()
 })
 
 test('仅显示完整安全参数时允许快捷批准，隐藏、敏感、截断时禁止', () => {
   const simple = commandApproval('node --version', 'node --version')
-  expect(approvalMessage(simple, true, true).actions).toContain('批准')
+  expect(approvalMessage(simple, true, true).actions).toEqual(['拒绝', '批准', '查看详情'])
   expect(approvalMessage(simple, true, false).actions).not.toContain('批准')
   const secret = commandApproval('curl --token private-value', 'curl --token private-value')
   const hidden = approvalMessage(secret, true, true)
   expect(hidden.body).not.toContain('private-value')
-  expect(hidden.actions).not.toContain('批准')
+  expect(hidden.actions).toEqual(['查看并审批'])
   const long = 'node ' + 'a'.repeat(150)
   const shortened = approvalMessage(commandApproval(long, long), true, true)
   expect(shortened.body).toContain('…')
-  expect(shortened.actions).not.toContain('批准')
+  expect(shortened.actions).toEqual(['查看并审批'])
 })
 
 test('文件与 Git 审批展示摘要，不泄露正文、搜索词和提交说明', () => {
@@ -392,10 +449,13 @@ test('文件与 Git 审批展示摘要，不泄露正文、搜索词和提交说
   expect(eventContent('RCM 任务结果通知', 'ok').title).toBe('RCM 任务结果通知')
 })
 
-test('历史通知配置默认隐藏详情，不重置已有通知开关', () => {
+test('通知配置默认显示详情，保留显式关闭的隐私选项及其他通知开关', () => {
   const { showApprovalDetails: _omitted, ...old } = DEFAULT_NOTIFICATION_SETTINGS
   const result = NotificationSettingsSchema.parse({ ...old, enabled: true, quickApproval: true })
-  expect(result).toMatchObject({ enabled: true, quickApproval: true, showApprovalDetails: false })
+  expect(result).toMatchObject({ enabled: true, quickApproval: true, showApprovalDetails: true })
+  expect(
+    NotificationSettingsSchema.parse({ ...result, showApprovalDetails: false }).showApprovalDetails,
+  ).toBe(false)
 })
 
 test('Windows 正文显式使用 RCM 图标以防 SnoreToast 默认图标，撤回保持同一应用身份', () => {

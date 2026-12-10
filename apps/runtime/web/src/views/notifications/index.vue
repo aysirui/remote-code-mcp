@@ -348,7 +348,7 @@ onMounted(() => void load())
             v-model="settings.showApprovalDetails"
             :disabled="!settings.enabled || !settings.approvalRequired" />
           <p class="runtime-field-hint">
-            开启后系统通知会展示命令摘要或文件相对路径（可能显示在锁屏）。敏感信息识别并不保证覆盖所有情况；请按需开启。关闭后，仅展示操作类型，需查看详情才能批准有具体参数的操作。
+            默认展示命令、审批原因或文件相对路径（可能显示在锁屏）。敏感信息识别并不保证覆盖所有情况；如不希望在系统通知中显示参数，可关闭此项。详情隐藏或截断时，需查看并审批。
           </p>
         </el-form-item>
         <el-form-item label="快捷审批">
@@ -356,7 +356,8 @@ onMounted(() => void load())
             v-model="settings.quickApproval"
             :disabled="!settings.enabled || !settings.approvalRequired" />
           <p class="runtime-field-hint">
-            仅在通知中能够完整确认的低风险操作允许批准；其他操作请进入审批页面。锁屏通知可能可见，请谨慎开启。
+            开启后，与 Bot
+            一样可直接批准或拒绝信息完整的短命令，包括需要人工确认的高风险命令。复杂、敏感、过长或无法完整展示的操作需点击「查看并审批」。锁屏可能显示通知及审批按钮，请在可信桌面会话中使用。
           </p>
         </el-form-item>
         <el-form-item label="通知提示音">

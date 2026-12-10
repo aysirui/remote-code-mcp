@@ -19,45 +19,79 @@ function sensitive(value: string) {
   )
 }
 
+/** 原生审批通知复用审批队列中的真实命令和原因，而不是 RPC 操作标识。 */
 export function approvalContent(approval: WriteApprovalInfo, showDetails: boolean) {
+  const riskTitle =
+    approval.operation === 'command.run'
+      ? approval.command?.reason?.startsWith('高风险：')
+        ? '高风险命令审批'
+        : approval.command?.reason?.startsWith('风险不确定：')
+          ? '风险不确定的命令审批'
+          : undefined
+      : undefined
   const title =
     'RCM · ' +
-    (isOperation(approval.operation)
-      ? OperationDefinitions[approval.operation].approvalTitle
-      : '操作待审批')
+    (riskTitle ??
+      (isOperation(approval.operation)
+        ? OperationDefinitions[approval.operation].approvalTitle
+        : '操作待审批'))
   const description = operationDescription(approval.operation)
-  let value = description
+  const workspace = notificationText(approval.workspaceName, 40)
+  const lines = ['工作区：' + workspace]
   let complete = false
+  let identifiable = false
+
   if (approval.operation === 'git.status' || approval.operation === 'command.list') {
+    lines.push('操作：' + description)
     complete = true
-  } else if (showDetails) {
+    identifiable = true
+  } else if (!showDetails) {
+    lines.push('操作：' + description, '审批详情已隐藏，请查看后决定')
+  } else {
     let detail = ''
-    if (approval.operation === 'command.run') detail = approval.command?.text ?? ''
+    const isCommand = approval.operation === 'command.run'
+    if (isCommand) detail = approval.command?.text ?? ''
     else if (approval.operation.startsWith('file.') || approval.operation === 'git.add')
       detail = approval.quickApprovalText ?? approval.path
     else if (approval.operation === 'git.log' || approval.operation === 'git.diff')
       detail = approval.preview
     // 文件正文、搜索词、提交说明与本机绝对工作目录不进入系统通知。
-    if (detail) {
-      if (sensitive(detail)) value = description + '（可能含敏感信息，请查看详情）'
-      else {
-        const suffix =
-          approval.operation === 'file.write' && approval.bytes > 0
-            ? ' · ' + approval.bytes + ' 字节'
-            : approval.operation === 'file.delete' && approval.itemCount > 0
-              ? ' · 影响 ' + approval.itemCount + ' 项'
-              : ''
-        value = notificationText(detail + suffix, 100)
-        complete = value === detail && detail === approval.quickApprovalText
+    if (!detail) lines.push('操作：' + description, '请查看具体操作后审批')
+    else if (sensitive(detail)) lines.push('操作：' + description, '可能含敏感信息，请查看后审批')
+    else {
+      const suffix =
+        approval.operation === 'file.write' && approval.bytes > 0
+          ? ' · ' + approval.bytes + ' 字节'
+          : approval.operation === 'file.delete' && approval.itemCount > 0
+            ? ' · 影响 ' + approval.itemCount + ' 项'
+            : ''
+      const full = detail + suffix
+      const display = notificationText(full, 100)
+      lines.push((isCommand ? '命令：' : '操作：' + description + ' · ') + display)
+      identifiable = display === full && workspace === approval.workspaceName
+      complete = identifiable && detail === approval.quickApprovalText && !suffix
+      if (!identifiable) lines.push('内容过长，请查看完整详情后审批')
+    }
+    if (isCommand) {
+      const command = approval.command
+      const reason = command?.reason ?? ''
+      const directory = command?.directoryLabel ?? ''
+      const visibleReason = reason && !sensitive(reason) ? notificationText(reason, 100) : ''
+      const visibleDirectory =
+        directory && !sensitive(directory) ? notificationText(directory, 60) : ''
+      lines.push('审批原因：' + (visibleReason || '请在审批详情中查看'))
+      if (command) {
+        lines.push('工作目录：' + (visibleDirectory || '请查看详情'))
+        if (!command.registered) lines.push('授权范围：仅本次，不登记')
       }
+      // 命令、工作目录、风险原因及授权范围均完整时才可能直接批准，避免只凭截断摘要确认高风险操作。
+      complete =
+        complete &&
+        Boolean(reason && directory && visibleReason === reason && visibleDirectory === directory)
     }
   }
-  const workspace = notificationText(approval.workspaceName, 40)
-  return {
-    title,
-    body: workspace + '\n' + value,
-    complete,
-  }
+  const body = lines.join('\n')
+  return { title, body, complete: complete && Array.from(body).length <= 180, identifiable }
 }
 
 export function eventContent(title: string, body: string) {

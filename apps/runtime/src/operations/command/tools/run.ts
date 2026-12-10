@@ -170,21 +170,23 @@ export const commandRunOperation = {
           risk.ruleId +
           '）'
     const cwd = decision.target.cwd ?? w.root
+    const directoryLabel =
+      cwd === w.root
+        ? '工作区根目录'
+        : '工作区内 ' + path.relative(w.root, cwd).split(path.sep).join('/')
+    // 快捷审批仍是人工确认。仅短小、无歧义且位于根目录的命令可作为候选；
+    // 系统通知再检查风险原因、完整性及用户开关，明确禁止的命令在 commandDecision 中已拒绝。
     const quickApprovalText =
-      risk.level === 'normal' && cwd === w.root && /^[A-Za-z0-9_./ -]{1,60}$/.test(text)
-        ? text
-        : undefined
+      cwd === w.root && /^[A-Za-z0-9_./:@= -]{1,60}$/.test(text) ? text : undefined
     return {
       path: '',
       preview: '',
       fingerprint: commandFingerprint(decision),
       quickApprovalText,
-      command: { text, cwd, registered, reason },
+      command: { text, cwd, directoryLabel, registered, reason },
       externalDetails: [
         '完整命令：' + text,
-        cwd === w.root
-          ? '工作目录：工作区根目录'
-          : '工作目录：工作区内 ' + path.relative(w.root, cwd).split(path.sep).join('/'),
+        '工作目录：' + directoryLabel,
         ...(!registered ? ['授权范围：仅本次，不会登记到命令列表。'] : []),
         '审批原因：' + reason,
       ].join('\n'),

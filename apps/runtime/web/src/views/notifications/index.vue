@@ -35,6 +35,18 @@ const permissionLabel = computed(() => {
     unsupported: '当前适配器不支持自动查询',
   }[value.permission]
 })
+// 正常状态只显示权限标签；被禁止时展示具体原因，不直接渲染系统原始枚举。
+const permissionHint = computed(() => {
+  const value = environment.value
+  if (value?.permission !== 'denied' || !value.permissionReason) return ''
+  return {
+    Enabled: '',
+    DisabledForApplication: '当前应用的通知权限已关闭',
+    DisabledForUser: '当前用户的系统通知已关闭',
+    DisabledByGroupPolicy: '系统组策略禁止发送通知',
+    DisabledByManifest: '应用清单配置不允许发送通知',
+  }[value.permissionReason]
+})
 const sessionLabel = computed(() =>
   environment.value
     ? {
@@ -238,7 +250,9 @@ onMounted(() => void load())
         <el-descriptions-item label="Node.js 版本">
           {{ diagnostic.nodeVersion }}
         </el-descriptions-item>
-        <el-descriptions-item label="支持版本">{{ diagnostic.nodeRange }}</el-descriptions-item>
+        <el-descriptions-item label="支持的 Node.js 版本">
+          {{ diagnostic.nodeRange }}
+        </el-descriptions-item>
         <el-descriptions-item v-if="diagnostic.branding" label="应用身份">
           {{
             diagnostic.branding === 'registered'
@@ -271,8 +285,8 @@ onMounted(() => void load())
             effect="plain">
             {{ permissionLabel }}
           </el-tag>
-          <div v-if="environment?.permissionReason" class="runtime-field-hint">
-            {{ environment.permissionReason }}
+          <div v-if="permissionHint" class="runtime-field-hint">
+            {{ permissionHint }}
           </div>
         </el-descriptions-item>
         <el-descriptions-item v-if="environment?.checkedAt" label="最近环境检测">

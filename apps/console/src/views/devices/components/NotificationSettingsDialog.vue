@@ -26,6 +26,18 @@ const permissionLabel = computed(() =>
       }[environment.value.permission]
     : '未提供检测结果',
 )
+// 正常状态只显示权限标签；被禁止时展示具体原因，不直接渲染系统原始枚举。
+const permissionHint = computed(() => {
+  const value = environment.value
+  if (value?.permission !== 'denied' || !value.permissionReason) return ''
+  return {
+    Enabled: '',
+    DisabledForApplication: '当前应用的通知权限已关闭',
+    DisabledForUser: '当前用户的系统通知已关闭',
+    DisabledByGroupPolicy: '系统组策略禁止发送通知',
+    DisabledByManifest: '应用清单配置不允许发送通知',
+  }[value.permissionReason]
+})
 const sessionLabel = computed(() =>
   environment.value
     ? {
@@ -142,7 +154,22 @@ async function save() {
               {{ diagnostic.componentReady ? '已就绪' : '未就绪' }}
             </el-descriptions-item>
             <el-descriptions-item label="状态码">{{ diagnostic.code }}</el-descriptions-item>
-            <el-descriptions-item label="系统通知权限">{{ permissionLabel }}</el-descriptions-item>
+            <el-descriptions-item label="系统通知权限">
+              <el-tag
+                :type="
+                  environment?.permission === 'allowed'
+                    ? 'success'
+                    : environment?.permission === 'denied'
+                      ? 'danger'
+                      : 'info'
+                "
+                effect="plain">
+                {{ permissionLabel }}
+              </el-tag>
+              <div v-if="permissionHint" class="muted notification-permission-hint">
+                {{ permissionHint }}
+              </div>
+            </el-descriptions-item>
             <el-descriptions-item label="桌面会话">{{ sessionLabel }}</el-descriptions-item>
             <el-descriptions-item v-if="environment?.checkedAt" label="环境检测时间">
               {{ new Date(environment.checkedAt).toLocaleString() }}
@@ -179,6 +206,11 @@ async function save() {
 .notification-diagnostics {
   width: 100%;
   overflow-wrap: anywhere;
+}
+.notification-permission-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .notification-diagnostics-hint {
   width: 100%;

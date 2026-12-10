@@ -162,7 +162,16 @@ export function analyzeCommand(
             results.push(unknown('PROJECT_SCRIPT_ARGUMENTS', '追加参数可能改变脚本的 Shell 语义'))
             continue
           }
-          results.push(visit(tokens[0], [...tokens.slice(1), ...extra], dir, depth + 1, true).risk)
+          results.push(
+            visit(
+              tokens[0],
+              [...tokens.slice(1), ...extra],
+              dir,
+              depth + 1,
+              true,
+              extra.length === 0,
+            ).risk,
+          )
         }
       }
       return strongest(safe('PROJECT_SCRIPT_ANALYZED', '已分析项目脚本及生命周期钩子'), ...results)
@@ -178,8 +187,9 @@ export function analyzeCommand(
     cwd: string,
     depth: number,
     inScript = false,
+    declaredOnly = false,
   ): { risk: CommandRisk; target?: ExecutionTarget } {
-    const result = inspect(executable, args, cwd, depth, inScript)
+    const result = inspect(executable, args, cwd, depth, inScript, declaredOnly)
     findings.set(result.risk.ruleId, result.risk)
     return result
   }
@@ -190,6 +200,7 @@ export function analyzeCommand(
     cwd: string,
     depth: number,
     inScript: boolean,
+    declaredOnly: boolean,
   ): { risk: CommandRisk; target?: ExecutionTarget } {
     if (++steps > 128 || depth > 10)
       return { risk: unknown('COMMAND_ANALYSIS_LIMIT', '命令分析达到递归或数量上限') }
@@ -208,7 +219,7 @@ export function analyzeCommand(
       }
       const source = resolveProjectTool(project, cwd, program, ['cross-env'], args)
       const inner = args[index]
-        ? visit(args[index], args.slice(index + 1), cwd, depth + 1, true).risk
+        ? visit(args[index], args.slice(index + 1), cwd, depth + 1, true, declaredOnly).risk
         : unknown('PROJECT_SCRIPT_ENVIRONMENT', '无法确认 cross-env 的实际执行目标')
       return {
         risk: strongest(
@@ -345,6 +356,23 @@ export function analyzeCommand(
         risk: strongest(native, argument, source),
         target: resolved ? { executable: resolved, args } : undefined,
       }
+    }
+    // 用户已定义的项目脚本与临时命令区别对待：未知 CLI 若来自已声明、已安装且身份可核验的本地依赖，
+    // 可按项目脚本信任模型执行；仅信任脚本原有字面量参数，不信任调用者追加的参数。明确风险规则仍优先。
+    if (
+      inScript &&
+      declaredOnly &&
+      base.ruleId === 'UNRECOGNIZED_COMMAND' &&
+      executable === program
+    ) {
+      const target = resolveProjectTool(project, cwd, program, undefined, args)
+      if (target)
+        return {
+          risk: strongest(
+            argumentRisk(project, cwd, args, program),
+            safe('PROJECT_DECLARED_TOOL', '项目预定义脚本使用已核验的本地依赖入口'),
+          ),
+        }
     }
     // 已授权项目中的普通 Node 脚本保留原有构建/测试信任模型；直接动态求值仍审批。
     if (inScript && program === 'node' && args[0] && /\.[cm]?js$/.test(args[0])) {

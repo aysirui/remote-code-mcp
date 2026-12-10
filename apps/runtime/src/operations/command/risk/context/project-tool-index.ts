@@ -9,7 +9,7 @@ export function resolveProjectTool(
   project: ProjectContext,
   cwd: string,
   executable: string,
-  packages: readonly string[],
+  packages: readonly string[] | undefined,
   args: string[],
 ): ExecutionTarget | undefined {
   for (const dir of [...new Set([cwd, project.root])]) {
@@ -19,7 +19,10 @@ export function resolveProjectTool(
       ...manifest?.devDependencies,
       ...manifest?.optionalDependencies,
     }
-    for (const name of packages) {
+    // 未预置工具画像时，仅在项目已声明的同名依赖中寻找真实 CLI 入口，不遍历所有依赖。
+    const candidates =
+      packages ?? Object.keys(dependencies).filter((name) => name.split('/').at(-1) === executable)
+    for (const name of candidates) {
       if (!Object.hasOwn(dependencies, name)) continue
       const packageDir = project.inside(path.join(dir, 'node_modules', name))
       if (!packageDir) continue

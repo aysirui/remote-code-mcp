@@ -305,10 +305,52 @@ test('原生工具按照实际动作而非参数关键词分类', () => {
   expect(nativeRisk('gradle', ['-I', 'custom.gradle', 'test'])?.level).toBe('unknown')
 })
 
+test('预定义脚本信任已声明的本地依赖，不绑定工具名称或构建目录', async () => {
+  await manifest(root, {
+    devDependencies: { rimraf: '1.0.0', 'custom-tool': '1.0.0' },
+    scripts: {
+      clean: 'rimraf output',
+      'clean:custom': 'rimraf public/build .output',
+      verify: 'custom-tool artifacts',
+      outside: 'rimraf ../outside',
+      missing: 'missing-tool output',
+      dangerous: 'rimraf /',
+      root: 'rimraf .',
+      hooked: 'custom-tool output',
+      prehooked: 'pnpm publish',
+    },
+  })
+  await tool(root, 'rimraf', 'rimraf')
+  await tool(root, 'custom-tool', 'custom-tool')
+  const decide = (
+    name: string,
+    args: string[] = [],
+    policy: 'allow' | 'approval' | 'deny' = 'allow',
+  ) => commandDecision(workspace(policy), { executable: 'pnpm', args: ['run', name, ...args] })
+  for (const name of ['clean', 'clean:custom', 'verify'])
+    expect(decide(name).requiresApproval).toBe(false)
+  for (const name of ['outside', 'missing', 'hooked'])
+    expect(decide(name).requiresApproval).toBe(true)
+  for (const name of ['dangerous', 'root'])
+    expect(() => decide(name)).toThrow('COMMAND_SAFETY_DENIED')
+  expect(decide('clean', ['other']).requiresApproval).toBe(true)
+  expect(decide('clean', [], 'approval').requiresApproval).toBe(true)
+  expect(() => decide('clean', [], 'deny')).toThrow('POLICY_DENIED')
+  expect(
+    commandDecision(workspace(), { executable: 'rimraf', args: ['output'] }).requiresApproval,
+  ).toBe(true)
+  expect(
+    commandDecision(workspace(), { executable: 'custom-tool', args: ['artifacts'] })
+      .requiresApproval,
+  ).toBe(true)
+  await fs.rm(path.join(root, 'node_modules', 'custom-tool'), { recursive: true })
+  expect(decide('verify').requiresApproval).toBe(true)
+})
+
 test('实际 RCM Monorepo 的常规验收脚本及 Vue 类型检查入口无需审批', async () => {
   const repository = await fs.realpath(path.resolve(__dirname, '../../..'))
   const w = workspace('allow', repository)
-  for (const name of ['lint:fix', 'format', 'check', 'test', 'build']) {
+  for (const name of ['lint:fix', 'format', 'check', 'test', 'build', 'clean']) {
     const decision = commandDecision(w, { executable: 'pnpm', args: ['run', name] })
     expect({ name, risk: decision.risk, findings: decision.findings }).toMatchObject({
       name,

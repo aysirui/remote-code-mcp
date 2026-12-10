@@ -56,6 +56,12 @@ Copy-Item apps/console/.env.example apps/console/.env.local
 
 若已有环境文件，请直接编辑，不要覆盖已有配置。
 
+### 构建与清理
+
+`pnpm build` 按依赖顺序构建全部应用、共享包及文档站。各项目的正式构建负责清理自身输出目录；Server 开发模式首次启动也会清理旧产物，后续继续增量编译。
+
+需要手动清理时，可在停止相关运行服务后执行 `pnpm clean`（整个仓库的构建产物），或 `pnpm --filter @rcm/server clean`（仅 Server）。Runtime 的 `pnpm --filter @rcm/runtime build:server` 和 `pnpm --filter @rcm/runtime build:web` 分别清理并构建 `dist/server` 和 `dist/web`，不影响另一侧产物。清理不删除源码、依赖、数据库迁移或本地配置。清理后需要重新构建才能运行编译后的服务。
+
 ## 2. 启动 ngrok 并取得公开地址
 
 从 [ngrok 官方下载页面](https://ngrok.com/download) 安装对应系统的 CLI。登录 [Authtoken 页面](https://dashboard.ngrok.com/get-started/your-authtoken)，复制自己的 Token。

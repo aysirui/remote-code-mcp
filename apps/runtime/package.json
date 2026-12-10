@@ -19,8 +19,10 @@
     "start": "node dist/server/main.js",
     "test": "jest --runInBand",
     "typecheck": "tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p web/tsconfig.json && tsc -p test/tsconfig.json",
-    "build:server": "tsc -p tsconfig.json",
-    "build:web": "vite build --config web/vite.config.ts"
+    "build:server": "pnpm clean:server && tsc -p tsconfig.json",
+    "build:web": "vite build --config web/vite.config.ts",
+    "clean": "rimraf dist",
+    "clean:server": "rimraf dist/server"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
@@ -49,6 +51,7 @@
     "@types/ws": "^8.18.0",
     "@vitejs/plugin-vue": "catalog:",
     "jest": "catalog:",
+    "rimraf": "catalog:",
     "ts-jest": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",

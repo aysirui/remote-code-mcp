@@ -18,7 +18,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev": "vite build --watch",
-    "test": "node --test test/package-exports.test.mjs"
+    "test": "node --test test/package-exports.test.mjs",
+    "clean": "rimraf dist"
   },
   "dependencies": {
     "zod": "catalog:"
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@microsoft/api-extractor": "^7.60.2",
     "@types/node": "catalog:",
+    "rimraf": "catalog:",
     "typescript": "catalog:",
     "unplugin-dts": "1.1.2",
     "vite": "catalog:"

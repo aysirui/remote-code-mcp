@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [vue()],
+    // 正式构建仅清理本应用的静态输出目录。
+    build: { outDir: 'dist', emptyOutDir: true },
     server: {
       port: 5173,
       // 仅额外允许配置的公开 API 主机，不开放任意 Host。

@@ -2,10 +2,12 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 
+import { rimraf } from 'rimraf'
 import ts from 'typescript'
 
 const serverRoot = fileURLToPath(new URL('../', import.meta.url))
 const configPath = fileURLToPath(new URL('../tsconfig.json', import.meta.url))
+const distPath = fileURLToPath(new URL('../dist/', import.meta.url))
 const entryPath = fileURLToPath(new URL('../dist/main.js', import.meta.url))
 let child
 let closing = false
@@ -19,6 +21,9 @@ async function stopChild() {
   running.kill()
   await exited
 }
+
+// 开发模式首次启动清理历史编译产物；后续文件变更继续使用 TypeScript 增量监听，不重复清空。
+await rimraf(distPath)
 
 // 与生产构建读取同一份 tsconfig，通过 TypeScript 官方监听 API 编译。
 const host = ts.createWatchCompilerHost(

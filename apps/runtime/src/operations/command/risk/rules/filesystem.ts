@@ -11,6 +11,12 @@ export const evaluateFilesystemRisk: CommandRiskRule = ({ program, args, lower }
       'DEDICATED_TOOL_REQUIRED',
       '文件删除、移动和 Git 操作必须使用相应的专用工具',
     )
+  // rimraf 是递归删除工具；无论是否经项目脚本调用，明确的磁盘或当前项目根目录删除不得放行。
+  if (
+    program === 'rimraf' &&
+    args.some((arg) => /^(?:[\\/]+|[a-z]:[\\/]*|\.{1,2}(?:[\\/]+)?)$/i.test(arg))
+  )
+    return risk('critical', 'FILESYSTEM_ROOT_DELETE', '禁止直接递归删除磁盘或项目根目录')
   // 对权限变更的明确根目录目标执行硬拒绝；普通文件目标仍交给用户审批。
   if (
     /^(?:chmod|chown|chgrp|takeown)$/.test(program) &&

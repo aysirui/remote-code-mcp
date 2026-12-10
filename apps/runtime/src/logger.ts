@@ -5,6 +5,8 @@ import pretty from 'pino-pretty'
 
 import type { RpcRequest } from '@rcm/protocol'
 
+import { finishTerminalOutput, writeRuntimeOutput } from './terminal/terminal-output'
+
 /** 本地运行诊断，可附带请求参数、命令结果和异常；不记录 HTTP 响应正文。 */
 interface LogDetails {
   /** RPC ID 与 Server 的操作审计 ID 相同。 */
@@ -118,9 +120,16 @@ function outputOptions(isTTY: boolean | undefined) {
   return isTTY ? { ...options, hooks: { streamWrite: formatTerminalLine } } : options
 }
 
-const stdout = pino({ ...outputOptions(process.stdout.isTTY), level }, process.stdout)
+const stdout = pino(
+  { ...outputOptions(process.stdout.isTTY), level },
+  {
+    write: (line: string) => writeRuntimeOutput(process.stdout, line),
+  },
+)
 const stderrOptions = { ...outputOptions(process.stderr.isTTY), level: 'error' }
-const stderr = pino(stderrOptions, process.stderr)
+const stderr = pino(stderrOptions, {
+  write: (line: string) => writeRuntimeOutput(process.stderr, line),
+})
 
 /** Runtime 本地诊断日志；与发送给 Server 的 RPC 错误及审计元数据相互独立。 */
 export const logger = {
@@ -142,6 +151,7 @@ export const logger = {
   },
   /** 进程即将退出时同步写入标准错误，避免管道中的最后一条日志丢失。 */
   fatal(event: string, details: LogDetails): void {
+    finishTerminalOutput()
     pino(stderrOptions, pino.destination({ dest: 2, sync: true })).error(details, event)
   },
 }

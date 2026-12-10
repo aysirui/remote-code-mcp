@@ -8,6 +8,9 @@ import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
 import App from './App.vue'
-import { router } from './router'
+import { useLocalSession } from './composables/use-local-session'
+import { createRuntimeRouter } from './router'
 
-createApp(App).use(ElementPlus, { locale: zhCn }).use(router).mount('#app')
+const session = useLocalSession()
+const router = createRuntimeRouter(session.acceptFragment)
+createApp(App, { session }).use(ElementPlus, { locale: zhCn }).use(router).mount('#app')

@@ -65,7 +65,7 @@ pnpm --filter @rcm/runtime build
 pnpm --filter @rcm/runtime start
 ```
 
-打开终端输出的完整 `Local UI:` 管理链接，在 Runtime 中添加官方 Server，生成配对码并在 Console 确认绑定，再添加一个测试工作区，首次建议保留默认的文件和 Git 读取权限。
+在当前 Runtime 终端输入 `o` 并回车打开管理页面（或输入 `l` 获取一次性链接；非交互运行使用启动时的完整 `Local UI:` 链接），在 Runtime 中添加官方 Server，生成配对码并在 Console 确认绑定，再添加一个测试工作区，首次建议保留默认的文件和 Git 读取权限。
 
 ### 3. 接入 AI 客户端
 

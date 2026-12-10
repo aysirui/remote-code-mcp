@@ -25,13 +25,12 @@ const reportError = (error: unknown) => {
 import { requestLocal } from '../api/http'
 import type { LocalEventName } from '../api/local-events'
 
+import type { LocalSession } from './use-local-session'
 import { useRuntimeEvents } from './use-runtime-events'
 
 /** Runtime 本地管理视图的数据模型。 */
-export function useRuntimeConsole() {
-  const browserWindow = window
-  const token = ref(sessionStorage.getItem('rcm_key') || '')
-  const authorizationExpired = ref(false)
+export function useRuntimeConsole(session: LocalSession) {
+  const { token, authorizationExpired, launchPending } = session
   const status = ref<RuntimeStatus>({
     runtimeVersion: '',
     online: false,
@@ -73,39 +72,9 @@ export function useRuntimeConsole() {
     }
   }
 
-  /** 新启动链接可以在同一标签页恢复会话，不必再重启进程。 */
-  function readTokenFromUrl() {
-    const t = new URLSearchParams(location.hash.slice(1)).get('token')
-    if (t) {
-      token.value = t
-      authorizationExpired.value = false
-      sessionStorage.setItem('rcm_key', t)
-      history.replaceState(null, '', location.pathname + location.search)
-      return true
-    }
-    return false
-  }
-  readTokenFromUrl()
-  // 通知点击链接仅携带一次性短期凭据，换取本机管理会话后立即清理地址。
-  const launch = new URLSearchParams(location.hash.slice(1)).get('launch')
-  if (launch) {
-    history.replaceState(null, '', location.pathname + location.search)
-    void requestLocal<{ token: string }>('notification-launch', launch, 'POST')
-      .then((result) => {
-        token.value = result.token
-        authorizationExpired.value = false
-        sessionStorage.setItem('rcm_key', result.token)
-      })
-      .catch(() => {
-        authorizationExpired.value = true
-      })
-  }
-
   /** 凭据失效后清除旧会话与过期数据，停止继续使用无效凭据请求。 */
   function invalidateLocalSession() {
-    authorizationExpired.value = true
-    token.value = ''
-    sessionStorage.removeItem('rcm_key')
+    session.clear()
     stopEvents()
     status.value = { ...status.value, online: false }
     workspaces.value = []
@@ -188,13 +157,7 @@ export function useRuntimeConsole() {
     }
   }
 
-  const { stopEvents } = useRuntimeEvents(
-    browserWindow,
-    token,
-    applyEvent,
-    invalidateLocalSession,
-    readTokenFromUrl,
-  )
+  const { stopEvents } = useRuntimeEvents(token, applyEvent, invalidateLocalSession)
 
   const { answerWriteApproval } = useWriteApprovals(writeApprovals, api, refresh, reportError)
 
@@ -264,9 +227,9 @@ export function useRuntimeConsole() {
 
   return {
     ...notifications,
-    browserWindow,
     token,
     authorizationExpired,
+    launchPending,
     status,
     workspaces,
     writeApprovals,

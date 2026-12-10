@@ -1,14 +1,14 @@
-import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import path from 'node:path'
 
 import { RuntimeConnection } from './connection/runtime-connection'
+import { LocalLaunchTickets } from './local/launch/launch-ticket'
+import { LocalUiLauncher } from './local/launch/local-ui-launcher'
 import { LocalEvents } from './local/local-events'
 import { startLocalServer } from './local/local-server'
 import { logger, summarizeError } from './logger'
-import { NotificationLaunch } from './notifications/notification-launch'
 import { NotificationService } from './notifications/notification-service'
 import { WriteApprovalQueue } from './requests/write-approvals'
+import { printNonInteractiveAccess, startTerminal } from './terminal/terminal-service'
 import { runtimeVersion } from './version'
 import { load } from './workspace/state'
 
@@ -37,7 +37,8 @@ async function boot() {
   logger.info('runtime.starting', { version: runtimeVersion })
   const config = await load()
   const events = new LocalEvents()
-  const launch = new NotificationLaunch()
+  const tickets = new LocalLaunchTickets()
+  const launcher = new LocalUiLauncher(tickets)
   const localKey = randomBytes(32).toString('base64url')
   const port = Number(process.env.RUNTIME_PORT || 18787)
   const approvals = new WriteApprovalQueue(() => {
@@ -56,27 +57,15 @@ async function boot() {
       void connection.sync()
     },
     () => {
-      // 只打开受信任的本机页面。凭据不传给通知辅助程序，也不放在子进程参数中。
-      const ticket = launch.issue()
-      if (!ticket) return
-      const address = httpServer.address()
-      const localPort = address && typeof address === 'object' ? address.port : port
-      const url = 'http://127.0.0.1:' + localPort + '/approvals#launch=' + ticket
-      const program =
-        process.platform === 'win32'
-          ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe')
-          : '/usr/bin/open'
-      const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url]
-      const child = spawn(program, args, { detached: true, stdio: 'ignore', windowsHide: true })
-      child.on('error', () => logger.warn('notification.open_failed'))
-      child.unref()
+      const failed = () => logger.warn('notification.open_failed')
+      if (!launcher.open('approvals', failed)) failed()
     },
   )
   const connection = new RuntimeConnection(config, approvals, events, notifications)
   const httpServer = startLocalServer({
     port,
     localKey,
-    notificationLaunch: launch,
+    launchTickets: tickets,
     notifications,
     config,
     approvals,
@@ -86,10 +75,38 @@ async function boot() {
     connect: () => connection.connect(),
     sync: () => connection.sync(),
   })
+  let terminal: ReturnType<typeof startTerminal>
   let stopped = false
+  httpServer.once('listening', () => {
+    const address = httpServer.address()
+    if (!address || typeof address === 'string' || stopped) return
+    launcher.setListeningPort(address.port)
+    terminal = startTerminal({
+      launcher,
+      status: () => {
+        const snapshot = connection.status()
+        const state = snapshot.paused
+          ? '已暂停'
+          : snapshot.online
+            ? '已连接'
+            : snapshot.paired
+              ? '未连接'
+              : '未配对'
+        return [
+          'RCM Runtime v' + runtimeVersion,
+          '连接状态：' + state,
+          '本地管理地址：' + launcher.address(),
+          '待审批：' + approvals.list().length,
+        ].join('\n')
+      },
+    })
+    if (!terminal) printNonInteractiveAccess(launcher.address()!, localKey)
+  })
   const shutdown = () => {
     if (stopped) return
     stopped = true
+    terminal?.close()
+    launcher.dispose()
     logger.info('runtime.stopping')
     connection.stop()
     notifications.dispose()

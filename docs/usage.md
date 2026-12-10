@@ -3,6 +3,10 @@ title: Runtime 使用指南
 description: 配置和配对 Remote Code MCP Runtime，授权本地工作区、登记开发命令、切换服务器和管理 MCP 客户端的 OAuth 授权。
 ---
 
+<script setup>
+import LocalAuthDiagram from './.vitepress/theme/components/LocalAuthDiagram.vue'
+</script>
+
 # Runtime 使用指南
 
 使用 RCM 在线 MCP Server 服务，只需在存放代码的设备上启动 Runtime。先前往 [官方控制台](https://rcmconsole.aysirui.com/) 注册或登录账号。
@@ -35,7 +39,7 @@ pnpm --filter @rcm/runtime start
 
 :::
 
-启动后打开终端打印的完整本地管理链接，按下文配对官方 Server。
+启动后在 Runtime 终端输入 `o` 并回车，打开本地管理页面并按下文配对官方 Server。
 
 首次接入请参考 [AI 工具接入指南](./connect-clients.md)。工作区权限、审批和数据流向参见[工作区权限说明](./workspace-permissions.md)。
 
@@ -47,15 +51,40 @@ Runtime 默认保存配置到 `~/.remote-code-mcp/config.json`。可通过进程
 
 将 `RUNTIME_PORT` 设为 `0` 时，系统会分配空闲端口，Runtime 会在本地管理链接中显示该端口，并按实际监听地址校验 Host 和 Origin。
 
-直接启动 Runtime 即可，不用手动设置 Token。每次启动时，Runtime 都会生成随机的本地管理 Token，并在终端打印完整的 `Local UI:` 链接（例如 `http://127.0.0.1:18787/#token=...`）。浏览器页面读取链接片段，再通过 `Authorization: Bearer` 请求本地管理 API。它不是配对后的设备 Token，也不是 Console 的登录凭据。
+直接启动 Runtime 即可，不用手动设置 Token。每次启动时，Runtime 都会生成随机的本地管理 Token。交互式终端不再打印长期 Token，而是生成一次性 `Local UI:` 链接（`#launch=...`）。浏览器交换得到当前进程的管理 Token 后清理链接片段，再通过 `Authorization: Bearer` 请求本地管理 API。它不是配对后的设备 Token，也不是 Console 的登录凭据。
 
 回环地址只限制请求来自本机，不能证明请求者有管理权限。没有 Token，能访问该端口的其他本机进程就可能修改工作区授权、批准操作或解除设备绑定。因此，不要分享完整链接或公开本地管理端口。
 
-Token 不写入 Runtime 配置，只对当前进程有效。每次启动重新生成，是为了让以前复制、记录或泄露的链接在重启后失效。重启后，旧标签页若用旧 Token 重连会收到 `401`；请打开当前终端打印的新链接，刷新旧标签页不会更新 Token。已保存的设备绑定与工作区授权不受影响。
+Token 不写入 Runtime 配置，只对当前进程有效。每次启动重新生成，是为了让以前复制、记录或泄露的链接在重启后失效。重启后，旧标签页若用旧 Token 重连会收到 `401`；请在当前 Runtime 终端输入 `o` 或 `l` 重新进入页面，刷新旧标签页不会更新 Token。已保存的设备绑定与工作区授权不受影响。
+
+### 本地管理认证流程
+
+终端快捷命令与系统通知共用同一个本地启动服务。浏览器先使用短期、一次性凭据访问本地交换接口，再使用当前 Runtime 进程的管理 Token 调用本地 API。
+
+<LocalAuthDiagram />
+
+凭据过期或已使用时，请在 Runtime 终端重新输入 `o` 或 `l`；非交互模式仍使用启动时打印的 `#token=` 链接，不经过一次性凭据交换。此流程仅用于本机管理页面，与设备绑定、远程 MCP OAuth 授权无关。
+
+### 本地终端快捷命令
+
+当前 Runtime 进程在交互式终端运行时，输入以下命令并按 Enter：
+
+| 命令           | 作用                                                        |
+| -------------- | ----------------------------------------------------------- |
+| `o` / `open`   | 打开默认浏览器的本地管理页面，无需输入 Token                |
+| `l` / `link`   | 生成 2 分钟内仅可使用一次的本地管理链接，可复制到其他浏览器 |
+| `s` / `status` | 查看 Runtime 版本、连接状态、管理地址及待审批数量           |
+| `c` / `clear`  | 清理当前终端屏幕，不删除日志文件                            |
+| `h` / `help`   | 查看快捷命令                                                |
+| Ctrl+C         | 停止 Runtime                                                |
+
+系统通知的「查看详情」与终端打开页面共用本地启动服务，自动打开链接 30 秒有效。链接仅允许使用一次，请勿分享。链接过期、关闭浏览器或切换浏览器时重新输入 `o` 或 `l`，无需重启 Runtime。管理 Token 仍仅存于当前进程与浏览器标签页，不写入 Runtime 配置；重启后所有旧链接和会话失效。
+
+输入或输出被重定向、CI 或无交互终端时，不接管标准输入，保留原有启动链接（`#token=...`）作为访问方式；该链接含当前进程的完整管理凭据，应保护相关日志。Linux 自动打开浏览器依赖本机桌面和 `xdg-open`，失败时可使用 `l` 手动打开。
 
 ## Runtime 配对
 
-1. 打开当前 Runtime 启动时打印的完整 [本地管理链接](#本地管理-token)。
+1. 在当前 Runtime 终端输入 `o` 打开[本地管理页面](#本地终端快捷命令)，或使用 `l` 生成链接。
 2. 在本地 UI 添加或选择官方 Server，地址填写 `https://rcm.aysirui.com`（不带 `/mcp`）。
 3. 点击 **生成配对码**，获得临时配对码。
 4. 点击“打开平台授权页面”，在 [官方控制台](https://rcmconsole.aysirui.com/) 使用 RCM 账号登录，输入配对码并确认。

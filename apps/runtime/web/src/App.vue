@@ -3,12 +3,14 @@ import { provide } from 'vue'
 
 import { Bell, Connection, DocumentChecked, FolderOpened, Refresh } from '@element-plus/icons-vue'
 
+import type { LocalSession } from './composables/use-local-session'
 import { useRuntimeConsole } from './composables/use-runtime-console'
 import { LOCAL_AUTH_RECOVERY } from './local-auth'
 
-const ctx = useRuntimeConsole()
+const props = defineProps<{ session: LocalSession }>()
+const ctx = useRuntimeConsole(props.session)
 provide('runtime', ctx)
-const { token, authorizationExpired, status, writeApprovals, refresh } = ctx
+const { token, authorizationExpired, launchPending, status, writeApprovals, refresh } = ctx
 </script>
 <template>
   <div class="runtime-shell">
@@ -82,13 +84,18 @@ const { token, authorizationExpired, status, writeApprovals, refresh } = ctx
       </header>
       <main class="runtime-main">
         <el-alert
-          v-if="!token"
+          v-if="launchPending && !token"
+          type="info"
+          title="正在验证本地启动链接…"
+          :closable="false" />
+        <el-alert
+          v-else-if="!token"
           type="error"
           :title="authorizationExpired ? '本地管理凭据已失效' : '请使用本地管理链接打开'"
           :description="
             authorizationExpired
               ? LOCAL_AUTH_RECOVERY
-              : '请使用当前 Runtime 启动终端打印的完整链接（包含 #token=）。如果找不到该链接，请重启 Runtime，再使用新打印的链接打开页面。'
+              : '请在当前 Runtime 终端输入 o 并回车打开管理页面，或输入 l 获取新链接。非交互运行请使用当前启动时打印的完整链接。'
           "
           :closable="false" />
         <router-view v-else />

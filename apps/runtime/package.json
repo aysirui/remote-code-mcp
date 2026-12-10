@@ -14,7 +14,7 @@
   },
   "private": true,
   "scripts": {
-    "dev": "pnpm build:web && tsx watch src/main.ts",
+    "dev": "pnpm build:web && node --watch --watch-preserve-output --import tsx src/main.ts",
     "build": "pnpm build:server && pnpm build:web",
     "start": "node dist/server/main.js",
     "test": "jest --runInBand",

@@ -6,14 +6,21 @@ import RuntimeNotificationsPage from './views/notifications/index.vue'
 import RuntimeWorkspacesPage from './views/workspaces/index.vue'
 
 /** 本地管理路由共用一个 Runtime/SSE 会话，切换页面不会重复订阅事件。 */
-export const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/', redirect: '/connection' },
-    { path: '/connection', name: 'connection', component: RuntimeConnectionPage },
-    { path: '/workspaces', name: 'workspaces', component: RuntimeWorkspacesPage },
-    { path: '/notifications', name: 'notifications', component: RuntimeNotificationsPage },
-    { path: '/approvals', name: 'approvals', component: RuntimeApprovalsPage },
-    { path: '/:pathMatch(.*)*', redirect: '/connection' },
-  ],
-})
+export function createRuntimeRouter(acceptFragment: (hash: string) => boolean) {
+  const router = createRouter({
+    history: createWebHistory(),
+    routes: [
+      { path: '/', redirect: '/connection' },
+      { path: '/connection', name: 'connection', component: RuntimeConnectionPage },
+      { path: '/workspaces', name: 'workspaces', component: RuntimeWorkspacesPage },
+      { path: '/notifications', name: 'notifications', component: RuntimeNotificationsPage },
+      { path: '/approvals', name: 'approvals', component: RuntimeApprovalsPage },
+      { path: '/:pathMatch(.*)*', redirect: '/connection' },
+    ],
+  })
+  // 同一标签页重新打开认证链接也必须交换凭据，并清除路由中的片段。
+  router.beforeEach((to) => {
+    if (acceptFragment(to.hash)) return { path: to.path, query: to.query, hash: '', replace: true }
+  })
+  return router
+}

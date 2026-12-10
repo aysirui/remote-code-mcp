@@ -5,11 +5,9 @@ import { LocalAuthorizationError } from '../local-auth'
 
 /** 维护 Runtime 本地 SSE 生命周期，避免过期会话事件覆盖新会话状态。 */
 export function useRuntimeEvents(
-  browserWindow: Window,
   token: Ref<string>,
   applyEvent: (name: LocalEventName, payload: unknown) => void,
   invalidateLocalSession: () => void,
-  readTokenFromUrl: () => boolean,
 ) {
   let unsubscribeEvents: (() => void) | undefined
 
@@ -36,17 +34,12 @@ export function useRuntimeEvents(
       },
     )
   }
-  function restoreFromUrl() {
-    readTokenFromUrl()
-  }
   watch(token, connectEvents)
   onMounted(() => {
     connectEvents()
-    browserWindow.addEventListener('hashchange', restoreFromUrl)
   })
   onUnmounted(() => {
     stopEvents()
-    browserWindow.removeEventListener('hashchange', restoreFromUrl)
   })
 
   return { stopEvents }

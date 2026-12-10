@@ -7,8 +7,8 @@ import {
   type RpcRequest,
 } from '@rcm/protocol'
 
+import { LocalLaunchTickets } from '../src/local/launch/launch-ticket'
 import { approvalContent, eventContent } from '../src/notifications/notification-content'
-import { NotificationLaunch } from '../src/notifications/notification-launch'
 import { approvalMessage } from '../src/notifications/notification-policy'
 import { NotificationService } from '../src/notifications/notification-service'
 import {
@@ -216,7 +216,7 @@ test('平台回调仅识别实际提供的操作按钮', () => {
 test('通知打开详情凭据一次有效且会过期', () => {
   jest.useFakeTimers()
   try {
-    const launch = new NotificationLaunch()
+    const launch = new LocalLaunchTickets()
     const ticket = launch.issue()!
     expect(launch.consume(ticket)).toBe(true)
     expect(launch.consume(ticket)).toBe(false)

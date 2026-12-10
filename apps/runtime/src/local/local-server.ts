@@ -1,16 +1,16 @@
 import path from 'node:path'
-import { styleText } from 'node:util'
 
 import express, { type ErrorRequestHandler } from 'express'
 
 import { logger, summarizeError } from '../logger'
-import type { NotificationLaunch } from '../notifications/notification-launch'
 import { registerNotificationRoutes } from '../notifications/notification-routes'
 import type { NotificationService } from '../notifications/notification-service'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
 import type { Config } from '../workspace/state'
 
 import { registerEventsRoutes } from './events-routes'
+import { registerLaunchRoutes } from './launch/launch-routes'
+import type { LocalLaunchTickets } from './launch/launch-ticket'
 import type { LocalEvents } from './local-events'
 import { registerServerRoutes } from './server-routes'
 import { registerWorkspaceRoutes } from './workspace-routes'
@@ -24,7 +24,7 @@ export interface LocalServerOptions {
   approvals: WriteApprovalQueue
   events: LocalEvents
   notifications?: NotificationService
-  notificationLaunch?: NotificationLaunch
+  launchTickets?: LocalLaunchTickets
   status: () => object
   disconnect: () => void
   connect: () => void
@@ -33,7 +33,7 @@ export interface LocalServerOptions {
 
 /**
  * 启动仅监听 127.0.0.1 的本地管理服务。
- * 所有 /local/api 请求必须带启动时生成的 Bearer Token，
+ * 除一次性启动凭据交换外，所有 /local/api 请求必须带启动时生成的 Bearer Token，
  * 并强制 Host / Origin 校验，避免 DNS Rebinding 与跨站滥用。
  */
 export function startLocalServer(options: LocalServerOptions) {
@@ -88,21 +88,12 @@ export function startLocalServer(options: LocalServerOptions) {
   // 所有管理接口只注册到此 Router，鉴权与路由共用 Express 的挂载语义。
   const api = express.Router({ caseSensitive: true })
   app.use(/^\/local\/api(?=\/|$)/i, api)
-  if (options.notificationLaunch)
-    api.post('/notification-launch', (req, res) => {
-      const ticket = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
-      if (!ticket || !options.notificationLaunch?.consume(ticket)) {
-        res.status(401).json({ code: 'LOCAL_AUTH_REQUIRED', error: '通知启动凭据无效或已过期' })
-        return
-      }
-      res.json({ token: localKey })
-    })
+  if (options.launchTickets) registerLaunchRoutes(api, options.launchTickets, localKey)
   api.use((req, res, next) => {
     if (req.headers.authorization !== 'Bearer ' + localKey) {
       res.status(401).json({
         code: 'LOCAL_AUTH_REQUIRED',
-        error:
-          '本地管理凭据无效，请打开当前 Runtime 启动终端中的完整链接；找不到链接时，请重启 Runtime 后使用新链接。',
+        error: '本地管理凭据无效，请在当前 Runtime 终端输入 o 打开管理页面，或输入 l 生成新链接。',
       })
       return
     }
@@ -190,14 +181,6 @@ export function startLocalServer(options: LocalServerOptions) {
     const address = server.address()
     const listeningPort = address && typeof address === 'object' ? address.port : port
     logger.info('runtime.local_server.listening', { port: listeningPort })
-    // 启动提示与结构化日志分开；终端不支持颜色时仍保留空行及缩进。
-    const link = `Local UI: http://127.0.0.1:${listeningPort}/#token=${localKey}`
-    const warning = 'This URL is private; do not share its token.'
-    const useColor =
-      process.stdout.isTTY && process.stdout.hasColors() && process.env.NO_COLOR === undefined
-    console.log(
-      `\n  ${useColor ? styleText(['bold', 'cyan'], link) : link}\n  ${useColor ? styleText(['bold', 'yellow'], warning) : warning}\n`,
-    )
   })
   return server
 }

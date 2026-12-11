@@ -42,12 +42,43 @@ function scalarArguments(program: string, args: string[]): Set<number> {
   return indexes
 }
 
-/** 仅处理明确的风险参数和路径，不穷举所有合法选项。项目自身配置仍遵循可信项目模型。 */
+/** 调用者覆盖 Jest 的代码加载及执行配置需要确认；项目声明的配置仍按既有项目模型检查路径。 */
+const jestExecutionOptions = new Set([
+  'config',
+  'env',
+  'runner',
+  'testrunner',
+  'testenvironment',
+  'setupfiles',
+  'setupfilesafterenv',
+  'globalsetup',
+  'globalteardown',
+  'reporters',
+  'resolver',
+  'transform',
+  'testsequencer',
+  'snapshotserializers',
+  'projects',
+  'preset',
+  'watchplugins',
+  'filter',
+  'testresultsprocessor',
+  'modulenamemapper',
+  'modulepaths',
+  'moduledirectories',
+  'rootdir',
+  'testenvironmentoptions',
+])
+
+/** 仅处理明确的风险参数和路径，不穷举所有合法选项。
+ * additionalArgumentCount 表示调用者追加的参数数量，不影响已核验的项目入口。
+ */
 export function argumentRisk(
   project: ProjectContext,
   cwd: string,
   args: string[],
   program: string,
+  additionalArgumentCount = 0,
 ): CommandRisk | undefined {
   let scalars: Set<number>
   try {
@@ -57,6 +88,20 @@ export function argumentRisk(
   }
   for (const [index, arg] of args.entries()) {
     if (scalars.has(index)) continue
+    if (index >= args.length - additionalArgumentCount) {
+      const option = arg.split('=', 1)[0]
+      const name = option.replace(/^--/, '').replaceAll('-', '').toLowerCase()
+      if (
+        (program === 'jest' &&
+          (option === '-c' || (option.startsWith('--') && jestExecutionOptions.has(name)))) ||
+        (program === 'node' && option === '--test-reporter')
+      )
+        return risk(
+          'unknown',
+          'DEVELOPMENT_EXECUTION_OVERRIDE',
+          '追加参数可能改变测试配置或加载额外代码',
+        )
+    }
     if (
       arg.startsWith('@') ||
       /^(?:--?(?:require|import|loader|experimental-loader|preload|plugin|plugins|rulesdir|resolve-plugins-relative-to|init-script|exec|toolexec|overlay|fplugin)(?:=|$)|-Xplugin)/.test(

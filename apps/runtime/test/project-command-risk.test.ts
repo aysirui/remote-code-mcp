@@ -351,6 +351,63 @@ test('预定义脚本信任已声明的本地依赖，不绑定工具名称或�
   expect(decide('verify').requiresApproval).toBe(true)
 })
 
+test('项目声明的 Node 运行模式与 CLI 入口不因普通追加参数丢失信任', async () => {
+  const deps = { jest: '1.0.0', 'custom-tool': '1.0.0' }
+  await tool(root, 'jest', 'jest')
+  await tool(root, 'custom-tool', 'custom-tool')
+  await manifest(root, {
+    devDependencies: deps,
+    scripts: {
+      test: 'node --no-warnings --experimental-vm-modules ./node_modules/jest/cli.cjs --runInBand',
+      plain: 'node ./node_modules/jest/cli.cjs',
+      builtin: 'node --experimental-strip-types --test',
+      custom: 'node --no-warnings ./node_modules/custom-tool/cli.cjs',
+      missingEntry: 'node --no-warnings',
+      unknownOption: 'node --unknown-option ./node_modules/jest/cli.cjs',
+      loader: 'node --import ./loader.mjs ./node_modules/jest/cli.cjs',
+      wrongEntry: 'node --no-warnings ./node_modules/jest/other.cjs',
+    },
+  })
+  await fs.writeFile(path.join(root, 'node_modules', 'jest', 'other.cjs'), '')
+  const decide = (
+    name: string,
+    args: string[] = [],
+    policy: 'allow' | 'approval' | 'deny' = 'allow',
+  ) => commandDecision(workspace(policy), { executable: 'pnpm', args: ['run', name, ...args] })
+  const ordinary = ['--runTestsByPath', 'test/example.test.ts', '--silent', '--bail']
+  for (const name of ['test', 'plain']) {
+    expect(decide(name).requiresApproval).toBe(false)
+    expect(decide(name, ordinary).requiresApproval).toBe(false)
+    expect(decide(name, ordinary, 'approval').requiresApproval).toBe(true)
+    expect(() => decide(name, ordinary, 'deny')).toThrow('POLICY_DENIED')
+    for (const args of [
+      ['--config', 'other.config.js'],
+      ['--testEnvironment=custom'],
+      ['--setupFilesAfterEnv', 'setup.cjs'],
+      ['--reporters=custom'],
+      ['--runTestsByPath', '../outside.test.ts'],
+      ['--require', 'extra.cjs'],
+      ['--silent; echo changed'],
+    ])
+      expect(decide(name, args).requiresApproval).toBe(true)
+  }
+  expect(decide('builtin', ['test/example.test.js']).requiresApproval).toBe(false)
+  expect(decide('builtin', ['--test-reporter=custom']).requiresApproval).toBe(true)
+  expect(decide('custom').requiresApproval).toBe(false)
+  expect(decide('custom', ['--unknown']).requiresApproval).toBe(true)
+  expect(decide('missingEntry', ['./node_modules/jest/cli.cjs']).requiresApproval).toBe(true)
+  for (const name of ['unknownOption', 'loader', 'wrongEntry'])
+    expect(decide(name, ['--silent']).requiresApproval).toBe(true)
+
+  // 执行计划保留包管理器及原始参数，不改写项目脚本和生命周期。
+  expect(decide('test', ['--silent', '--bail']).target.args).toEqual([
+    'run',
+    'test',
+    '--silent',
+    '--bail',
+  ])
+})
+
 test('实际 RCM Monorepo 的常规验收脚本及 Vue 类型检查入口无需审批', async () => {
   const repository = await fs.realpath(path.resolve(__dirname, '../../..'))
   const w = workspace('allow', repository)
@@ -360,6 +417,30 @@ test('实际 RCM Monorepo 的常规验收脚本及 Vue 类型检查入口无需�
       name,
       risk: { level: 'normal' },
     })
+  }
+  for (const args of [
+    ['test'],
+    ['--filter', '@rcm/runtime', 'test'],
+    ['--filter', '@rcm/runtime', 'test', '--silent'],
+    ['--filter', '@rcm/runtime', 'test', '--bail'],
+    [
+      '--filter',
+      '@rcm/runtime',
+      'test',
+      '--runTestsByPath',
+      'test/operation-dispatch.test.ts',
+      'test/executors.test.ts',
+      'test/security-hardening.test.ts',
+      'test/project-command-risk.test.ts',
+      '--silent',
+    ],
+  ]) {
+    const decision = commandDecision(w, { executable: 'pnpm', args })
+    expect({ args, risk: decision.risk, findings: decision.findings }).toMatchObject({
+      args,
+      risk: { level: 'normal' },
+    })
+    expect(decision.requiresApproval).toBe(false)
   }
   const input = {
     executable: 'pnpm',

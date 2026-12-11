@@ -5,7 +5,7 @@ import type { LocalCommand } from '../../../../workspace/state'
 import { type ExecutionTarget, resolvePathProgram } from '../context/executable-resolver'
 import { ProjectContext } from '../context/project-context'
 import { resolveProjectTool } from '../context/project-tool-index'
-import { normalizeProgram } from '../normalize'
+import { commandPrefix, normalizeProgram } from '../normalize'
 import { javascriptTools } from '../profiles/javascript'
 import { nativeRisk } from '../profiles/native'
 import { type CommandRisk, normal, risk } from '../types'
@@ -41,6 +41,16 @@ export function strongest(...results: (CommandRisk | undefined)[]): CommandRisk 
       best = item
   return best ?? normal
 }
+
+/** 不加载代码、不改变入口的 Node 运行模式；未知前置选项仍须审批。 */
+const nodeModeFlags = new Set([
+  '--experimental-vm-modules',
+  '--experimental-strip-types',
+  '--experimental-transform-types',
+  '--no-experimental-strip-types',
+  '--enable-source-maps',
+  '--no-warnings',
+])
 
 type StaticEvaluator = (
   command: LocalCommand,
@@ -180,14 +190,8 @@ export function analyzeCommand(
             continue
           }
           results.push(
-            visit(
-              tokens[0],
-              [...tokens.slice(1), ...extra],
-              dir,
-              depth + 1,
-              true,
-              extra.length === 0,
-            ).risk,
+            visit(tokens[0], [...tokens.slice(1), ...extra], dir, depth + 1, true, extra.length)
+              .risk,
           )
         }
       }
@@ -204,9 +208,9 @@ export function analyzeCommand(
     cwd: string,
     depth: number,
     inScript = false,
-    declaredOnly = false,
+    additionalArgumentCount = 0,
   ): { risk: CommandRisk; target?: ExecutionTarget } {
-    const result = inspect(executable, args, cwd, depth, inScript, declaredOnly)
+    const result = inspect(executable, args, cwd, depth, inScript, additionalArgumentCount)
     findings.set(result.risk.ruleId, result.risk)
     return result
   }
@@ -217,11 +221,13 @@ export function analyzeCommand(
     cwd: string,
     depth: number,
     inScript: boolean,
-    declaredOnly: boolean,
+    additionalArgumentCount: number,
   ): { risk: CommandRisk; target?: ExecutionTarget } {
     if (++steps > 128 || depth > 10)
       return { risk: unknown('COMMAND_ANALYSIS_LIMIT', '命令分析达到递归或数量上限') }
     const program = normalizeProgram(executable)
+    // 追加参数只影响对应参数的信任；项目原有入口仍可核验。
+    const declaredOnly = inScript && additionalArgumentCount === 0
     const definition = { ...command, executable, args }
     const base = evaluateStatic(definition, depth === 0 && registered, inScript && declaredOnly)
     if (base.level === 'critical') return { risk: base }
@@ -248,7 +254,14 @@ export function analyzeCommand(
       }
       const source = resolveProjectTool(project, cwd, program, ['cross-env'], args)
       const inner = args[index]
-        ? visit(args[index], args.slice(index + 1), cwd, depth + 1, inScript, declaredOnly).risk
+        ? visit(
+            args[index],
+            args.slice(index + 1),
+            cwd,
+            depth + 1,
+            inScript,
+            additionalArgumentCount,
+          ).risk
         : unknown('PROJECT_SCRIPT_ENVIRONMENT', '无法确认 cross-env 的实际执行目标')
       return {
         risk: strongest(
@@ -302,7 +315,7 @@ export function analyzeCommand(
       }
       // 即使包装器本身来源未知，明确的内部危险命令也不能被遮蔽。
       const results = dirs.map((dir) =>
-        visit(wrapper.executable, wrapper.args, dir, depth + 1, inScript, declaredOnly),
+        visit(wrapper.executable, wrapper.args, dir, depth + 1, inScript, additionalArgumentCount),
       )
       const combined = strongest(...results.map((item) => item.risk))
       if (combined.level === 'critical' || combined.level === 'high') return { risk: combined }
@@ -393,7 +406,13 @@ export function analyzeCommand(
             ? risk('high', 'DEVELOPMENT_EXTERNAL_CHANGE', '开发工具可能安装或发布外部资源')
             : unknown('DEVELOPMENT_UNKNOWN_ACTION', '无法确认开发工具子命令'),
         }
-      const argument = argumentRisk(project, cwd, args, program)
+      const argument = argumentRisk(
+        project,
+        cwd,
+        args,
+        program,
+        inScript ? additionalArgumentCount : args.length,
+      )
       if (
         program === 'tsx' &&
         (!inScript ||
@@ -444,68 +463,84 @@ export function analyzeCommand(
           ),
         }
     }
-    // 项目脚本可能通过 Node 的模块运行选项启动已声明依赖的真实 bin。
-    // 仅接受已知非加载器选项及准确的 package.json bin 入口，不把任意 node_modules 脚本视为可信。
-    if (inScript && declaredOnly && program === 'node' && args[0] === '--experimental-vm-modules') {
-      const [, requested, ...cliArgs] = args
-      const match = /^(?:\.\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\/.+\.[cm]?js$/.exec(
-        requested ?? '',
-      )
-      if (match) {
-        const name = match[1]
-        const cli = name.split('/').at(-1)!
-        const target = resolveProjectTool(project, cwd, cli, [name], cliArgs)
+    // 统一识别项目声明的 Node 入口：先解析解释器前置选项，再分析脚本自身参数。
+    // 追加参数不能提供解释器选项或替换入口；已知 CLI 的普通追加参数沿用其风险规则。
+    if (inScript && program === 'node') {
+      const { options, operands } = commandPrefix(args, new Set())
+      const entryIndex = args.length - operands.length
+      const declaredCount = args.length - additionalArgumentCount
+      const interpreter = resolvePathProgram(executable, cwd)
+      const source = interpreter && !project.inside(interpreter) && project.identity(interpreter)
+      if (
+        source &&
+        options.every((option) => nodeModeFlags.has(option)) &&
+        entryIndex < declaredCount &&
+        /\.[cm]?js$/.test(operands[0] ?? '')
+      ) {
+        const [requested, ...cliArgs] = operands
         const entry = project.inside(path.resolve(cwd, requested))
-        const interpreter = resolvePathProgram(executable, cwd)
-        if (
-          target &&
-          entry &&
-          target.args[0] === entry &&
-          interpreter &&
-          !project.inside(interpreter) &&
-          project.identity(interpreter)
-        )
+        const match = /^(?:\.\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\/.+\.[cm]?js$/.exec(requested)
+        if (match) {
+          const name = match[1]
+          const cli = name.split('/').at(-1)!
+          // 已知依赖复用 CLI 的动作、参数及入口校验，不因追加普通参数丢失项目身份。
+          if (Object.hasOwn(javascriptTools, cli) && javascriptTools[cli].packages.includes(name)) {
+            const result = visit(cli, cliArgs, cwd, depth + 1, true, additionalArgumentCount)
+            if (result.risk.level === 'critical' || result.risk.level === 'high')
+              return { risk: result.risk }
+            if (entry && result.target?.args[0] === entry)
+              return {
+                risk: strongest(
+                  result.risk,
+                  safe('PROJECT_NODE_CLI', '已核验项目声明的 Node 运行模式及依赖入口'),
+                ),
+              }
+            if (result.risk.level === 'unknown') return { risk: result.risk }
+          } else if (declaredOnly) {
+            const target = resolveProjectTool(project, cwd, cli, [name], cliArgs)
+            if (entry && target?.args[0] === entry)
+              return {
+                risk: strongest(
+                  argumentRisk(project, cwd, cliArgs, cli),
+                  safe('PROJECT_NODE_CLI', '已核验项目声明的 Node 运行模式及依赖入口'),
+                ),
+              }
+          }
+          return {
+            risk: unknown(
+              'PROJECT_TOOL_SOURCE_UNKNOWN',
+              '无法确认 Node 项目依赖入口或追加参数的实际行为',
+            ),
+          }
+        }
+        // 普通项目源码脚本仍使用原有项目信任模型，不把工作区外或任意依赖内部文件视为已确认入口。
+        const scriptPath = requested.replaceAll('\\\\', '/')
+        if (!scriptPath.split('/').includes('node_modules') && entry && project.identity(entry))
           return {
             risk: strongest(
-              argumentRisk(project, cwd, cliArgs, cli),
-              safe('PROJECT_NODE_CLI', '已核验项目脚本的 Node 模块选项与本地依赖入口'),
+              argumentRisk(project, cwd, args, program, additionalArgumentCount),
+              safe('PROJECT_NODE_SCRIPT', '已识别项目声明的 Node 脚本入口'),
             ),
           }
       }
-    }
-    // 已授权项目中的普通 Node 脚本保留原有构建/测试信任模型；直接动态求值仍审批。
-    if (inScript && program === 'node' && args[0] && /\.[cm]?js$/.test(args[0])) {
-      const entry = project.inside(path.resolve(cwd, args[0]))
-      const interpreter = resolvePathProgram(executable, cwd)
-      const source =
-        entry &&
-        project.identity(entry) &&
-        interpreter &&
-        !project.inside(interpreter) &&
-        project.identity(interpreter)
-      return {
-        risk: strongest(
-          argumentRisk(project, cwd, args, program),
-          source
-            ? safe('PROJECT_NODE_SCRIPT', '已识别项目内普通 Node 脚本入口')
-            : unknown('PROJECT_SCRIPT_SOURCE_UNKNOWN', '无法确认项目脚本入口'),
-        ),
-      }
-    }
-    if (
-      inScript &&
-      program === 'node' &&
-      (args[0] === '--test' || (args[0] === '--experimental-strip-types' && args[1] === '--test'))
-    ) {
-      const interpreter = resolvePathProgram(executable, cwd)
-      return {
-        risk: strongest(
-          argumentRisk(project, cwd, args, program),
-          interpreter && !project.inside(interpreter) && project.identity(interpreter)
-            ? normal
-            : unknown('EXECUTABLE_SOURCE_UNKNOWN', '无法确认 Node 本机入口'),
-        ),
-      }
+      // Node 内置测试模式允许组合无加载副作用的运行选项；必须由项目自身声明。
+      const testIndex = args.indexOf('--test')
+      if (
+        source &&
+        testIndex >= 0 &&
+        testIndex < declaredCount &&
+        args.slice(0, testIndex).every((option) => nodeModeFlags.has(option))
+      )
+        return {
+          risk: strongest(
+            argumentRisk(project, cwd, args, program, additionalArgumentCount),
+            safe('PROJECT_NODE_TEST', '已确认项目声明的 Node 内置测试模式'),
+          ),
+        }
+      if (base.level === 'unknown')
+        return {
+          risk: unknown('PROJECT_NODE_ENTRY_UNKNOWN', '无法确认项目声明的 Node 入口或运行选项'),
+        }
     }
     // 既有静态规则用于系统查询、登记脚本及非项目类命令；对可解析程序绑定实际入口。
     const resolved = resolvePathProgram(executable, cwd)

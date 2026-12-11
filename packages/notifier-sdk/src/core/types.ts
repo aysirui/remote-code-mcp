@@ -47,7 +47,7 @@ export interface NotificationOptions {
   icon?: string
   sound?: boolean
   buttons?: NotificationButton[]
-  /** 到期时间（Unix 毫秒），默认发送后 60 秒；到期后旧按钮不再回传业务动作。 */
+  /** 到期时间（Unix 毫秒），默认发送后 60 秒。此值为 SDK 上限，原生组件可能提前结束交互；到期后旧按钮不再回传动作。 */
   expiresAt?: number
 }
 

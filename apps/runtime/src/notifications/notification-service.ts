@@ -229,15 +229,12 @@ export class NotificationService {
       )
       this.pending.add(approval.id)
       this.seen.set(approval.id, approval.expiresAt)
-      // 业务动作与平台文案由 Runtime 决定；SDK 不认识审批语义。
-      const windows = this.provider.getStatus().platform === 'win32'
-      const labels = windows
-        ? { deny: 'Deny', approve: 'Approve', review: 'Review' }
-        : {
-            deny: '拒绝',
-            approve: '批准',
-            review: message.actions.includes('approve') ? '查看详情' : '查看并审批',
-          }
+      // 按钮 ID 与显示文案分离，所有平台统一使用中文，SDK 负责原生标签映射。
+      const labels = {
+        deny: '拒绝',
+        approve: '批准',
+        review: message.actions.includes('approve') ? '查看详情' : '查看并审批',
+      }
       const buttons: NotificationButton[] = message.actions.map((id) => ({ id, label: labels[id] }))
       this.provider.notify(
         {
@@ -256,6 +253,11 @@ export class NotificationService {
               code: this.provider.getStatus().code,
             })
             this.deliveryFailed()
+            return
+          }
+          if (event.type === 'timeout' || event.type === 'dismissed') {
+            // 通知生命周期结束不代表审批结束；保留 seen 防止重复弹窗，其他审批渠道仍可处理。
+            if (this.pending.delete(approval.id)) this.provider.remove(approval.id)
             return
           }
           if (!this.pending.has(approval.id) || !this.enabled('approvalRequired')) {

@@ -107,7 +107,7 @@ export class Notifier implements NotificationClient {
     if (this.initializing) return this.initializing
     if (this.stopped || !this.supported || !supportsNotifierNode(this.nodeVersion))
       return Promise.resolve()
-    // macOS 品牌降级后可手动重试；Windows 默认身份为正常策略，不尝试重新注册。
+    // 配置了品牌且身份降级时，可重新检测以修复身份；无品牌配置不触发重建。
     this.initializing = this.prepare().finally(() => {
       this.initializing = undefined
     })
@@ -115,12 +115,12 @@ export class Notifier implements NotificationClient {
   }
 
   private async prepare() {
-    // 正常适配器只刷新系统诊断；失败或 macOS 品牌降级且无活动通知时才重新创建。
+    // 正常适配器只刷新系统诊断；失败或品牌降级且无活动通知时才重新创建。
     if (
       !this.adapter ||
       this.code !== 'AVAILABLE' ||
-      (this.platform === 'darwin' &&
-        !!this.options.brand &&
+      (!!this.options.brand &&
+        (this.platform === 'darwin' || (this.platform === 'win32' && process.arch === 'x64')) &&
         this.adapter.branding === 'default' &&
         !this.ids.size)
     ) {
@@ -258,6 +258,7 @@ export class Notifier implements NotificationClient {
           response: callbackValue(response),
         })
         this.failure('NOTIFICATION_SEND_FAILED')
+        this.remove(message.id)
         callback({ type: 'error', code: 'NOTIFICATION_SEND_FAILED' })
         return
       }
@@ -276,8 +277,12 @@ export class Notifier implements NotificationClient {
           actions: buttons.map((button) => button.id),
           status: event.type === 'action' ? event.actionId : event.type,
         })
-      // 空回调不代表关闭或批准；明确事件仅回传一次。
-      if (event.type !== 'unknown') settled = true
+      // 空回调不能推断动作。原生交互通道结束后及时撤回带按钮通知，
+      // 不留下仍可点击但无法处理的旧按钮；普通消息保留原有展示时效。
+      if (event.type !== 'unknown') {
+        settled = true
+        if (buttons.length) this.remove(message.id)
+      }
       callback(event)
     }
     try {

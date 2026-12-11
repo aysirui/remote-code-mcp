@@ -495,14 +495,14 @@ test('Windows 原生适配器稳定按钮回传贯穿真实审批队列，并拒
     events.push(event),
   )
   const [options, callback] = native.mock.calls[0]
-  expect(options.actions).toEqual(['Deny', 'Approve', 'Review'])
+  expect(options.actions).toEqual(['拒绝', '批准', '查看详情'])
   callback(null, 'unknown')
   expect(f.queue.list()).toHaveLength(1)
-  callback(null, 'approve')
+  callback(null, '批准', { activationType: '批准' })
   await expect(pending).resolves.toMatchObject({ approved: true })
   expect(f.queue.list()).toHaveLength(0)
   expect(events.at(-1)).toMatchObject({ kind: 'approval-closed', status: 'approved' })
-  callback(null, 'deny')
+  callback(null, '拒绝')
   expect(events.filter((event) => event.kind === 'approval-closed')).toHaveLength(1)
   f.service.dispose()
 })
@@ -523,6 +523,41 @@ test('含引号和括号的完整命令允许快捷审批，但控制字符、�
     const text = 'node -e "one\ntwo"'
     expect(approvalMessage(commandApproval(text, text), true, true).actions).toEqual(['review'])
   } finally {
+    f.service.dispose()
+  }
+})
+
+test('系统通知超时不结束业务审批、不重复弹窗，也不接受过期原生决定', async () => {
+  const native = jest.fn(
+    (
+      _options: Record<string, unknown>,
+      _callback: (error: unknown, response: unknown, metadata?: { action?: string }) => void,
+    ) => {},
+  )
+  const provider = new Notifier({}, 'win32', '24.15.0', async () => () => ({ notify: native }))
+  const f = fixture(provider)
+  try {
+    await f.service.refresh()
+    const events: ApprovalEvent[] = []
+    const pending = f.queue.request(f.request('git.status'), f.workspace, (event) =>
+      events.push(event),
+    )
+    const id = f.queue.list()[0].id
+    const [options, callback] = native.mock.calls[0]
+    expect(options.actions).toEqual(['拒绝', '批准', '查看详情'])
+    callback(null, 'timeout', { action: 'timedout' })
+    expect(native.mock.calls[1][0]).toEqual({ remove: options.id })
+    expect(f.queue.list()).toHaveLength(1)
+    expect(f.queue.list()[0].id).toBe(id)
+    expect(provider.available()).toBe(true)
+    f.service.reconcile()
+    expect(native).toHaveBeenCalledTimes(2)
+    callback(null, '批准', { action: 'buttonClicked' })
+    expect(f.queue.list()).toHaveLength(1)
+    expect(f.queue.answerRemote('rpc', id, true)).toBe(true)
+    await expect(pending).resolves.toMatchObject({ approved: true })
+  } finally {
+    f.queue.cancelAll()
     f.service.dispose()
   }
 })

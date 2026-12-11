@@ -185,7 +185,7 @@ onMounted(() => void load())
               ? 'RCM Runtime（已配置）'
               : diagnostic.branding === 'default'
                 ? diagnostic.platform === 'win32'
-                  ? 'SnoreToast（默认交互身份）'
+                  ? 'SnoreToast（默认身份）'
                   : '系统组件默认身份'
                 : '未验证'
           }}

@@ -59,23 +59,33 @@ test('组件加载、初始化和发送失败可区分且重新检测可恢复',
   expect(provider.getStatus().code).toBe('STOPPED')
 })
 
-test('Windows 使用默认应用身份，发送和撤回不传自定义 appID，保留正文 RCM 图标', () => {
+test('Windows 发送及撤回使用已验证身份，默认身份不传 appID，保留正文图标', () => {
   const options = { title: 'RCM', message: 'test', actions: ['Deny', 'Review'] }
-  expect(windowsNotificationOptions(options, 'rcm.png')).toEqual({
+  expect(windowsNotificationOptions(options, { icon: 'rcm.png' })).toEqual({
     ...options,
     icon: 'rcm.png',
   })
   expect(
     windowsNotificationOptions(
       { ...options, appID: 'com.aysirui.rcm.runtime', appName: 'RCM' },
-      'rcm.png',
+      { icon: 'rcm.png' },
     ),
   ).toEqual({
     ...options,
     icon: 'rcm.png',
   })
-  expect(windowsNotificationOptions({ remove: 42 }, 'rcm.png')).toEqual({ remove: 42 })
+  expect(windowsNotificationOptions({ remove: 42 }, { icon: 'rcm.png' })).toEqual({ remove: 42 })
   expect(windowsNotificationOptions(options)).toEqual(options)
+  const identity = { appId: 'demo.app', icon: 'rcm.png' }
+  expect(windowsNotificationOptions(options, identity)).toEqual({
+    ...options,
+    appID: 'demo.app',
+    icon: 'rcm.png',
+  })
+  expect(windowsNotificationOptions({ remove: 42, appID: 'other.app' }, identity)).toEqual({
+    remove: 42,
+    appID: 'demo.app',
+  })
 })
 
 test('通知专用 Logo 圆角透明且中心保留原图，不修改品牌源图', async () => {
@@ -154,6 +164,14 @@ test('Windows 仅接受明确的 WinRT 枚举值，未知身份和命令失败�
   expect(executable).toContain('powershell.exe')
   expect(args).toContain('-NonInteractive')
   expect(Buffer.from(args.at(-1)!, 'base64').toString('utf16le')).toContain(windowsDefaultAppId)
+  await expect(inspectWindowsEnvironment(run, 'x64', 'demo.app')).resolves.toMatchObject({
+    permission: 'allowed',
+  })
+  expect(
+    Buffer.from((run.mock.calls[1] as unknown as [string, string[]])[1].at(-1)!, 'base64').toString(
+      'utf16le',
+    ),
+  ).toContain('demo.app')
   await expect(inspectWindowsEnvironment(run, 'ia32')).resolves.toMatchObject({
     permission: 'unknown',
     desktopSession: 'interactive',
@@ -327,8 +345,90 @@ test('重复标签不能映射到不同动作 ID，单条通知的显式图标�
     ).toThrow('INVALID_NOTIFICATION_BUTTONS')
     expect(native).not.toHaveBeenCalled()
     expect(
-      windowsNotificationOptions({ title: 'demo', icon: 'explicit.png' }, 'brand.png'),
+      windowsNotificationOptions({ title: 'demo', icon: 'explicit.png' }, { icon: 'brand.png' }),
     ).toMatchObject({ icon: 'explicit.png' })
+  } finally {
+    client.dispose()
+  }
+})
+
+test('Windows 中文按钮的原生标签准确映射业务 ID，矛盾或未知中文回调不触发动作', () => {
+  const chinese: NotificationButton[] = [
+    { id: 'approve', label: '批准' },
+    { id: 'deny', label: '拒绝' },
+    { id: 'review', label: '查看详情' },
+  ]
+  for (const button of chinese) {
+    expect(
+      decodeEvent(
+        'win32',
+        button.label,
+        {
+          action: 'buttonClicked',
+          button: button.label,
+          activationType: button.label,
+        },
+        chinese,
+      ),
+    ).toEqual({ type: 'action', actionId: button.id })
+  }
+  expect(
+    decodeEvent(
+      'win32',
+      '批准',
+      { action: 'buttonClicked', button: '拒绝', activationType: '拒绝' },
+      chinese,
+    ),
+  ).toEqual({ type: 'unknown' })
+  expect(
+    decodeEvent('win32', undefined, { action: 'buttonClicked', button: '查看并审批' }, chinese),
+  ).toEqual({ type: 'unknown' })
+  expect(decodeEvent('win32', '批准', { action: 'timedout' }, chinese)).toEqual({ type: 'timeout' })
+})
+
+test.each([
+  ['timedout', 'timeout'],
+  ['dismissed', 'dismissed'],
+  ['hidden', 'dismissed'],
+] as const)('原生 %s 提前结束交互，立即撤回且不再次回调', async (nativeAction, eventType) => {
+  jest.useFakeTimers()
+  const notify = jest.fn((_options: Record<string, unknown>, _callback: NativeCallback) => {})
+  const client = new Notifier({}, 'win32', '24.15.0', async () => () => ({ notify }))
+  try {
+    await client.refresh()
+    const event = jest.fn()
+    client.notify(
+      { id: 'interactive', title: '测试', body: '测试', buttons, expiresAt: Date.now() + 120000 },
+      event,
+    )
+    const [options, callback] = notify.mock.calls[0]
+    callback(null, nativeAction, { action: nativeAction })
+    expect(event).toHaveBeenCalledWith({ type: eventType })
+    expect(notify.mock.calls[1][0]).toEqual({ remove: options.id })
+    callback(null, 'approve', { action: 'buttonClicked', button: 'Approve' })
+    jest.advanceTimersByTime(120001)
+    expect(event).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledTimes(2)
+    expect(client.available()).toBe(true)
+  } finally {
+    client.dispose()
+    jest.useRealTimers()
+  }
+})
+
+test('普通通知原生横幅超时后仍保留原有效期，便于通知中心阅读及主动撤回', async () => {
+  const notify = jest.fn((_options: Record<string, unknown>, _callback: NativeCallback) => {})
+  const client = new Notifier({}, 'win32', '24.15.0', async () => () => ({ notify }))
+  try {
+    await client.refresh()
+    const event = jest.fn()
+    client.notify({ id: 'plain', title: '测试', body: '测试' }, event)
+    const [options, callback] = notify.mock.calls[0]
+    callback(null, 'timeout', { action: 'timedout' })
+    expect(event).toHaveBeenCalledWith({ type: 'timeout' })
+    expect(notify).toHaveBeenCalledTimes(1)
+    client.remove('plain')
+    expect(notify.mock.calls[1][0]).toEqual({ remove: options.id })
   } finally {
     client.dispose()
   }

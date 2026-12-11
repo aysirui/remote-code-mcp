@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "test:manual": "tsx test/manual/notification.ts",
-    "test:windows": "node test/manual/windows-callback.mjs",
+    "test:windows": "tsx test/manual/windows-callback.ts",
     "clean": "rimraf dist"
   },
   "dependencies": {

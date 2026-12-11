@@ -57,28 +57,34 @@ try {
 $result | ConvertTo-Json -Compress
 `
 
+/** 使用固定 PowerShell 路径及编码脚本执行平台查询，不经过 shell 命令拼接。 */
+export async function runWindowsScript(source: string, run = runHelper) {
+  const executable = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  )
+  return run(executable, [
+    '-NoLogo',
+    '-NoProfile',
+    '-NonInteractive',
+    '-EncodedCommand',
+    Buffer.from(source, 'utf16le').toString('base64'),
+  ])
+}
+
 export async function inspectWindowsEnvironment(
   run = runHelper,
   arch = process.arch,
+  appId = arch === 'x64' ? windowsDefaultAppId : undefined,
 ): Promise<NotificationEnvironment> {
-  // x86 使用另一版本二进制，不猜测其应用身份；会话检测仍然有效。
-  const appId = arch === 'x64' ? windowsDefaultAppId : undefined
+  // 未知身份不推断权限；仅允许有效标识进入 WinRT 查询。
+  if (appId && !/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,127}$/.test(appId)) appId = undefined
   const unknown: NotificationEnvironment = { permission: 'unknown', desktopSession: 'unknown' }
   try {
-    const executable = path.join(
-      process.env.SystemRoot || 'C:\\Windows',
-      'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe',
-    )
-    const stdout = await run(executable, [
-      '-NoLogo',
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      Buffer.from(script(appId), 'utf16le').toString('base64'),
-    ])
+    const stdout = await runWindowsScript(script(appId), run)
     const value = JSON.parse(stdout) as Record<string, unknown>
     const desktopSession =
       value.desktopSession === 'interactive' || value.desktopSession === 'unavailable'

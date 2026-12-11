@@ -10,6 +10,7 @@ COPY apps/console/package.json apps/console/package.json
 COPY apps/runtime/package.json apps/runtime/package.json
 COPY apps/website/package.json apps/website/package.json
 COPY packages/protocol/package.json packages/protocol/package.json
+COPY packages/notifier-sdk/package.json packages/notifier-sdk/package.json
 RUN HUSKY=0 pnpm --filter @rcm/website... install --frozen-lockfile
 # 官网只读取自身源码；公开站点 URL 用于生成规范地址、分享信息及 sitemap。
 COPY apps/website apps/website

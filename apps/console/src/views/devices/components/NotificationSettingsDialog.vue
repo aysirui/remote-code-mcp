@@ -15,7 +15,6 @@ const enabled = ref(true)
 const busy = ref(false)
 const diagnostic = computed(() => snapshot.value?.state?.diagnostic)
 const environment = computed(() => diagnostic.value?.environment)
-const testResult = computed(() => snapshot.value?.state?.test)
 const permissionLabel = computed(() =>
   environment.value
     ? {
@@ -48,18 +47,6 @@ const sessionLabel = computed(() =>
         unsupported: '当前平台不支持检测',
       }[environment.value.desktopSession]
     : '未提供检测结果',
-)
-const testLabel = computed(() =>
-  testResult.value
-    ? {
-        pending: '等待本机确认',
-        received: '用户已确认收到',
-        notReceived: '用户未收到通知',
-        failed: '发送失败',
-        expired: '确认已超时',
-        invalidated: '环境已变化，请重新测试',
-      }[testResult.value.status]
-    : '尚未测试或当前版本未提供',
 )
 let revision = 0
 
@@ -174,20 +161,12 @@ async function save() {
             <el-descriptions-item v-if="environment?.checkedAt" label="环境检测时间">
               {{ new Date(environment.checkedAt).toLocaleString() }}
             </el-descriptions-item>
-            <el-descriptions-item label="通知送达验证">
-              <el-tag :type="testResult?.status === 'received' ? 'success' : 'info'" effect="plain">
-                {{ testLabel }}
-              </el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item v-if="testResult" label="最近测试时间">
-              {{ new Date(testResult.startedAt).toLocaleString() }}
-            </el-descriptions-item>
             <el-descriptions-item v-if="!snapshot.state?.available" label="Node.js">
               {{ diagnostic.nodeVersion }}；要求 {{ diagnostic.nodeRange }}
             </el-descriptions-item>
           </el-descriptions>
           <div class="muted notification-diagnostics-hint">
-            诊断为本机上报的快照；权限检测及送达确认只能在 Runtime 中操作。
+            诊断为本机上报的快照；可在 Runtime 中重新检测系统权限及运行环境。
           </div>
           <el-button :disabled="busy" @click="refreshSnapshot">刷新诊断信息</el-button>
         </el-form-item>

@@ -1,0 +1,45 @@
+{
+  "name": "@rcm/notifier-sdk",
+  "version": "0.13.1",
+  "description": "Windows、macOS 原生系统通知与交互 SDK",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    }
+  },
+  "scripts": {
+    "build": "pnpm clean && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+    "test:manual": "tsx test/manual/notification.ts",
+    "test:windows": "node test/manual/windows-callback.mjs",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "semver": "^7.8.6",
+    "sharp": "catalog:"
+  },
+  "optionalDependencies": {
+    "node-notifier": "12.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/jest": "catalog:",
+    "@types/semver": "^7.8.0",
+    "jest": "catalog:",
+    "ts-jest": "catalog:",
+    "tsx": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
+  }
+}

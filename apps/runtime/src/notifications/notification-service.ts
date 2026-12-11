@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import path from 'node:path'
 
 import type { z } from 'zod'
 
+import { createNotifier, type NotificationButton, type NotificationClient } from '@rcm/notifier-sdk'
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
   type NotificationSettings,
@@ -14,9 +18,39 @@ import { activeServer, type Config, save } from '../workspace/state'
 
 import { eventContent } from './notification-content'
 import { approvalMessage } from './notification-policy'
-import { NotificationTestSession } from './notification-test'
-import { NodeNotifierProvider } from './providers/node-notifier'
-import type { NativeProvider } from './providers/types'
+
+/** 品牌资源属于 Runtime；SDK 只接收调用方配置，不寻找 Runtime 文件。 */
+function createRuntimeNotifier() {
+  const directory =
+    process.platform === 'darwin'
+      ? path.join(homedir(), 'Library', 'Application Support', 'RCM Runtime', 'Notifications')
+      : path.join(
+          process.env.LOCALAPPDATA ?? path.join(homedir(), 'AppData', 'Local'),
+          'RCM Runtime',
+          'Notifications',
+        )
+  return createNotifier({
+    brand: {
+      appName: 'RCM Runtime',
+      appId: 'com.aysirui.rcm.runtime',
+      directory,
+      logo: async () => {
+        for (const filename of [
+          path.resolve(__dirname, '../../web/public/logo-square.png'),
+          path.resolve(__dirname, '../../web/logo-square.png'),
+        ]) {
+          try {
+            return await readFile(filename)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+          }
+        }
+        throw Error('NOTIFICATION_LOGO_MISSING')
+      },
+    },
+    logger: (level, event, details) => logger[level](event, details),
+  })
+}
 
 type EventName = Exclude<
   keyof NotificationSettings,
@@ -33,20 +67,14 @@ export class NotificationService {
   private recoveryTimer?: ReturnType<typeof setTimeout>
   private refreshing?: Promise<void>
   private stopped = false
-  private readonly testSession: NotificationTestSession
 
   constructor(
     private readonly config: Config,
     private readonly approvals: WriteApprovalQueue,
     private readonly changed: () => void,
     private readonly openApprovals: () => void,
-    private readonly provider: NativeProvider = new NodeNotifierProvider(),
-  ) {
-    this.testSession = new NotificationTestSession(
-      (id) => this.provider.remove(id),
-      () => this.changed(),
-    )
-  }
+    private readonly provider: NotificationClient = createRuntimeNotifier(),
+  ) {}
 
   settings() {
     return this.config.notifications ?? DEFAULT_NOTIFICATION_SETTINGS
@@ -58,8 +86,7 @@ export class NotificationService {
     return {
       supported: this.provider.supported,
       available: this.provider.available(),
-      diagnostic: this.provider.diagnostic(),
-      test: this.testSession.snapshot(),
+      diagnostic: this.provider.getStatus(),
       localEnabled: settings.enabled,
       profileEnabled,
       enabled: settings.enabled && profileEnabled,
@@ -77,7 +104,7 @@ export class NotificationService {
   private scheduleRecovery() {
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
     this.recoveryTimer = undefined
-    const diagnostic = this.provider.diagnostic()
+    const diagnostic = this.provider.getStatus()
     if (this.stopped || !this.settings().enabled || diagnostic.retryAt === undefined) return
     this.recoveryTimer = setTimeout(
       () => void this.refresh(),
@@ -96,14 +123,11 @@ export class NotificationService {
   }
 
   private async refreshProvider(manual: boolean) {
-    const previous = this.provider.diagnostic().code
-    const generation = this.provider.generation?.()
+    const previous = this.provider.getStatus().code
     // 禁用时不创建开始菜单快捷方式或辅助应用；显式重新检测可主动准备组件。
-    if (this.settings().enabled || manual) await this.provider.ensureReady()
+    if (this.settings().enabled || manual) await this.provider.refresh()
     if (this.stopped) return
-    const diagnostic = this.provider.diagnostic()
-    if (generation !== this.provider.generation?.() || diagnostic.code !== 'AVAILABLE')
-      this.testSession.invalidate()
+    const diagnostic = this.provider.getStatus()
     if (diagnostic.code === 'UNSUPPORTED_NODE_VERSION')
       logger.warn('notification.unsupported_node', {
         code: diagnostic.code,
@@ -128,7 +152,6 @@ export class NotificationService {
 
   private deliveryFailed() {
     if (this.stopped) return
-    this.testSession.invalidate()
     this.reconcile()
     this.scheduleRecovery()
     this.changed()
@@ -180,8 +203,6 @@ export class NotificationService {
   }
 
   reconcile() {
-    const state = this.state()
-    if (!state.enabled || !state.available) this.testSession.invalidate()
     for (const [id, expires] of this.seen) if (expires <= Date.now()) this.seen.delete(id)
     const approvals = this.approvals.list()
     const current = new Set(approvals.map((item) => item.id))
@@ -208,19 +229,31 @@ export class NotificationService {
       )
       this.pending.add(approval.id)
       this.seen.set(approval.id, approval.expiresAt)
+      // 业务动作与平台文案由 Runtime 决定；SDK 不认识审批语义。
+      const windows = this.provider.getStatus().platform === 'win32'
+      const labels = windows
+        ? { deny: 'Deny', approve: 'Approve', review: 'Review' }
+        : {
+            deny: '拒绝',
+            approve: '批准',
+            review: message.actions.includes('approve') ? '查看详情' : '查看并审批',
+          }
+      const buttons: NotificationButton[] = message.actions.map((id) => ({ id, label: labels[id] }))
       this.provider.notify(
         {
           id: approval.id,
-          ...message,
+          title: message.title,
+          body: message.body,
+          buttons,
           sound: this.settings().sound,
           expiresAt: approval.expiresAt,
         },
-        (action, failed) => {
-          if (failed) {
+        (event) => {
+          if (event.type === 'error') {
             logger.warn('notification.delivery_failed', {
               kind: 'approval',
               approvalId: approval.id,
-              code: this.provider.diagnostic().code,
+              code: this.provider.getStatus().code,
             })
             this.deliveryFailed()
             return
@@ -232,6 +265,12 @@ export class NotificationService {
             })
             return
           }
+          const action =
+            event.type === 'action'
+              ? message.actions.find((id) => id === event.actionId)
+              : event.type === 'click'
+                ? 'review'
+                : undefined
           if (!action || !message.actions.includes(action)) {
             logger.debug('notification.action_ignored', {
               approvalId: approval.id,
@@ -240,6 +279,7 @@ export class NotificationService {
             return
           }
           if (action === 'review') {
+            logger.info('notification.review_requested', { approvalId: approval.id })
             this.openApprovals()
             return
           }
@@ -298,12 +338,13 @@ export class NotificationService {
         id,
         ...eventContent(title, body),
         sound: this.settings().sound,
+        expiresAt,
       },
-      (_action, failed) => {
-        if (failed) {
+      (result) => {
+        if (result.type === 'error') {
           logger.warn('notification.delivery_failed', {
             kind: event,
-            code: this.provider.diagnostic().code,
+            code: this.provider.getStatus().code,
           })
           this.deliveryFailed()
         }
@@ -335,38 +376,8 @@ export class NotificationService {
     return accepted
   }
 
-  test() {
-    if (this.stopped || !this.state().enabled || !this.state().available) return false
-    return this.testSession.start((id, expiresAt, failed) => {
-      this.provider.notify(
-        {
-          id,
-          title: 'RCM · 测试通知',
-          body: '系统通知发送测试，请在 Runtime 中确认是否收到。',
-          expiresAt,
-          sound: this.settings().sound,
-        },
-        (_action, error) => {
-          if (!error || this.stopped) return
-          failed()
-          logger.warn('notification.delivery_failed', {
-            kind: 'test',
-            code: this.provider.diagnostic().code,
-          })
-          this.deliveryFailed()
-        },
-      )
-    })
-  }
-
-  confirmTest(id: string, received: boolean) {
-    if (this.stopped || !this.state().enabled || !this.state().available) return false
-    return this.testSession.confirm(id, received)
-  }
-
   dispose() {
     this.stopped = true
-    this.testSession.dispose()
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()

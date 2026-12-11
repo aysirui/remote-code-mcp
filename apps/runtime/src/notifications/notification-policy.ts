@@ -1,7 +1,9 @@
 import type { WriteApprovalInfo } from '../requests/write-approvals'
 
 import { approvalContent } from './notification-content'
-import type { NotificationAction } from './providers/types'
+
+/** 审批业务动作仅由 Runtime 决定。 */
+export type NotificationAction = 'deny' | 'approve' | 'review'
 
 /** 内容展示和批准权限分别判断：摘要不完整时绝不能快捷批准。 */
 export function approvalMessage(
@@ -10,12 +12,9 @@ export function approvalMessage(
   showDetails: boolean,
 ) {
   const content = approvalContent(approval, showDetails)
-  const name = approval.workspaceName
   const simple =
     content.complete &&
-    /^[\p{L}\p{N} ._()-]{1,40}$/u.test(name) &&
     !approval.truncated &&
-    name.length + (approval.quickApprovalText?.length ?? approval.operation.length) <= 65 &&
     (approval.operation === 'git.status' ||
       approval.operation === 'command.list' ||
       Boolean(approval.quickApprovalText))

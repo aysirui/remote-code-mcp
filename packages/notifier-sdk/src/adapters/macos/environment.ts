@@ -1,6 +1,5 @@
-import type { NotificationEnvironment } from '@rcm/protocol'
-
-import { runHelper } from './branding'
+import type { NotificationEnvironment } from '../../core/types'
+import { runHelper } from '../branding'
 
 /** 控制台用户匹配仅证明该用户拥有前台登录会话，不证明当前进程处于 Aqua 或通知可显示。 */
 export async function inspectMacEnvironment(

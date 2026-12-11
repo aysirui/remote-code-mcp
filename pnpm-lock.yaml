@@ -30,6 +30,9 @@ catalogs:
     rimraf:
       specifier: ^6.1.4
       version: 6.1.4
+    sharp:
+      specifier: ^0.35.5
+      version: 0.35.5
     ts-jest:
       specifier: ^29.4.0
       version: 29.4.15
@@ -160,6 +163,9 @@ importers:
       '@element-plus/icons-vue':
         specifier: ^2.3.2
         version: 2.3.2(vue@3.5.45(typescript@5.9.3))
+      '@rcm/notifier-sdk':
+        specifier: workspace:*
+        version: link:../../packages/notifier-sdk
       '@rcm/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -193,11 +199,8 @@ importers:
       pino-pretty:
         specifier: ^13.2.0
         version: 13.2.0
-      semver:
-        specifier: ^7.8.6
-        version: 7.8.6
       sharp:
-        specifier: ^0.35.5
+        specifier: 'catalog:'
         version: 0.35.5(@types/node@22.20.5)
       vue:
         specifier: 'catalog:'
@@ -221,9 +224,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
-      '@types/semver':
-        specifier: ^7.8.0
-        version: 7.8.0
       '@types/ws':
         specifier: ^8.18.0
         version: 8.18.2
@@ -251,10 +251,6 @@ importers:
       vue-tsc:
         specifier: 'catalog:'
         version: 3.3.14(typescript@5.9.3)
-    optionalDependencies:
-      node-notifier:
-        specifier: 12.1.0
-        version: 12.1.0
 
   apps/server:
     dependencies:
@@ -390,6 +386,44 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+
+  packages/notifier-sdk:
+    dependencies:
+      semver:
+        specifier: ^7.8.6
+        version: 7.8.6
+      sharp:
+        specifier: 'catalog:'
+        version: 0.35.5(@types/node@22.20.5)
+    devDependencies:
+      '@types/jest':
+        specifier: 'catalog:'
+        version: 30.0.0
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
+      jest:
+        specifier: 'catalog:'
+        version: 30.5.2(@types/node@22.20.5)(node-notifier@12.1.0)
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      ts-jest:
+        specifier: 'catalog:'
+        version: 29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@22.20.5)(node-notifier@12.1.0))(typescript@5.9.3)
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+    optionalDependencies:
+      node-notifier:
+        specifier: 12.1.0
+        version: 12.1.0
 
   packages/protocol:
     dependencies:

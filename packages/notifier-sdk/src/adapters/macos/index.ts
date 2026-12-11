@@ -1,20 +1,11 @@
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 
-import { logger, summarizeError } from '../../logger'
+import type { NotifierOptions } from '../../core/types'
+import { brandRevision, exists, pngIcon, runHelper } from '../branding'
+import type { Adapter, NotifierModule } from '../node-notifier/types'
 
-import {
-  brandRevision,
-  exists,
-  notificationAppId,
-  notificationAppName,
-  notificationLogo,
-  pngIcon,
-  runHelper,
-} from './branding'
-import { inspectMacEnvironment } from './macos-environment'
-import type { Adapter, NotifierModule } from './node-notifier-types'
+import { inspectMacEnvironment } from './environment'
 
 const helperPath = path.join('Contents', 'MacOS', 'terminal-notifier')
 
@@ -27,19 +18,17 @@ async function plistString(plist: string, key: string, value: string) {
 }
 
 /** 在当前用户目录准备独立的、重新签名的应用副本，不修改 node_modules 中的签名应用。 */
-async function prepareMacBundle(packageRoot: string) {
+async function prepareMacBundle(packageRoot: string, brand: NonNullable<NotifierOptions['brand']>) {
   const source = path.join(packageRoot, 'vendor', 'mac.noindex', 'terminal-notifier.app')
-  const logo = await notificationLogo()
-  const revision = brandRevision(await readFile(path.join(source, helperPath)), logo)
-  const root = path.join(
-    homedir(),
-    'Library',
-    'Application Support',
-    'RCM Runtime',
-    'Notifications',
+  const logo = await brand.logo()
+  const revision = brandRevision(
+    await readFile(path.join(source, helperPath)),
+    logo,
+    JSON.stringify([brand.appId, brand.appName]),
   )
+  const root = brand.directory
   const directory = path.join(root, revision)
-  const destination = path.join(directory, notificationAppName + '.app')
+  const destination = path.join(directory, brand.appName + '.app')
   if (await exists(path.join(destination, helperPath))) {
     await runHelper('/usr/bin/codesign', ['--verify', '--strict', destination])
     return path.join(destination, helperPath)
@@ -47,25 +36,29 @@ async function prepareMacBundle(packageRoot: string) {
   await mkdir(root, { recursive: true, mode: 0o700 })
   const staging = await mkdtemp(path.join(root, 'build-'))
   try {
-    const bundle = path.join(staging, notificationAppName + '.app')
+    const bundle = path.join(staging, brand.appName + '.app')
     await cp(source, bundle, { recursive: true })
     const resources = path.join(bundle, 'Contents', 'Resources')
     const plist = path.join(bundle, 'Contents', 'Info.plist')
-    await plistString(plist, 'CFBundleIdentifier', notificationAppId)
-    await plistString(plist, 'CFBundleName', notificationAppName)
-    await plistString(plist, 'CFBundleDisplayName', notificationAppName)
-    await plistString(plist, 'CFBundleIconFile', 'RCM.icns')
+    await plistString(plist, 'CFBundleIdentifier', brand.appId)
+    await plistString(plist, 'CFBundleName', brand.appName)
+    await plistString(plist, 'CFBundleDisplayName', brand.appName)
+    await plistString(plist, 'CFBundleIconFile', 'Notification.icns')
     for (const entry of await readdir(resources, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name.endsWith('.lproj')) {
         const localized = path.join(resources, entry.name, 'InfoPlist.strings')
         if (await exists(localized))
           await writeFile(
             localized,
-            'CFBundleName = "RCM Runtime";\nCFBundleDisplayName = "RCM Runtime";\n',
+            'CFBundleName = ' +
+              JSON.stringify(brand.appName) +
+              ';\nCFBundleDisplayName = ' +
+              JSON.stringify(brand.appName) +
+              ';\n',
           )
       }
     }
-    const iconset = path.join(staging, 'RCM.iconset')
+    const iconset = path.join(staging, 'Notification.iconset')
     await mkdir(iconset)
     for (const size of [16, 32, 128, 256, 512]) {
       await writeFile(
@@ -82,7 +75,7 @@ async function prepareMacBundle(packageRoot: string) {
       'icns',
       iconset,
       '-o',
-      path.join(resources, 'RCM.icns'),
+      path.join(resources, 'Notification.icns'),
     ])
     await runHelper('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', bundle])
     await runHelper('/usr/bin/codesign', ['--verify', '--strict', bundle])
@@ -104,14 +97,18 @@ async function prepareMacBundle(packageRoot: string) {
   }
 }
 
-export async function createMacAdapter(lib: NotifierModule, packageRoot: string): Promise<Adapter> {
+export async function createMacAdapter(
+  lib: NotifierModule,
+  packageRoot: string,
+  options: NotifierOptions,
+): Promise<Adapter> {
   let customPath: string | undefined
   try {
-    customPath = await prepareMacBundle(packageRoot)
+    if (options.brand) customPath = await prepareMacBundle(packageRoot, options.brand)
   } catch (error) {
-    logger.warn('notification.branding_failed', {
+    options.logger?.('warn', 'notification.branding_failed', {
       code: 'MACOS_BRANDING_FAILED',
-      error: summarizeError(error),
+      error: error instanceof Error ? error.message : String(error),
     })
   }
   const adapter = new lib.NotificationCenter({
@@ -122,6 +119,5 @@ export async function createMacAdapter(lib: NotifierModule, packageRoot: string)
     branding: customPath ? 'registered' : 'default',
     inspectEnvironment: () => inspectMacEnvironment(),
     notify: (options, callback) => adapter.notify(options, callback),
-    clearAll: () => adapter.clearAll?.(),
   }
 }

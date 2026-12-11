@@ -169,10 +169,9 @@ export const commandRunOperation = {
         : '高风险' + '：' + risk.reason + '（' + risk.ruleId + '）'
     const cwd = decision.target.cwd
     const directoryLabel = '工作区根目录'
-    // 快捷审批仍是人工确认。仅短小、无歧义且位于根目录的命令可作为候选；
-    // 系统通知再检查风险原因、完整性及用户开关，明确禁止的命令在 commandDecision 中已拒绝。
-    const quickApprovalText =
-      cwd === w.root && /^[A-Za-z0-9_./:@= -]{1,60}$/.test(text) ? text : undefined
+    // 命令格式不决定快捷审批资格；通知层统一检查内容完整性、隐私和用户开关。
+    // 实际执行仍使用原始参数及审批指纹，明确禁止的命令已在 commandDecision 中拒绝。
+    const quickApprovalText = cwd === w.root ? text : undefined
     return {
       path: '',
       preview: '',

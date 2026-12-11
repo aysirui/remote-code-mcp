@@ -63,9 +63,9 @@ jobs:
           node-version: '22.22.2'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
-      - run: pnpm --filter @rcm/runtime typecheck
-      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/notifier-sdk build
+      - run: pnpm --filter @rcm/notifier-sdk --filter @rcm/runtime -r typecheck
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/notifier-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
       - run: pnpm --filter @rcm/runtime build
 
   macos:
@@ -84,7 +84,7 @@ jobs:
           node-version: '22.22.2'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk build
-      - run: pnpm --filter @rcm/runtime typecheck
-      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/notifier-sdk build
+      - run: pnpm --filter @rcm/notifier-sdk --filter @rcm/runtime -r typecheck
+      - run: pnpm --filter @rcm/protocol --filter @rcm/bot-sdk --filter @rcm/notifier-sdk --filter @rcm/server --filter @rcm/runtime -r --if-present test
       - run: pnpm --filter @rcm/runtime build

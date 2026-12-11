@@ -1,13 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import path from 'node:path'
+import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
 import sharp from 'sharp'
-
-export const notificationAppName = 'RCM Runtime'
-export const notificationAppId = 'com.aysirui.rcm.runtime'
 
 export async function runHelper(executable: string, args: string[]) {
   const { stdout } = await promisify(execFile)(executable, args, {
@@ -26,20 +22,8 @@ export async function exists(filename: string) {
   }
 }
 
-/** 复用 Runtime Web 的品牌源图，开发和发布路径均支持。 */
-export async function notificationLogo() {
-  const candidates = [
-    path.resolve(__dirname, '../../../web/public/logo-square.png'),
-    path.resolve(__dirname, '../../../web/logo-square.png'),
-    path.resolve(__dirname, '../../../dist/web/logo-square.png'),
-  ]
-  for (const filename of candidates) {
-    if (await exists(filename)) return readFile(filename)
-  }
-  throw Error('NOTIFICATION_LOGO_MISSING')
-}
-
-export function brandRevision(helper: Buffer, logo: Buffer, variant = 'rcm-brand-v1') {
+/** 根据组件、图标与品牌配置生成缓存版本。 */
+export function brandRevision(helper: Buffer, logo: Buffer, variant = 'notifier-brand-v1') {
   return createHash('sha256').update(variant).update(helper).update(logo).digest('hex').slice(0, 16)
 }
 
@@ -50,7 +34,7 @@ export async function pngIcon(logo: Buffer, size: number) {
     .toBuffer()
 }
 
-/** Windows 顶栏使用透明圆角 PNG；保留现有品牌图的比例和内容。 */
+/** Windows 正文使用透明圆角 PNG；保留现有品牌图的比例和内容。 */
 export async function roundedPngIcon(logo: Buffer, size: number) {
   const radius = Math.round(size * 0.18)
   const mask = Buffer.from(

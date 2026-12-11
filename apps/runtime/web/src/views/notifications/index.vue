@@ -19,11 +19,8 @@ const settings = ref<NotificationSettings>()
 const state = ref<DeviceNotificationState>()
 const busy = ref(false)
 const loading = ref(false)
-const testing = ref(false)
 const loadError = ref('')
 const checking = ref(false)
-const confirming = ref(false)
-const testResult = computed(() => state.value?.test)
 const environment = computed(() => diagnostic.value?.environment)
 const permissionLabel = computed(() => {
   const value = environment.value
@@ -57,27 +54,6 @@ const sessionLabel = computed(() =>
         unsupported: '当前平台不支持检测',
       }[environment.value.desktopSession]
     : '当前版本未提供检测结果',
-)
-const testLabel = computed(() =>
-  testResult.value
-    ? {
-        pending: '等待接收确认',
-        received: '用户已确认收到',
-        notReceived: '用户未收到通知',
-        failed: '发送失败',
-        expired: '确认已超时',
-        invalidated: '环境已变化，请重新测试',
-      }[testResult.value.status]
-    : '尚未测试',
-)
-const testType = computed(() =>
-  testResult.value?.status === 'received'
-    ? 'success'
-    : testResult.value?.status === 'failed' || testResult.value?.status === 'notReceived'
-      ? 'error'
-      : testResult.value?.status === 'pending' || testResult.value?.status === 'invalidated'
-        ? 'warning'
-        : 'info',
 )
 const diagnostic = computed(() => state.value?.diagnostic)
 const reasons: Record<NotificationDiagnostic['code'], string> = {
@@ -162,43 +138,6 @@ async function save() {
     busy.value = false
   }
 }
-async function test() {
-  testing.value = true
-  try {
-    const data = await requestLocal<{ state: DeviceNotificationState }>(
-      'notifications/test',
-      ctx.token.value,
-      'POST',
-    )
-    state.value = data.state
-    if (data.state.test?.status === 'failed') ElMessage.error('测试通知发送失败')
-    else ElMessage.info('已提交测试通知，请确认是否收到')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '发送失败')
-  } finally {
-    testing.value = false
-  }
-}
-async function confirmTest(received: boolean) {
-  const current = testResult.value
-  if (!current || current.status !== 'pending' || confirming.value) return
-  confirming.value = true
-  try {
-    const data = await requestLocal<{ state: DeviceNotificationState }>(
-      'notifications/test/confirm',
-      ctx.token.value,
-      'POST',
-      { id: current.id, received },
-    )
-    state.value = data.state
-    ElMessage.success(received ? '已记录收到通知' : '已记录未收到通知')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '确认失败')
-    await ctx.refresh()
-  } finally {
-    confirming.value = false
-  }
-}
 onMounted(() => void load())
 </script>
 
@@ -208,22 +147,9 @@ onMounted(() => void load())
     description="管理本机原生通知、快捷审批和浏览器降级提醒。关闭浏览器不影响原生通知。">
     <template #actions>
       <el-button
-        :loading="testing"
-        :disabled="
-          !state?.enabled ||
-          !state.available ||
-          busy ||
-          checking ||
-          confirming ||
-          testResult?.status === 'pending'
-        "
-        @click="test">
-        发送测试通知
-      </el-button>
-      <el-button
         type="primary"
         :loading="busy"
-        :disabled="!settings || loading || !!loadError || testing || confirming"
+        :disabled="!settings || loading || !!loadError"
         @click="save">
         保存设置
       </el-button>
@@ -258,7 +184,9 @@ onMounted(() => void load())
             diagnostic.branding === 'registered'
               ? 'RCM Runtime（已配置）'
               : diagnostic.branding === 'default'
-                ? '系统组件默认身份'
+                ? diagnostic.platform === 'win32'
+                  ? 'SnoreToast（默认交互身份）'
+                  : '系统组件默认身份'
                 : '未验证'
           }}
         </el-descriptions-item>
@@ -292,39 +220,12 @@ onMounted(() => void load())
         <el-descriptions-item v-if="environment?.checkedAt" label="最近环境检测">
           {{ new Date(environment.checkedAt).toLocaleString() }}
         </el-descriptions-item>
-        <el-descriptions-item label="通知送达验证">
-          <el-tag :type="testType === 'error' ? 'danger' : testType" effect="plain">
-            {{ testLabel }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item v-if="testResult" label="最近测试时间">
-          {{ new Date(testResult.startedAt).toLocaleString() }}
-        </el-descriptions-item>
         <el-descriptions-item v-if="diagnostic.retryAt" label="自动重新检测">
           {{ new Date(diagnostic.retryAt).toLocaleTimeString() }}
         </el-descriptions-item>
       </el-descriptions>
-      <el-alert
-        v-if="testResult?.status === 'pending'"
-        title="请确认是否收到测试通知"
-        type="warning"
-        :closable="false"
-        description="请查看系统通知中心，并在两分钟内确认。本次测试不会修改系统权限。" />
-      <div v-if="testResult?.status === 'pending'" class="runtime-actions">
-        <el-button :disabled="confirming" @click="confirmTest(false)">未收到通知</el-button>
-        <el-button type="primary" :loading="confirming" @click="confirmTest(true)">
-          已收到通知
-        </el-button>
-      </div>
-      <el-alert
-        v-else-if="testResult?.status === 'notReceived'"
-        title="未收到测试通知"
-        type="warning"
-        :closable="false"
-        description="请检查系统通知开关、勿扰模式和桌面会话，再重新检测或发送测试通知。" />
       <p class="runtime-field-hint">
-        系统权限是环境检测的结果，送达验证由本机用户确认，两者独立。测试记录仅在当前 Runtime
-        进程中保留。
+        系统权限及组件就绪状态为当前环境检测结果，不代表实际送达保证。
       </p>
     </RuntimePanel>
     <el-alert
@@ -371,7 +272,7 @@ onMounted(() => void load())
             :disabled="!settings.enabled || !settings.approvalRequired" />
           <p class="runtime-field-hint">
             开启后，与 Bot
-            一样可直接批准或拒绝信息完整的短命令，包括需要人工确认的高风险命令。复杂、敏感、过长或无法完整展示的操作需点击「查看并审批」。锁屏可能显示通知及审批按钮，请在可信桌面会话中使用。
+            一样可直接批准或拒绝信息完整的命令，包括需要人工确认的高风险命令。敏感、过长或无法完整展示的操作需点击「查看并审批」。锁屏可能显示通知及审批按钮，请在可信桌面会话中使用。
           </p>
         </el-form-item>
         <el-form-item label="通知提示音">

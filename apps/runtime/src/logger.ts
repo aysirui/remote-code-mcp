@@ -13,6 +13,19 @@ interface LogDetails {
   requestId?: string
   /** 审批关联标识及处理结果，不包含审批正文。 */
   approvalId?: string
+  /** 原生通知诊断：仅记录通知 ID、按钮和限长回调信息，不记录通知正文。 */
+  notificationId?: string
+  platform?: NodeJS.Platform
+  branding?: string
+  actions?: string[]
+  action?: string
+  expiresAt?: number
+  response?: string | null
+  activationType?: string | null
+  activationValue?: string | null
+  nativeAction?: string | null
+  nativeButton?: string | null
+  metadataKeys?: string[]
   workspaceId?: string
   approved?: boolean
   pendingCount?: number

@@ -39,6 +39,11 @@
           "type": "json",
           "path": "packages/protocol/package.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "packages/notifier-sdk/package.json",
+          "jsonpath": "$.version"
         }
       ],
       "changelog-sections": [

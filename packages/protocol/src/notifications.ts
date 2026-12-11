@@ -48,22 +48,6 @@ export const NotificationEnvironmentSchema = z.object({
 })
 export type NotificationEnvironment = z.infer<typeof NotificationEnvironmentSchema>
 
-/** 测试结果是当前 Runtime 进程的历史证据，而非系统权限或送达保证。 */
-export const NotificationTestSchema = z.object({
-  id: z.string().uuid(),
-  status: z.enum(['pending', 'received', 'notReceived', 'failed', 'expired', 'invalidated']),
-  startedAt: z.number().int(),
-  expiresAt: z.number().int(),
-  completedAt: z.number().int().optional(),
-})
-export type NotificationTest = z.infer<typeof NotificationTestSchema>
-export const NotificationTestConfirmationSchema = z
-  .object({
-    id: z.string().uuid(),
-    received: z.boolean(),
-  })
-  .strict()
-
 export const NotificationDiagnosticSchema = z.object({
   code: z.enum([
     'AVAILABLE',
@@ -95,7 +79,6 @@ export const DeviceNotificationStateSchema = z.object({
   quickApproval: z.boolean(),
   available: z.boolean(),
   diagnostic: NotificationDiagnosticSchema.optional(),
-  test: NotificationTestSchema.optional(),
 })
 export type DeviceNotificationState = z.infer<typeof DeviceNotificationStateSchema>
 export const NotificationPreferenceSchema = z

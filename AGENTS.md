@@ -44,6 +44,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - Git 专用工具在 Server 的 `modules/mcp/tools/git/` 和 Runtime 的 `operations/git/tools/` 下按 `branch`、`tag`、`history`、`worktree`、`staging`、`stash`、`integration`、`remote` 等业务子领域就近组织。每个 MCP 工具单独定义并由 `mcp-tools.ts` 显式注册；Runtime 的 `dispatch.ts` 仅汇总各工具生命周期入口，业务校验、审批与执行留在对应子领域。真正跨子领域复用的 Git 执行、安全会话、审批计划及路径处理放在 `git/core/`，不按新增/旧版或查询/修改重新聚合业务实现。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
+- `packages/notifier-sdk/`：独立的 Windows/macOS 系统通知 SDK，负责原生适配、环境检测、通用通知事件与资源生命周期，不依赖 Runtime、Server 或 Protocol。Runtime 注入品牌和日志配置，负责通知业务及审批复核；真实桌面交互测试仅在 SDK 开发命令中执行，不进入生产 API、状态协议或管理界面。
 - `packages/protocol/src/`：Server、Runtime 与前端共享的 RPC 操作元数据、Zod 契约和脱敏审计数据结构。`operations.ts` 统一定义操作名称、权限及展示文案；`tools/` 按业务领域组织同一操作的 RPC 与 MCP 输入输出契约，禁止按新增/原有操作分组。消费者统一从包公共入口导入，协议包使用 Vite Library Mode 与 unplugin-dts 生成 `.mjs`、`.cjs`、`.d.mts`、`.d.cts` 产物，通过标准条件导出提供 CJS/ESM 入口，不通过 Vite alias 引用其他包源码。应用独有的审批及执行逻辑留在对应应用。
 
 ### 架构与安全边界

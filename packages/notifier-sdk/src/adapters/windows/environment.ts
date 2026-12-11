@@ -1,11 +1,13 @@
 import path from 'node:path'
 
-import type { NotificationEnvironment } from '@rcm/protocol'
+import type { NotificationEnvironment } from '../../core/types'
+import { runHelper } from '../branding'
 
-import { notificationAppId, runHelper } from './branding'
+/** node-notifier 12.1.0 捆绑的 x64 SnoreToast 0.9.1 默认应用身份。 */
+export const windowsDefaultAppId = 'Snore.DesktopToasts.0.9.1'
 
 /** 使用当前进程所在会话的 WTS 状态与 WinRT 应用通知设置，不读取私有注册表配置。 */
-const script = (registered: boolean) => `
+const script = (appId: string | undefined) => `
 $ErrorActionPreference = 'Stop'
 $result = @{ permission = 'unknown'; desktopSession = 'unknown' }
 try {
@@ -16,7 +18,7 @@ try {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class RcmSession {
+public static class NotifierSession {
   [DllImport("wtsapi32.dll", SetLastError = true)]
   public static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
   [DllImport("wtsapi32.dll")]
@@ -30,17 +32,20 @@ public static class RcmSession {
   }
 }
 '@
-    $state = [RcmSession]::State($session)
+    $state = [NotifierSession]::State($session)
     if ($state -eq 0) { $result.desktopSession = 'interactive' }
     elseif ($state -in @(4, 6, 7, 8, 9)) { $result.desktopSession = 'unavailable' }
   }
 } catch {}
 ${
-  registered
+  appId
     ? `
 try {
+  # 首次发送前默认快捷方式可能尚未注册，此时不能推断系统禁止通知。
+  $app = Get-StartApps | Where-Object { $_.AppID -eq '${appId}' } | Select-Object -First 1
+  if (-not $app) { throw 'Application identity not registered' }
   $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
-  $setting = $manager::CreateToastNotifier('${notificationAppId}').Setting.ToString()
+  $setting = $manager::CreateToastNotifier('${appId}').Setting.ToString()
   if ($setting -eq 'Enabled') { $result.permission = 'allowed'; $result.permissionReason = $setting }
   elseif ($setting -in @('DisabledForApplication','DisabledForUser','DisabledByGroupPolicy','DisabledByManifest')) {
     $result.permission = 'denied'; $result.permissionReason = $setting
@@ -53,9 +58,11 @@ $result | ConvertTo-Json -Compress
 `
 
 export async function inspectWindowsEnvironment(
-  registered: boolean,
   run = runHelper,
+  arch = process.arch,
 ): Promise<NotificationEnvironment> {
+  // x86 使用另一版本二进制，不猜测其应用身份；会话检测仍然有效。
+  const appId = arch === 'x64' ? windowsDefaultAppId : undefined
   const unknown: NotificationEnvironment = { permission: 'unknown', desktopSession: 'unknown' }
   try {
     const executable = path.join(
@@ -70,7 +77,7 @@ export async function inspectWindowsEnvironment(
       '-NoProfile',
       '-NonInteractive',
       '-EncodedCommand',
-      Buffer.from(script(registered), 'utf16le').toString('base64'),
+      Buffer.from(script(appId), 'utf16le').toString('base64'),
     ])
     const value = JSON.parse(stdout) as Record<string, unknown>
     const desktopSession =
@@ -78,7 +85,7 @@ export async function inspectWindowsEnvironment(
         ? value.desktopSession
         : 'unknown'
     const reason = value.permissionReason
-    if (registered && value.permission === 'allowed' && reason === 'Enabled')
+    if (appId && value.permission === 'allowed' && reason === 'Enabled')
       return {
         permission: 'allowed',
         permissionReason: reason,
@@ -86,7 +93,7 @@ export async function inspectWindowsEnvironment(
         checkedAt: Date.now(),
       }
     if (
-      registered &&
+      appId &&
       value.permission === 'denied' &&
       (reason === 'DisabledForApplication' ||
         reason === 'DisabledForUser' ||

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/aysirui/remote-code-mcp/compare/v0.13.1...v0.14.0) (2026-12-11)
+
+
+### Features
+
+* **notification:** 支持 Windows 通知中心延迟交互 ([cd25d5e](https://github.com/aysirui/remote-code-mcp/commit/cd25d5e155235ec8120f2f4aebffa0b8e0a70298))
+
 ## [0.13.1](https://github.com/aysirui/remote-code-mcp/compare/v0.13.0...v0.13.1) (2026-12-11)
 
 

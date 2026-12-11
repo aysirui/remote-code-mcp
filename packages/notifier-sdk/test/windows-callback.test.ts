@@ -1,4 +1,4 @@
-import { validateResult } from './manual/windows-callback'
+import { validateDelayedResult, validateResult } from './manual/windows-callback'
 
 const pipe = '\\\\.\\pipe\\notifier-test'
 const notificationId = 123
@@ -35,4 +35,43 @@ test('底层诊断仅在退出码、中文按钮、动作、通知 ID 和管道�
     validateResult({ ...valid, rawUtf16LE: rawUtf16LE.replace('buttonClicked', 'timedout') })
       .passed,
   ).toBe(false)
+})
+
+test('延迟实验要求原始进程超时退出后收到匹配的独立按钮事件', () => {
+  const result = { ...valid, exit: { code: 3, signal: null, atMs: 25000 } }
+  const timeout = {
+    atMs: 24990,
+    rawUtf16LE: rawUtf16LE.replace('buttonClicked', 'timedout').replace('button=批准;', ''),
+  }
+  const late = { atMs: 31000, rawUtf16LE }
+  expect(validateDelayedResult(result, [timeout, late], 120000)).toEqual({
+    passed: true,
+    failures: [],
+    matched: late,
+  })
+  expect(validateDelayedResult(result, [timeout], 120000).passed).toBe(false)
+  expect(validateDelayedResult(result, [timeout, { ...late, atMs: 24999 }], 120000).passed).toBe(
+    false,
+  )
+  expect(validateDelayedResult(result, [timeout, { ...late, atMs: 120001 }], 120000).passed).toBe(
+    false,
+  )
+  expect(
+    validateDelayedResult(
+      result,
+      [timeout, { ...late, rawUtf16LE: rawUtf16LE.replace('button=批准', 'button=拒绝') }],
+      120000,
+    ).passed,
+  ).toBe(false)
+  expect(
+    validateDelayedResult(
+      result,
+      [
+        timeout,
+        { ...late, rawUtf16LE: rawUtf16LE.replace('notificationId=123', 'notificationId=124') },
+      ],
+      120000,
+    ).passed,
+  ).toBe(false)
+  expect(validateDelayedResult(valid, [timeout, late], 120000).passed).toBe(false)
 })

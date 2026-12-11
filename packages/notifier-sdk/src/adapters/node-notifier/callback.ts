@@ -26,6 +26,7 @@ export function decodeEvent(
   const lifecycle = (value: unknown): NotificationEvent => {
     switch (normalize(value)?.toLowerCase()) {
       case 'activate':
+      case 'clicked':
       case 'contentsclicked':
         return { type: 'click' }
       case 'dismissed':
@@ -48,7 +49,7 @@ export function decodeEvent(
     return lifecycle(metadata?.activationType ?? response)
   }
   if (platform !== 'win32') return { type: 'unknown' }
-  // node-notifier 12.1.0 保留 SnoreToast action/button，activationType 则可能直接是按钮名称。
+  // Windows 原生 action/button 由直接管道或 node-notifier 返回，activationType 可能是按钮名称。
   if (metadata?.action === 'buttonClicked') {
     const button = match(metadata.button)
     if (

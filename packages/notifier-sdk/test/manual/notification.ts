@@ -22,8 +22,49 @@ async function main() {
       'app-id': { type: 'string' },
       icon: { type: 'string' },
       directory: { type: 'string' },
+      delayed: { type: 'boolean' },
+      deadline: { type: 'string' },
+      help: { type: 'boolean' },
     },
   })
+  if (values.help) {
+    console.log(
+      'test:manual [--brand] [--identity-only] [--inspect] [--app-name NAME] [--app-id ID] [--icon PATH] [--directory PATH] [--delayed --deadline 120]',
+    )
+    return
+  }
+  if (
+    values.inspect &&
+    (values.brand ||
+      values['identity-only'] ||
+      values.delayed ||
+      values.icon ||
+      values.directory ||
+      values.deadline)
+  )
+    throw Error('--inspect 仅可与 --app-name、--app-id 组合')
+  if (
+    !values.inspect &&
+    !values.brand &&
+    (values['app-name'] || values['app-id'] || values.icon || values.directory)
+  )
+    throw Error('品牌参数需与 --brand 组合')
+  if (values.deadline !== undefined && !values.delayed)
+    throw Error('--deadline 需与 --delayed 组合')
+  if (
+    values.delayed &&
+    (!values.brand ||
+      values['identity-only'] ||
+      process.platform !== 'win32' ||
+      process.arch !== 'x64')
+  )
+    throw Error('--delayed 需在 Windows x64 使用已注册的 --brand 完整测试')
+  const deadlineSeconds = Number(values.deadline ?? '120')
+  if (
+    values.delayed &&
+    (!Number.isInteger(deadlineSeconds) || deadlineSeconds < 35 || deadlineSeconds > 300)
+  )
+    throw Error('延迟测试时限需为 35 至 300 秒的整数')
   const appName = values['app-name'] ?? 'Notifier SDK Test'
   const appId = values['app-id'] ?? 'com.aysirui.notifier-sdk.test'
   if (values.inspect) {
@@ -106,7 +147,39 @@ async function main() {
         throw Error('预期 ' + button.id + '，实际 ' + JSON.stringify(event))
       console.log('PASS ' + button.label + ' 按钮回调')
     }
-    // 原生通知超时后回调通道已关闭，不将通知中心延迟点击作为验收项目。
+    // 显式延迟测试覆盖生产 SDK，而非仅验证底层 SnoreToast。
+    if (values.delayed) {
+      const id = randomUUID()
+      const started = Date.now()
+      console.log('请勿点击横幅；至少等待 30 秒后，从通知中心点击「查看详情」。')
+      const event = await new Promise<NotificationEvent>((resolve) => {
+        const timer = setTimeout(() => resolve({ type: 'timeout' }), deadlineSeconds * 1000)
+        const hint = setTimeout(
+          () => console.log('已到 30 秒，请打开通知中心点击「查看详情」。'),
+          30000,
+        )
+        client.notify(
+          {
+            id,
+            title: 'Notifier SDK · 延迟交互',
+            body: '等待横幅消失，30 秒后从通知中心点击「查看详情」',
+            buttons,
+            expiresAt: started + deadlineSeconds * 1000,
+          },
+          (event) => {
+            if (event.type === 'unknown') return
+            clearTimeout(timer)
+            clearTimeout(hint)
+            resolve(event)
+          },
+        )
+      })
+      client.remove(id)
+      const elapsed = Date.now() - started
+      if (event.type !== 'action' || event.actionId !== 'review' || elapsed < 30000)
+        throw Error('延迟交互失败或点击过早：' + JSON.stringify({ event, elapsedMs: elapsed }))
+      console.log('PASS 通知中心延迟交互（' + elapsed + 'ms）')
+    }
     const id = randomUUID()
     client.notify({
       id,

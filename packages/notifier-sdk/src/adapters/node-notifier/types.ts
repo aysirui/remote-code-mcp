@@ -6,7 +6,7 @@ export type NativeCallback = (
   metadata?: {
     activationType?: string
     activationValue?: string
-    /** SnoreToast 原始事件及按钮名称，node-notifier 在 Windows 上会一并返回。 */
+    /** SnoreToast 原始事件及按钮名称，由 Windows 原生管道或 node-notifier 返回。 */
     action?: string
     button?: string
   },

@@ -199,7 +199,10 @@ export class Notifier implements NotificationClient {
       throw Error('INVALID_NOTIFICATION_BUTTONS')
     }
     this.remove(message.id)
-    const id = randomInt(1, 2147483647)
+    // 当前实例内的原生 ID 必须唯一，防止撤回其他活动通知。
+    let id = randomInt(1, 2147483647)
+    while ([...this.ids.values()].some((record) => record.nativeId === id))
+      id = randomInt(1, 2147483647)
     const record: { nativeId: number; timer?: ReturnType<typeof setTimeout> } = { nativeId: id }
     this.ids.set(message.id, record)
     const options = {
@@ -277,7 +280,8 @@ export class Notifier implements NotificationClient {
           actions: buttons.map((button) => button.id),
           status: event.type === 'action' ? event.actionId : event.type,
         })
-      // 空回调不能推断动作。原生交互通道结束后及时撤回带按钮通知，
+      // 空回调不能推断动作。持久化 Windows 管道内部处理横幅超时，
+      // 只有真正终止的事件才到达这里；终止后及时撤回带按钮通知，
       // 不留下仍可点击但无法处理的旧按钮；普通消息保留原有展示时效。
       if (event.type !== 'unknown') {
         settled = true

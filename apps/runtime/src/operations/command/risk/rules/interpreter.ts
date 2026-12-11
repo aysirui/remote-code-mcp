@@ -1,8 +1,7 @@
-import path from 'node:path'
-
 import { commandPrefix } from '../normalize'
-import { type CommandRiskRule, normal, risk } from '../types'
+import { type CommandRiskRule, risk } from '../types'
 
+// 以下集合只描述需要消费参数值的解释器前置选项，不代表这些选项已经过安全验证。
 const nodeOptions = new Set([
   '--conditions',
   '-C',
@@ -46,25 +45,8 @@ function isDynamicInterpreter(program: string, args: string[]): boolean {
   })
 }
 
-/** 识别动态执行、预加载及本机登记的普通解释器脚本。 */
-export const evaluateInterpreterRisk: CommandRiskRule = ({ program, args, registered }) => {
+/** 仅识别解释器明确的求值和预加载选项；普通项目脚本按授权执行。 */
+export const evaluateInterpreterRisk: CommandRiskRule = ({ program, args }) => {
   if (isDynamicInterpreter(program, args))
-    return risk(
-      'unknown',
-      'INTERPRETER_INLINE_CODE',
-      program === 'bun'
-        ? '动态执行或预加载代码无法完整静态评估'
-        : '动态执行或预加载代码无法完整静态评估，须人工确认',
-    )
-  if (program === 'node' && args.length === 2 && ['--check', '-c'].includes(args[0])) return normal
-  // 本机显式登记的普通脚本仍视为可信项目任务；动态执行规则优先。
-  if (
-    registered &&
-    /^(?:node|python(?:3(?:\.\d+)*)?w?)$/.test(program) &&
-    /\.(?:[cm]?js|py)$/.test(args[0] ?? '') &&
-    !path.posix.isAbsolute(args[0]) &&
-    !path.win32.isAbsolute(args[0]) &&
-    !args[0].split(/[\\/]/).includes('..')
-  )
-    return normal
+    return risk('high', 'INTERPRETER_INLINE_CODE', '直接动态执行或预加载代码须人工确认')
 }

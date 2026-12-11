@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 
 import { formatApprovalCommand } from '@rcm/protocol'
 
 import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import { resolveCommandRequest } from '../core/registry'
-import { assessCommandRisk, type CommandRisk } from '../risk'
+import { resolvePathProgram } from '../execution/executable-resolver'
+import { type CommandRisk, evaluateCommandRisk } from '../risk'
 
 /** 安全拦截附带临时命令文本供通知使用。错误正文只包含公开错误码。 */
 export class CommandSafetyError extends Error {
@@ -16,14 +19,17 @@ export class CommandSafetyError extends Error {
   }
 }
 
-/** 安全规则优先于工作区策略；审批与执行复用同一决策入口。 */
+/**
+ * 统一命令授权决策，供审批队列和执行器复用。
+ * 禁止策略优先拒绝；明确禁止规则不可审批；敏感操作始终审批。
+ * 其他命令在审批执行模式下仅临时命令需要确认，完全允许模式直接执行。
+ */
 export function commandDecision(w: LocalWorkspace, input: unknown) {
   const policy = policyForOperation(w, 'command.run')
   if (policy === 'deny') throw Error('POLICY_DENIED')
   const resolved = resolveCommandRequest(w, input)
-  const trusted = resolved.source !== 'temporary'
-  const analysis = assessCommandRisk(resolved.command, trusted, w.root)
-  const { risk } = analysis
+  const risk = evaluateCommandRisk(resolved.command, resolved.registered)
+  // 普通工具选择错误与安全拦截分开处理，避免产生无意义的安全告警。
   if (
     risk.level === 'critical' &&
     ['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(risk.ruleId)
@@ -34,13 +40,18 @@ export function commandDecision(w: LocalWorkspace, input: unknown) {
       formatApprovalCommand(resolved.command.executable, resolved.command.args),
       risk,
     )
+  // 保留原程序的参数及工作目录，不重写包管理器的执行语义。
+  const { executable, args } = resolved.command
+  const target = {
+    executable: resolvePathProgram(executable, w.root) ?? executable,
+    args,
+    cwd: w.root,
+  }
   return {
     ...resolved,
     risk,
-    target: analysis.target,
-    evidence: analysis.evidence,
-    findings: analysis.findings,
-    requiresApproval: policy === 'approval' || risk.level !== 'normal',
+    target,
+    requiresApproval: risk.level === 'high' || (policy === 'approval' && !resolved.registered),
   }
 }
 
@@ -49,18 +60,29 @@ export function commandRequiresApproval(w: LocalWorkspace, input: unknown): bool
   return commandDecision(w, input).requiresApproval
 }
 
-/** 等待审批期间绑定实际命令、执行计划和已观察的项目资源；改变入口、脚本或风险结论使原审批失效。 */
+/** 绑定实际命令、执行计划及入口文件身份，避免批准被用于其他请求。不是对项目代码的安全证明。 */
 export function commandFingerprint(decision: ReturnType<typeof commandDecision>): string {
   return createHash('sha256')
     .update(
       JSON.stringify([
         decision.command,
         decision.target,
-        decision.evidence,
+        fileIdentity(decision.target.executable),
+        fileIdentity(path.join(decision.target.cwd, 'package.json')),
         decision.risk.level,
         decision.risk.ruleId,
-        decision.findings,
       ]),
     )
     .digest('hex')
+}
+
+/** 只记录入口和根清单的元数据，不递归扫描项目或依赖。 */
+function fileIdentity(file: string): string | undefined {
+  if (!path.isAbsolute(file)) return
+  try {
+    const stat = fs.statSync(file, { bigint: true })
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
+  } catch {
+    return
+  }
 }

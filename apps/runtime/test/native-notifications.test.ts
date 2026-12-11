@@ -157,7 +157,7 @@ test('完整高风险命令通过原生按钮人工批准，复用一次性审�
     f.workspace,
   )
   const approval = f.queue.list()[0]
-  expect(approval.command?.reason).toMatch(/^(高风险|风险不确定)：/)
+  expect(approval.command?.reason).toMatch(/^高风险：/)
   expect(f.sent[0].body).toContain('命令：npm publish')
   expect(f.sent[0].actions).toEqual(['deny', 'approve', 'review'])
   f.callbacks.get(approval.id)?.('approve')

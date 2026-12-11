@@ -1,67 +1,54 @@
 import type { LocalCommand } from '../../../workspace/state'
 
-import { analyzeCommand, type CommandAnalysis, strongest } from './analysis/command-analyzer'
 import { normalizeCommand } from './normalize'
-import { evaluateDevelopmentRisk } from './rules/development'
 import { evaluateFilesystemRisk } from './rules/filesystem'
 import { evaluateGitRisk } from './rules/git'
 import { evaluateInterpreterRisk } from './rules/interpreter'
-import { evaluatePackageManagerRisk } from './rules/package-manager'
+import { evaluatePackageManagerRisk, explicitChild } from './rules/package-manager'
 import { evaluateSystemRisk } from './rules/system'
-import { type CommandRisk, type CommandRiskRule, risk } from './types'
+import { type CommandRisk, type CommandRiskRule, normal, risk } from './types'
 
-/** 领域规则按明确边界、解释器特殊行为、包管理器和常规开发场景排序。 */
+/** 集中组织明确的安全规则；不维护常规开发工具画像或安全白名单。 */
 const rules: readonly CommandRiskRule[] = [
   evaluateGitRisk,
   evaluateFilesystemRisk,
   evaluateSystemRisk,
   evaluateInterpreterRisk,
   evaluatePackageManagerRisk,
-  evaluateDevelopmentRisk,
 ]
 
-/** 静态风险入口：明确禁止优先，其他匹配结果按最高风险合并；未识别行为须审批。 */
-function evaluateStaticRisk(
-  command: LocalCommand,
-  registered: boolean,
-  declaredProjectScript = false,
-): CommandRisk {
-  const context = { ...normalizeCommand(command, registered), declaredProjectScript }
-  const matches: CommandRisk[] = []
-  for (const rule of rules) {
-    const result = rule(context)
-    if (result) matches.push(result)
-  }
-  // 临时命令不能指定路径，本机登记的固定路径仍需通过所有领域规则。
+/**
+ * 仅检查直接请求及明确的包装器子命令，不读取项目脚本、依赖或推断任意 CLI 参数。
+ * 无规则命中不代表安全，只表示应交由用户授权策略决定。
+ */
+export function evaluateCommandRisk(command: LocalCommand, registered: boolean): CommandRisk {
+  const context = normalizeCommand(command, registered)
+  // 临时请求仅接受程序名，显式执行路径需要由本机登记。
   if (!registered && /[\\/]/.test(context.executable))
     return risk(
       'critical',
       'UNREGISTERED_EXECUTABLE_PATH',
       '临时命令仅支持程序名，固定程序路径须由本机登记',
     )
-  return matches.length
-    ? strongest(...matches)
-    : risk('unknown', 'UNRECOGNIZED_COMMAND', '无法确定该命令的实际行为，须人工确认')
-}
 
-/** 本地登记只做静态边界校验；实际执行前必须结合工作区上下文。 */
-export function evaluateCommandRisk(command: LocalCommand, registered: boolean): CommandRisk {
-  return evaluateStaticRisk(command, registered)
-}
-
-/** 风险及实际执行计划由同一次本机分析产生；分析证据供审批与执行复核。 */
-export function assessCommandRisk(
-  command: LocalCommand,
-  registered: boolean,
-  root: string,
-): CommandAnalysis {
-  const staticRisk = evaluateStaticRisk(command, registered)
-  if (staticRisk.level === 'critical')
-    return {
-      risk: staticRisk,
-      target: { executable: command.executable, args: command.args },
-      evidence: [],
-      findings: [staticRisk],
+  let result = normal
+  let current = context
+  // 仅检查可明确提取的包装器子命令，限制遍历深度，不展开项目脚本或程序内部行为。
+  for (let depth = 0; depth < 20; depth++) {
+    for (const rule of rules) {
+      const match = rule(current)
+      // 硬性禁止优先于强制审批；具体安全拦截优先于通用工具选择错误。
+      if (match?.level === 'critical') {
+        if (
+          result.level !== 'critical' ||
+          ['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(result.ruleId)
+        )
+          result = match
+      } else if (match?.level === 'high' && result.level === 'normal') result = match
     }
-  return analyzeCommand(command, registered, root, evaluateStaticRisk)
+    const child = explicitChild(current)
+    if (!child) return result
+    current = normalizeCommand({ ...command, executable: child[0], args: child.slice(1) }, false)
+  }
+  return result
 }

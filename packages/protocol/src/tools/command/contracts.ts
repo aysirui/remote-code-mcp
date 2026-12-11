@@ -21,7 +21,7 @@ export const CommandRunInputSchema = z.union([
         .min(1)
         .max(260)
         .regex(/^[^\r\n\0]+$/)
-        .describe('临时命令的可执行程序；是否审批由本机命令策略与风险规则决定'),
+        .describe('临时命令的可执行程序；是否审批由本机命令策略与明确安全规则决定'),
       args: z
         .array(
           z

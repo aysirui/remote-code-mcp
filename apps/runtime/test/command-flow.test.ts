@@ -196,6 +196,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       data: { output: expect.stringContaining('42') },
       commandExecution: { mode: 'approved' },
     })
+    await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
     const deniedDynamicId = send(payload('dynamic-denied.txt'))
     const deniedDynamicApproval = await approval()
     await api('write-approvals/' + deniedDynamicApproval.id, { approve: false })
@@ -206,6 +207,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
     await expect(fs.stat(path.join(root, 'dynamic-denied.txt'))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+    await api('workspaces/' + workspaceId, { serverId, policies: { command: 'allow' } }, 'PATCH')
     const commandsPath = 'workspaces/' + workspaceId + '/commands'
     const command = {
       id: 'project-verify',
@@ -234,12 +236,11 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
 
     await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
     const customId = send({ command: 'registered-echo' })
-    const pending = await approval()
-    await api('write-approvals/' + pending.id, { approve: true })
     expect(await waitFor(() => responses.get(customId))).toMatchObject({
       success: true,
-      commandExecution: { mode: 'approved' },
+      commandExecution: { mode: 'custom' },
     })
+    expect(await api('write-approvals')).toEqual([])
     const ordinaryId = send({ executable: 'node', args: ['--version'] })
     await api('write-approvals/' + (await approval()).id, { approve: true })
     expect(await waitFor(() => responses.get(ordinaryId))).toMatchObject({

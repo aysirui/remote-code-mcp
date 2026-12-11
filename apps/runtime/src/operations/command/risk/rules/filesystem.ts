@@ -2,13 +2,8 @@ import path from 'node:path'
 
 import { type CommandRiskRule, normal, risk } from '../types'
 
-/** 直接文件操作必须经 File 工具；只对可核验项目脚本的清理副作用保留开发任务模型。 */
-export const evaluateFilesystemRisk: CommandRiskRule = ({
-  program,
-  args,
-  lower,
-  declaredProjectScript,
-}) => {
+/** 直接文件操作必须经 File 工具；不分析项目脚本的内部副作用。 */
+export const evaluateFilesystemRisk: CommandRiskRule = ({ program, args, lower }) => {
   const deletion =
     /^(?:rm|rmdir|rd|del|erase|remove-item|unlink|shred|rimraf)$/.test(program) ||
     (program === 'find' && lower.includes('-delete'))
@@ -28,7 +23,6 @@ export const evaluateFilesystemRisk: CommandRiskRule = ({
     })
   )
     return risk('critical', 'FILESYSTEM_ROOT_DELETE', '禁止删除根目录、工作区外路径或无边界目标')
-  if (program === 'rimraf' && declaredProjectScript) return undefined
   if (
     /^(?:cat|head|tail|type|more|less|bat|tac|ls|dir|tree|stat|file|wc|grep|egrep|fgrep|rg|find|findstr|fd|get-content|get-childitem|get-item|select-string|set-content|add-content|out-file|new-item|tee|truncate|touch|mkdir|md|cp|copy|copy-item|xcopy|robocopy|rsync|mv|move|move-item|rename|ren|rename-item|rm|rmdir|rd|del|erase|remove-item|unlink|shred|rimraf|sed|awk|gawk|dd|install)$/.test(
       program,
@@ -74,6 +68,6 @@ export const evaluateFilesystemRisk: CommandRiskRule = ({
     )
       return risk('high', 'ACL_MUTATION', '可能修改或导出文件访问控制信息')
     if (lower.length === 1 || lower.includes('/verify')) return normal
-    return risk('unknown', 'ACL_UNKNOWN_ACTION', '无法确定访问控制操作')
+    return risk('high', 'ACL_UNKNOWN_ACTION', '无法确定访问控制操作')
   }
 }

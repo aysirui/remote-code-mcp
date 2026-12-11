@@ -29,7 +29,6 @@
     "@element-plus/icons-vue": "^2.3.2",
     "@rcm/protocol": "workspace:*",
     "@vscode/ripgrep": "1.18.0",
-    "@yarnpkg/parsers": "3.1.0",
     "axios": "catalog:",
     "cross-spawn": "7.0.6",
     "element-plus": "catalog:",

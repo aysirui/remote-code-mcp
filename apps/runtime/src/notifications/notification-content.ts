@@ -25,9 +25,7 @@ export function approvalContent(approval: WriteApprovalInfo, showDetails: boolea
     approval.operation === 'command.run'
       ? approval.command?.reason?.startsWith('高风险：')
         ? '高风险命令审批'
-        : approval.command?.reason?.startsWith('风险不确定：')
-          ? '风险不确定的命令审批'
-          : undefined
+        : undefined
       : undefined
   const title =
     'RCM · ' +

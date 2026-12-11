@@ -28,7 +28,7 @@ export const COMMAND_TIMEOUT_MS = DEFAULT_SETTINGS.commandTimeoutMs
 /**
  * 以 Runtime 账号权限执行通过本地策略的命令，不提供 OS 隔离。
  *
- * @param w 已授权的本地工作区，命令工作目录为真实根目录或已核验的单个子项目目录
+ * @param w 已授权的本地工作区，命令工作目录为真实工作区根目录
  * @param input 登记命令 ID 或临时程序及参数
  * @param approvalResourceHash 本机审批生成的命令指纹，不接受远程传入
  * @param timeoutMs 内部测试可覆盖超时；生产优先使用本机登记项的 timeoutMs
@@ -55,7 +55,7 @@ export async function runCheckedCommand(
   const root = await resolveSafe(w, '.')
   const decision = commandDecision(w, input)
   const { command: selected, requiresApproval, source, target } = decision
-  const cwd = target.cwd ?? root
+  const cwd = root
   if (
     (requiresApproval || approvalResourceHash !== undefined) &&
     approvalResourceHash !== commandFingerprint(decision)
@@ -76,7 +76,7 @@ export async function runCheckedCommand(
   // 只向命令传递必要的运行环境变量，避免继承 Runtime 的凭据及代理等敏感配置。
   const env: NodeJS.ProcessEnv = {
     [process.platform === 'win32' ? 'Path' : 'PATH']: [
-      ...(target.binPaths ?? []),
+      path.join(root, 'node_modules', '.bin'),
       process.env.PATH ?? process.env.Path ?? '',
     ]
       .filter(Boolean)
@@ -103,7 +103,6 @@ export async function runCheckedCommand(
       resolvedExecutable: target.executable,
       resolvedArgs: target.args,
       risk: decision.risk,
-      findings: decision.findings,
     },
   }
   const startedAt = Date.now()
@@ -167,17 +166,9 @@ export const commandRunOperation = {
     const reason =
       risk.level === 'normal'
         ? '工作区策略要求人工确认'
-        : (risk.level === 'high' ? '高风险' : '风险不确定') +
-          '：' +
-          risk.reason +
-          '（' +
-          risk.ruleId +
-          '）'
-    const cwd = decision.target.cwd ?? w.root
-    const directoryLabel =
-      cwd === w.root
-        ? '工作区根目录'
-        : '工作区内 ' + path.relative(w.root, cwd).split(path.sep).join('/')
+        : '高风险' + '：' + risk.reason + '（' + risk.ruleId + '）'
+    const cwd = decision.target.cwd
+    const directoryLabel = '工作区根目录'
     // 快捷审批仍是人工确认。仅短小、无歧义且位于根目录的命令可作为候选；
     // 系统通知再检查风险原因、完整性及用户开关，明确禁止的命令在 commandDecision 中已拒绝。
     const quickApprovalText =

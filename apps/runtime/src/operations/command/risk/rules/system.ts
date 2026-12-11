@@ -1,6 +1,7 @@
 import { commandPrefix } from '../normalize'
 import { type CommandRiskRule, normal, risk } from '../types'
 
+/** systemctl 的已知带值前置选项，用于定位实际服务操作。 */
 const systemctlOptions = new Set([
   '-H',
   '--host',
@@ -11,6 +12,7 @@ const systemctlOptions = new Set([
   '--state',
   '--property',
 ])
+/** 可能改变服务状态或配置的操作；系统电源类动作另有硬性禁止规则。 */
 const serviceMutations = new Set([
   'start',
   'stop',
@@ -88,9 +90,9 @@ export const evaluateSystemRisk: CommandRiskRule = ({ program, args, lower }) =>
       )
     )
       return normal
-    return risk('unknown', 'SERVICE_UNKNOWN_ACTION', '无法确定服务管理行为')
+    return risk('high', 'SERVICE_UNKNOWN_ACTION', '无法确定服务管理行为')
   }
 
   if (/^(?:mshta|rundll32|regsvr32|cscript|wscript|eval|exec)$/.test(program))
-    return risk('unknown', 'EXTERNAL_EXECUTION', '无法静态确认动态执行器或外部工具的实际行为')
+    return risk('high', 'EXTERNAL_EXECUTION', '无法静态确认动态执行器或外部工具的实际行为')
 }

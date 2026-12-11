@@ -1,20 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** 已解析执行计划：只在 Runtime 内使用，不向云端暴露真实路径。 */
-export interface ExecutionTarget {
-  executable: string
-  args: string[]
-  /** 单个明确子项目执行时使用已核验的真实目录。 */
-  cwd?: string
-  /** 项目工具的 PATH 前缀，支持其正常子进程查找。 */
-  binPaths?: string[]
-}
-
-/** 按当前系统 PATH 查找固定入口，禁止空 PATH 段及相对路径。 */
+/** 优先按系统 PATH 查找固定入口，再查找工作区本地工具；忽略空或相对 PATH。 */
 export function resolvePathProgram(program: string, cwd: string): string | undefined {
   const windows = process.platform === 'win32'
-  const directories = (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter)
+  const directories = [
+    ...(process.env.PATH ?? process.env.Path ?? '').split(path.delimiter),
+    path.join(cwd, 'node_modules', '.bin'),
+  ]
   const extensions = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
     .split(';')
     .filter((ext) => /^\.(?:exe|com|cmd|bat)$/i.test(ext))

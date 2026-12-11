@@ -84,7 +84,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         type="info"
         :closable="false"
         title="权限策略说明"
-        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认，完全允许-自动执行正常操作。已识别且来源可核验的常规开发命令可自动执行；风险不确定或较高的命令仍须审批，安全禁止规则始终生效。" />
+        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认（内置及本机登记命令除外），完全允许-自动执行。命令命中明确敏感规则仍需审批，硬性禁止规则始终生效。命令以 Runtime 系统账号运行，不提供沙箱隔离。" />
     </RuntimePanel>
     <RuntimePanel v-if="!workspaces.length" class="runtime-empty">
       <el-empty description="尚未添加本地工作区">

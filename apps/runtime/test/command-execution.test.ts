@@ -11,7 +11,6 @@ import {
   validateLocalCommand,
 } from '../src/operations/command/core/registry'
 import { commandExecutionProvider } from '../src/operations/command/execution/provider'
-import { resolvePathProgram } from '../src/operations/command/risk/context/executable-resolver'
 import { COMMAND_TIMEOUT_MS } from '../src/operations/command/tools/run'
 import { runCheckedCommand } from '../src/operations/command/tools/run'
 import { execute } from '../src/operations/executors'
@@ -85,23 +84,26 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true })
 })
 
-test('内置、自定义和临时命令遵循同一审批策略', () => {
+test('内置和本机登记命令免审批，临时命令遵循工作区策略', () => {
   for (const command of ['build', 'pnpm-lint', 'npm-lint', registered.id]) {
     expect(commandRequiresApproval(workspace('allow'), { command })).toBe(false)
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
   }
   expect(commandRequiresApproval(workspace('allow'), temporary())).toBe(false)
   expect(commandRequiresApproval(workspace('approval'), temporary())).toBe(true)
 })
 
-test('已登记命令仅在 allow 下可直接运行', async () => {
+test('已登记命令在 allow 和 approval 下均可直接运行', async () => {
   await expect(execute(workspace(), rpc({ command: registered.id }))).resolves.toMatchObject({
     exitCode: 0,
     output: 'registered-ok',
   })
-  await expect(execute(workspace('approval'), rpc({ command: registered.id }))).rejects.toThrow(
-    'COMMAND_APPROVAL_REQUIRED',
-  )
+  await expect(
+    execute(workspace('approval'), rpc({ command: registered.id })),
+  ).resolves.toMatchObject({
+    exitCode: 0,
+    output: 'registered-ok',
+  })
 })
 
 test('执行回调只提供脱敏命令，审批被拒绝时没有执行记录', async () => {
@@ -220,7 +222,7 @@ test('本地登记的动态代码也须逐次审批', () => {
   const w = workspace()
   w.commands = [{ ...registered, args: ['-e', '1+1'] }]
   expect(commandDecision(w, { command: registered.id })).toMatchObject({
-    risk: { level: 'unknown' },
+    risk: { level: 'high' },
     requiresApproval: true,
   })
 })
@@ -243,15 +245,15 @@ test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', 
       args: ['run', task],
       timeoutMs: task.startsWith('format') ? 120_000 : 600_000,
     })
-    expect(commandRequiresApproval(w, { command })).toBe(!resolvePathProgram(executable, root))
-    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(true)
+    expect(commandRequiresApproval(w, { command })).toBe(false)
+    expect(commandRequiresApproval(workspace('approval'), { command })).toBe(false)
     expect(
       commandDecision(workspace('approval'), { executable, args: ['run', task] }),
-    ).toMatchObject({ source: 'builtin', requiresApproval: true })
+    ).toMatchObject({ source: 'builtin', requiresApproval: false })
     if (['pnpm', 'yarn'].includes(executable))
       expect(commandDecision(workspace('approval'), { executable, args: [task] })).toMatchObject({
         source: 'builtin',
-        requiresApproval: true,
+        requiresApproval: false,
       })
     expect(
       commandDecision(workspace('approval'), { executable, args: ['run', task, '--extra'] })
@@ -348,15 +350,15 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
   }
   expect(commandDecision(workspace('approval'), builtin)).toMatchObject({
     source: 'builtin',
-    requiresApproval: true,
+    requiresApproval: false,
   })
   expect(commandDecision(workspace('approval'), alias)).toMatchObject({
     source: 'builtin',
-    requiresApproval: true,
+    requiresApproval: false,
   })
   expect(commandDecision(workspace('approval'), custom)).toMatchObject({
     source: 'custom',
-    requiresApproval: true,
+    requiresApproval: false,
   })
   expect(commandDecision(workspace('approval'), normal)).toMatchObject({
     source: 'temporary',
@@ -376,7 +378,7 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
   ).toBe(true)
   expect(
     commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] }),
-  ).toMatchObject({ risk: { level: 'unknown' }, requiresApproval: true })
+  ).toMatchObject({ risk: { level: 'high' }, requiresApproval: true })
   for (const policy of ['approval', 'allow'] as const) {
     const w = workspace(policy)
     w.commands = [
@@ -415,9 +417,7 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
     { executable: 'curl', args: ['--version'] },
   ]
   for (const input of operations) {
-    expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(
-      !resolvePathProgram(input.executable, root),
-    )
+    expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(false)
     expect(commandDecision(workspace('approval'), input).requiresApproval).toBe(true)
   }
 })
@@ -440,7 +440,7 @@ test('动态执行、外部工具、配置写入和服务变更在 allow 下仍�
   for (const input of operations) {
     for (const policy of ['approval', 'allow'] as const) {
       expect(commandDecision(workspace(policy), input)).toMatchObject({ requiresApproval: true })
-      expect(commandDecision(workspace(policy), input).risk.level).toMatch(/^(unknown|high)$/)
+      expect(commandDecision(workspace(policy), input).risk.level).toMatch(/^high$/)
     }
     expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
   }
@@ -454,11 +454,7 @@ test('执行器将脚本参数中的命令关键词和符号按原字符串传�
   const scriptArgs = ['-p', 'config', 'a|b&c']
   const w = workspace()
   const request = rpc({ executable: 'node', args: ['arguments.cjs', ...scriptArgs] })
-  const queue = new WriteApprovalQueue()
-  const pending = queue.request(request, w)
-  queue.answer(queue.list()[0].id, true)
-  const { resourceHash } = await pending
-  const result = await execute(w, request, { expectedFingerprint: resourceHash })
+  const result = await execute(w, request)
   expect(result).toMatchObject({ exitCode: 0, output: JSON.stringify(scriptArgs) })
 })
 
@@ -555,7 +551,7 @@ test('普通项目测试失败或超时仍返回执行结果，不携带完整�
   }
 })
 
-test('完全允许仍强制审批动态代码和依赖工具，批准绑定本次参数', async () => {
+test('完全允许仍强制审批直接动态代码，批准绑定本次参数', async () => {
   const w = workspace('allow')
   const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
   const request = rpc(input)
@@ -586,17 +582,17 @@ test('完全允许仍强制审批动态代码和依赖工具，批准绑定本�
 })
 
 test.each([
-  ['npm', ['exec', '--no', '--', 'eslint', '--ext', '.vue', 'src/views/openapi'], 'unknown'],
-  ['pnpm', ['exec', 'eslint', 'src'], 'unknown'],
+  ['npm', ['exec', '--no', '--', 'eslint', '--ext', '.vue', 'src/views/openapi'], 'normal'],
+  ['pnpm', ['exec', 'eslint', 'src'], 'normal'],
   ['npx', ['eslint', 'src'], 'high'],
-  ['node', ['app.js', '--eval', 'text'], 'unknown'],
-  ['python3', ['-W', 'ignore', 'app.py', '-c'], 'unknown'],
-  ['custom-tool', ['--version'], 'unknown'],
-  ['npm', ['run', 'config', '--', 'publish'], 'unknown'],
-  ['pnpm', ['--filter', 'publish', 'run', 'exec'], 'unknown'],
+  ['node', ['app.js', '--eval', 'text'], 'normal'],
+  ['python3', ['-W', 'ignore', 'app.py', '-c'], 'normal'],
+  ['custom-tool', ['--version'], 'normal'],
+  ['npm', ['run', 'config', '--', 'publish'], 'normal'],
+  ['pnpm', ['--filter', 'publish', 'run', 'exec'], 'normal'],
   ['pnpm', ['--filter', 'publish', 'run', 'lint'], 'normal'],
   ['npm', ['publish'], 'high'],
-  ['npm', ['install'], 'high'],
+  ['npm', ['install'], 'normal'],
   ['node', ['--version'], 'normal'],
   ['pnpm', ['run', 'lint'], 'normal'],
 ] as const)('%s %j 分类为 %s', (executable, args, level) => {
@@ -608,15 +604,15 @@ test.each([
 test('规则优先级保留动态代码、路径边界及明确禁止行为', () => {
   const w = workspace('allow')
   expect(commandDecision(w, { executable: 'bun', args: ['eval', '1+1'] })).toMatchObject({
-    risk: { level: 'unknown', ruleId: 'INTERPRETER_INLINE_CODE' },
+    risk: { level: 'high', ruleId: 'INTERPRETER_INLINE_CODE' },
     requiresApproval: true,
   })
   expect(commandDecision(w, { executable: 'bun', args: ['run', 'lint'] })).toMatchObject({
-    risk: { level: resolvePathProgram('bun', root) ? 'normal' : 'unknown' },
-    requiresApproval: !resolvePathProgram('bun', root),
+    risk: { level: 'normal' },
+    requiresApproval: false,
   })
   expect(commandDecision(w, { executable: 'NODE.EXE', args: ['--version'] })).toMatchObject({
-    risk: { level: resolvePathProgram('NODE.EXE', root) ? 'normal' : 'unknown' },
+    risk: { level: 'normal' },
   })
   // 参数看起来像其他命令的关键词时，不改变实际子命令的风险。
   expect(

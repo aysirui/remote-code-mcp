@@ -1,7 +1,10 @@
 import { commandPrefix } from '../normalize'
-import { type CommandRisk, type CommandRiskRule, normal, risk } from '../types'
+import { type CommandRiskContext, type CommandRiskRule, risk } from '../types'
 
-const packageManagerOptions = new Set([
+/** 支持提取明确子命令的包管理器集合。 */
+const managers = new Set(['npm', 'pnpm', 'yarn', 'bun'])
+/** 已知需要独立参数值的前置选项，避免将选项值误判为操作名称。 */
+const valueOptions = new Set([
   '--filter',
   '--filter-prod',
   '-F',
@@ -10,69 +13,57 @@ const packageManagerOptions = new Set([
   '--cwd',
   '--prefix',
   '--workspace',
+  '-w',
   '--userconfig',
   '--globalconfig',
   '--registry',
   '--config',
   '--config-file',
 ])
-const npmOptions = new Set([...packageManagerOptions, '-w'])
 
-/** 按实际子命令判断外部执行、发布及配置写入。项目脚本名称和脚本参数按原样处理。 */
-function packageRisk(program: string, args: string[], registered: boolean): CommandRisk {
-  const valueOptions = program === 'npm' ? npmOptions : packageManagerOptions
-  const { options, operands } = commandPrefix(args, valueOptions)
-  const [command] = operands
-  if (
-    options.some(
-      (arg) =>
-        !/^(?:--filter(?:-prod)?(?:=.*)?|-F|-r|--recursive|-w|--workspace(?:=.*)?|--workspaces|--include-workspace-root|--workspace-root)$/.test(
-          arg,
-        ),
-    )
-  )
-    return risk('unknown', 'PACKAGE_GLOBAL_OPTIONS', '包管理器前置参数可能改变执行范围或配置')
-  if (command === 'config') {
-    const [action] = commandPrefix(operands.slice(1), valueOptions).operands
-    if (['get', 'list', 'ls'].includes(action)) return normal
-    return risk('high', 'PACKAGE_CONFIG_MUTATION', '可能修改包管理器配置')
-  }
-  if (['publish', 'unpublish', 'deprecate'].includes(command))
-    return risk('high', 'PACKAGE_PUBLICATION', '将修改远程软件包或发布状态')
-  if (['exec', 'dlx', 'x'].includes(command))
-    return risk(
-      'unknown',
-      'PACKAGE_EXECUTION',
-      '执行依赖工具，无法确认实际程序来源、插件行为或是否安装外部依赖',
-    )
-  if (['install', 'i', 'add', 'update', 'upgrade', 'remove', 'uninstall', 'ci'].includes(command))
-    return risk('high', 'PACKAGE_DEPENDENCY_CHANGE', '可能安装或更新依赖并执行生命周期脚本')
-  const script = ['run', 'run-script'].includes(command) ? operands[1] : command
-  const projectTask =
-    [
-      'test',
-      'start',
-      'dev',
-      'build',
-      'lint',
-      'typecheck',
-      'check',
-      'format',
-      'format:check',
-      'lint:fix',
-    ].includes(script) || /^(?:test|lint|format|build|typecheck|check):[\w:-]+$/.test(script ?? '')
-  if (projectTask || (registered && ['run', 'run-script'].includes(command) && operands[1]))
-    return normal
-  if (program === 'yarn' && command === 'workspace' && operands[1])
-    return packageRisk(program, operands.slice(2), registered)
-  return risk('unknown', 'PACKAGE_UNKNOWN_ACTION', '无法确定包管理器子命令的执行行为')
+/** 仅提取明确的包管理器动作；不解释工作区选择器或项目脚本定义。 */
+function operands(program: string, args: string[]): string[] {
+  const rest = commandPrefix(args, valueOptions).operands
+  return program === 'yarn' && rest[0] === 'workspace' ? rest.slice(2) : rest
 }
 
-/** 按包管理器实际操作分类；临时依赖执行不因登记而自动放行。 */
-export const evaluatePackageManagerRisk: CommandRiskRule = ({ program, args, registered }) => {
-  if (/^(?:npx|bunx)$/.test(program))
-    return risk('unknown', 'EXTERNAL_EXECUTION', '无法静态确认动态执行器或外部工具的实际行为')
-  if (!/^(?:npm|pnpm|yarn|bun)$/.test(program)) return
-  if (args.length === 1 && ['--version', '-v', '--help'].includes(args[0])) return normal
-  return packageRisk(program, args, registered)
+/** 提取有限的显式包装器子命令，供 File/Git 边界及硬性禁止规则检查，不保证覆盖所有包装语义。 */
+export function explicitChild({ program, args }: CommandRiskContext): string[] | undefined {
+  let child: string[] = []
+  if (program === 'npx' || program === 'bunx') {
+    child = args.slice()
+    while (['--no', '--no-install', '--yes', '-y', '--'].includes(child[0])) child.shift()
+  } else if (managers.has(program)) {
+    const [action, ...rest] = operands(program, args)
+    if (action === 'exec' || action === 'dlx' || action === 'x') {
+      child = rest
+      while (['--no', '--no-install', '--yes', '-y', '--'].includes(child[0])) child.shift()
+    }
+  } else if (['env', 'busybox', 'nohup', 'xargs', 'wsl'].includes(program)) {
+    child = args.slice()
+    if (program === 'env')
+      while (child[0]?.includes('=') && !child[0].startsWith('-')) child.shift()
+    if (child[0] === '--') child.shift()
+  }
+  return child[0] && !child[0].startsWith('-') ? child : undefined
+}
+
+/** 只对明确的外部执行、发布和配置变更强制审批；安装依赖按用户授权处理。 */
+export const evaluatePackageManagerRisk: CommandRiskRule = ({ program, args }) => {
+  if (program === 'npx' || program === 'bunx')
+    return risk('high', 'PACKAGE_EXTERNAL_INSTALL', '外部执行器可能下载并执行软件包')
+  if (!managers.has(program)) return
+  const [action, ...rest] = operands(program, args)
+  if (['publish', 'unpublish', 'deprecate'].includes(action))
+    return risk('high', 'PACKAGE_PUBLICATION', '将修改远程软件包或发布状态')
+  if (
+    action === 'config' &&
+    !['get', 'list', 'ls'].includes(commandPrefix(rest, valueOptions).operands[0])
+  )
+    return risk('high', 'PACKAGE_CONFIG_MUTATION', '可能修改包管理器配置')
+  if (
+    ['dlx', 'x'].includes(action) ||
+    (program === 'npm' && action === 'exec' && !['--no', '--no-install'].includes(rest[0]))
+  )
+    return risk('high', 'PACKAGE_EXTERNAL_INSTALL', '可能下载并执行外部软件包')
 }

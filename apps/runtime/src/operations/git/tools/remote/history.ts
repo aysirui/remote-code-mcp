@@ -1,4 +1,4 @@
-import { assertSafeRelativePath } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../../workspace/filesystem/path-safety'
 import { type GitSession, splitNul } from '../../core/session'
 
 /** 远程推送须检查完整可达历史中的路径，而非只检查当前快照。 */

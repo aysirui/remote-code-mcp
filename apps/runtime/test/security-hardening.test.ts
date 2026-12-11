@@ -17,7 +17,7 @@ import { gitAdd } from '../src/operations/git/tools/staging/add'
 import { gitDiff } from '../src/operations/git/tools/worktree/diff'
 import { gitStatus } from '../src/operations/git/tools/worktree/status'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
-import { readFileBytes } from '../src/workspace/io'
+import { readFileBytes } from '../src/workspace/filesystem/io'
 import type { LocalWorkspace } from '../src/workspace/state'
 
 let base: string
@@ -271,7 +271,9 @@ test.each([false, true])('所有 Git 查询拒绝外部 filter，包括 include 
   await fs.writeFile(path.join(root, '.gitattributes'), 'sample.txt filter=audit\n')
   await fs.writeFile(path.join(root, 'sample.txt'), 'modified content')
   for (const query of [gitDiff, gitStatus])
-    await expect(query(workspace())).rejects.toThrow('GIT_FILTERS_NOT_ALLOWED')
+    await expect(query(workspace())).rejects.toThrow(
+      include ? 'GIT_UNSAFE_CONFIGURATION' : 'GIT_FILTERS_NOT_ALLOWED',
+    )
   await expect(fs.stat(path.join(root, 'marker.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
@@ -321,11 +323,11 @@ test('自定义 Runtime 数据目录按真实路径保护，不能通过重命�
   await fs.mkdir(custom)
   await fs.writeFile(path.join(custom, 'config.json'), 'FAKE_TOKEN')
   const previous = process.env.RUNTIME_DATA_DIR
-  let safety!: typeof import('../src/workspace/path-safety')
+  let safety!: typeof import('../src/workspace/filesystem/path-safety')
   try {
     process.env.RUNTIME_DATA_DIR = custom
     jest.isolateModules(() => {
-      safety = jest.requireActual('../src/workspace/path-safety')
+      safety = jest.requireActual('../src/workspace/filesystem/path-safety')
     })
   } finally {
     if (previous === undefined) delete process.env.RUNTIME_DATA_DIR

@@ -6,10 +6,10 @@ import path from 'node:path'
 
 import { filetypemime } from 'magic-bytes.js'
 
-import { logger, summarizeError } from '../logger'
+import { logger, summarizeError } from '../../logger'
+import type { LocalWorkspace } from '../state'
 
 import { assertSafeHardlinks, resolveSafe } from './path-safety'
-import type { LocalWorkspace } from './state'
 
 /** 同一目标在本机 Runtime 内按顺序写入，避免并发请求通过同一个旧版本校验。 */
 const pendingWrites = new Map<string, Promise<void>>()
@@ -31,7 +31,7 @@ export async function* readFileChunks(
   relative: string,
   maxBytes: number,
 ): AsyncGenerator<Buffer> {
-  const filename = await resolveSafe(workspace, relative)
+  const filename = await resolveSafe(workspace, relative, false, 'metadata')
   const fd = await fs.open(
     filename,
     constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0),
@@ -41,21 +41,18 @@ export async function* readFileChunks(
     await assertSafeHardlinks(workspace, filename, before)
     if (!before.isFile()) throw Error('NOT_REGULAR_FILE')
     if (before.size > maxBytes) throw Error('FILE_TOO_LARGE')
-    const named = await fs.stat(await resolveSafe(workspace, relative))
+    const named = await fs.stat(await resolveSafe(workspace, relative, false, 'metadata'))
     if (named.dev !== before.dev || named.ino !== before.ino) throw Error('FILE_CHANGED')
 
-    // 多读一个字节检测增长；每次只为当前消费的块分配内存。
+    // Node 原生流负责分块读取与背压；仍检查字节上限及前后文件身份。
     let length = 0
-    while (length <= before.size) {
-      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, before.size + 1 - length))
-      const { bytesRead } = await fd.read(buffer, 0, buffer.length, null)
-      if (!bytesRead) break
-      length += bytesRead
+    for await (const chunk of fd.createReadStream({ autoClose: false })) {
+      length += chunk.length
       if (length > before.size) throw Error('FILE_CHANGED')
-      yield buffer.subarray(0, bytesRead)
+      yield chunk as Buffer
     }
     const after = await fd.stat()
-    const finalStat = await fs.lstat(await resolveSafe(workspace, relative))
+    const finalStat = await fs.lstat(await resolveSafe(workspace, relative, false, 'metadata'))
     await assertSafeHardlinks(workspace, filename, after)
     if (before.nlink !== after.nlink || after.nlink !== finalStat.nlink) throw Error('FILE_CHANGED')
     if (

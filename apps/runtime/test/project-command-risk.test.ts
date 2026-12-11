@@ -219,7 +219,7 @@ test('成熟解析器识别的子命令仍由 RCM 决策，复杂节点不会遮
   expect(await classify('NODE_ENV=production vite build')).toBe(
     process.platform === 'win32' ? 'unknown' : 'normal',
   )
-  expect(await classify('eslint . > lint.log')).toBe('unknown')
+  await expect(classify('eslint . > lint.log')).rejects.toThrow('FILE_TOOL_REQUIRED')
   expect(await classify('eslint . | pnpm publish')).toBe('high')
   await expect(classify('eslint . || rm -rf /')).rejects.toThrow('COMMAND_SAFETY_DENIED')
   await expect(classify('eslint . | rm -rf /')).rejects.toThrow('COMMAND_SAFETY_DENIED')
@@ -310,6 +310,9 @@ test('预定义脚本信任已声明的本地依赖，不绑定工具名称或�
     devDependencies: { rimraf: '1.0.0', 'custom-tool': '1.0.0' },
     scripts: {
       clean: 'rimraf output',
+      'direct-read': 'cat README.md',
+      'direct-write': 'echo hello > output.txt',
+      'direct-delete': 'rm output.txt',
       'clean:custom': 'rimraf public/build .output',
       verify: 'custom-tool artifacts',
       outside: 'rimraf ../outside',
@@ -327,18 +330,19 @@ test('预定义脚本信任已声明的本地依赖，不绑定工具名称或�
     args: string[] = [],
     policy: 'allow' | 'approval' | 'deny' = 'allow',
   ) => commandDecision(workspace(policy), { executable: 'pnpm', args: ['run', name, ...args] })
+  for (const name of ['direct-read', 'direct-write', 'direct-delete'])
+    expect(() => decide(name)).toThrow('FILE_TOOL_REQUIRED')
   for (const name of ['clean', 'clean:custom', 'verify'])
     expect(decide(name).requiresApproval).toBe(false)
-  for (const name of ['outside', 'missing', 'hooked'])
-    expect(decide(name).requiresApproval).toBe(true)
-  for (const name of ['dangerous', 'root'])
+  for (const name of ['missing', 'hooked']) expect(decide(name).requiresApproval).toBe(true)
+  for (const name of ['outside', 'dangerous', 'root'])
     expect(() => decide(name)).toThrow('COMMAND_SAFETY_DENIED')
-  expect(decide('clean', ['other']).requiresApproval).toBe(true)
+  expect(() => decide('clean', ['other'])).toThrow('FILE_TOOL_REQUIRED')
   expect(decide('clean', [], 'approval').requiresApproval).toBe(true)
   expect(() => decide('clean', [], 'deny')).toThrow('POLICY_DENIED')
-  expect(
-    commandDecision(workspace(), { executable: 'rimraf', args: ['output'] }).requiresApproval,
-  ).toBe(true)
+  expect(() => commandDecision(workspace(), { executable: 'rimraf', args: ['output'] })).toThrow(
+    'FILE_TOOL_REQUIRED',
+  )
   expect(
     commandDecision(workspace(), { executable: 'custom-tool', args: ['artifacts'] })
       .requiresApproval,

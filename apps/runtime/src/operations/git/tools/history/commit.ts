@@ -7,16 +7,10 @@ import {
   ToolInputs,
 } from '@rcm/protocol'
 
-import { assertSafeRelativePath, isSensitive } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath, isSensitive } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
-import {
-  assertNoGitFilters,
-  assertWorkspaceGitRoot,
-  exec,
-  gitArgs,
-  gitEnv,
-} from '../../core/executor'
+import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
 
 /** 读取暂存区文件清单并执行数量、路径和敏感文件 Hard Deny。 */
 async function stagedPaths(root: string, settings: RuntimeSettings): Promise<string[]> {
@@ -40,7 +34,6 @@ async function stagedPaths(root: string, settings: RuntimeSettings): Promise<str
 /** 对当前暂存区计算 Tree 与文件清单指纹，防止审批等待期间替换提交内容。 */
 async function commitSnapshot(workspace: LocalWorkspace, settings: RuntimeSettings) {
   const root = await assertWorkspaceGitRoot(workspace)
-  await assertNoGitFilters(root)
   const files = await stagedPaths(root, settings)
   const { stdout: tree } = await exec('git', [...gitArgs, 'write-tree'], {
     cwd: root,
@@ -116,8 +109,9 @@ export async function gitCommit(
 }
 
 export const gitCommitOperation = {
-  async validate(workspace, raw, settings) {
-    await gitCommitApproval(workspace, ToolInputs['git.commit'].parse(raw).message, settings)
+  async validate(_workspace, raw) {
+    // 暂存区完整性由审批预览和执行快照校验，参数前检不执行 write-tree。
+    ToolInputs['git.commit'].parse(raw)
   },
   async approval(workspace, raw, settings) {
     const { message } = ToolInputs['git.commit'].parse(raw)

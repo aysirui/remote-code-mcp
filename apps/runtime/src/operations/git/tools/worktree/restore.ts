@@ -1,6 +1,6 @@
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../../workspace/filesystem/path-safety'
 import type { MutationContext } from '../../core/mutation-plan'
 import { exactPaths } from '../../core/pathspec'
 import { definePlannedMutation } from '../../core/session-operation'

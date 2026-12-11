@@ -2,6 +2,7 @@ import { CommandDefinitions } from './tools/command/definitions.js'
 import { DeviceDefinitions } from './tools/device/definitions.js'
 import { FileDefinitions, FilePreviewDefinitions } from './tools/file/definitions.js'
 import { GitBranchDefinitions } from './tools/git/branch/definitions.js'
+import { GitConfigDefinitions } from './tools/git/config/definitions.js'
 import { GitHistoryDefinitions } from './tools/git/history/definitions.js'
 import { GitIntegrationDefinitions } from './tools/git/integration/definitions.js'
 import { GitRemoteDefinitions } from './tools/git/remote/definitions.js'
@@ -11,12 +12,14 @@ import { GitTagDefinitions } from './tools/git/tag/definitions.js'
 import { GitWorktreeDefinitions } from './tools/git/worktree/definitions.js'
 import { TaskDefinitions } from './tools/task/definitions.js'
 import { WorkspaceDefinitions } from './tools/workspace/definitions.js'
-import type { WorkspacePolicies } from './workspace.js'
+import type { AccessPolicy, WorkspacePolicies } from './workspace.js'
 
 /** 同一份操作元数据用于 RPC 白名单、权限、MCP 工具说明及各客户端文案。 */
 interface OperationDefinition {
   /** 工作区权限类别。 */
   permission: keyof WorkspacePolicies
+  /** 组合操作必须同时满足的其他权限。 */
+  additionalPermissions?: readonly (keyof WorkspacePolicies)[]
   /** 通用操作显示名称。 */
   label: string
   /** MCP 客户端可发现的完整用途说明。 */
@@ -35,6 +38,7 @@ export const OperationDefinitions = {
   ...GitWorktreeDefinitions,
   ...GitStagingDefinitions,
   ...GitHistoryDefinitions,
+  ...GitConfigDefinitions,
   ...GitBranchDefinitions,
   ...GitTagDefinitions,
   ...GitStashDefinitions,
@@ -50,6 +54,22 @@ export const Operations = Object.keys(OperationDefinitions) as Operation[]
 export const operationPolicyKey = Object.fromEntries(
   Operations.map((operation) => [operation, OperationDefinitions[operation].permission]),
 ) as { [K in Operation]: (typeof OperationDefinitions)[K]['permission'] }
+
+/** 返回操作需要的全部权限，组合操作不得绕过任一领域权限。 */
+export function operationPolicyKeys(operation: Operation): readonly (keyof WorkspacePolicies)[] {
+  const definition: OperationDefinition = OperationDefinitions[operation]
+  return [definition.permission, ...(definition.additionalPermissions ?? [])]
+}
+
+/** 组合权限采用最严格策略：禁止优先，其次审批，全部允许才自动执行。 */
+export function effectiveOperationPolicy(
+  policies: Partial<Record<keyof WorkspacePolicies, AccessPolicy | null | undefined>>,
+  operation: Operation,
+): AccessPolicy {
+  const values = operationPolicyKeys(operation).map((key) => policies[key])
+  if (values.some((value) => value !== 'allow' && value !== 'approval')) return 'deny'
+  return values.includes('approval') ? 'approval' : 'allow'
+}
 
 /** 判断是否属于已登记的设备 RPC 操作，而不是仅匹配字符串前缀。 */
 export function isOperation(value: string): value is Operation {

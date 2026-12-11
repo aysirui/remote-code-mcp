@@ -15,15 +15,7 @@ export async function gitLog(
   const root = await assertWorkspaceGitRoot(workspace)
   const { stdout } = await exec(
     'git',
-    [
-      ...gitArgs,
-      '--no-pager',
-      'log',
-      '-n',
-      String(limit),
-      '--date=short',
-      '--format=%h%x09%ad%x09%an%x09%s',
-    ],
+    [...gitArgs, 'log', '-n', String(limit), '--date=short', '--format=%h%x09%ad%x09%an%x09%s'],
     {
       cwd: root,
       env: gitEnv(),

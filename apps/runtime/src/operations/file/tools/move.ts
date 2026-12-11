@@ -3,11 +3,11 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { resolveSafe } from '../../../workspace/path-safety'
+import { assertSafeRelativePath, resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { fileApprovalFingerprint } from '../approval/context'
-import { assertMutationSource, safeDestination, verifyTree } from '../core/mutation-path'
+import { safeDestination, verifyTree } from '../core/mutation-path'
 
 /** 同工作区移动文件或目录，不覆盖目标、不支持跨设备拷贝或目录合并。 */
 export async function moveChecked(
@@ -16,8 +16,10 @@ export async function moveChecked(
   to: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
-  assertMutationSource(from)
-  if (to === '.' || from === to) throw Error('INVALID_MOVE')
+  // 移动的源、目标均不能为工作区根目录，使用统一的路径安全规则。
+  assertSafeRelativePath(from)
+  assertSafeRelativePath(to)
+  if (from === to) throw Error('INVALID_MOVE')
   const source = await resolveSafe(w, from)
   if (source === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const target = await safeDestination(w, to)
@@ -36,11 +38,15 @@ export async function moveChecked(
 export const fileMoveOperation = {
   async validate(w, raw) {
     const p = ToolInputs['file.move'].parse(raw)
+    assertSafeRelativePath(p.from)
+    assertSafeRelativePath(p.to)
     await resolveSafe(w, p.from)
     await resolveSafe(w, p.to, true)
   },
   async approval(w, raw) {
     const p = ToolInputs['file.move'].parse(raw)
+    assertSafeRelativePath(p.from)
+    assertSafeRelativePath(p.to)
     const preview = '移动或重命名本地文件/目录，不覆盖目标'
     return {
       path: p.from + ' → ' + p.to,

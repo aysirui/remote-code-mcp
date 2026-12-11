@@ -111,7 +111,16 @@ export function register<Input extends z.ZodObject, Result>(
         if (error instanceof DeviceRpcError) {
           text = error.message
           // 命令失败时，仅向发起调用的客户端补充已校验的命令结果。
-          if (error.commandResult || error.requestId) {
+          if (error.message === 'FILE_TOOL_REQUIRED' || error.message === 'GIT_TOOL_REQUIRED') {
+            text = JSON.stringify({
+              code: error.message,
+              message:
+                error.message === 'FILE_TOOL_REQUIRED'
+                  ? '直接文件操作必须使用 file_* 专用工具'
+                  : 'Git 操作必须使用 git_* 专用工具',
+              requestId: error.requestId,
+            })
+          } else if (error.commandResult || error.requestId) {
             text = JSON.stringify({
               code: error.message,
               ...error.commandResult,

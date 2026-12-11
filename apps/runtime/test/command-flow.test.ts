@@ -246,10 +246,10 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       success: true,
       commandExecution: { mode: 'approved' },
     })
-    const blockedId = send({ executable: 'rm', args: ['--version'] })
+    const blockedId = send({ executable: 'rm', args: ['demo.txt'] })
     expect(await waitFor(() => responses.get(blockedId))).toMatchObject({
       success: false,
-      error: { code: 'COMMAND_SAFETY_DENIED' },
+      error: { code: 'FILE_TOOL_REQUIRED' },
     })
     expect(await api('write-approvals')).toEqual([])
     const approvedId = send(payload('approved.txt'))

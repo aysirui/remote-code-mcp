@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { execute } from '../src/operations/executors'
-import { resolveSafe } from '../src/workspace/path-safety'
+import { resolveSafe } from '../src/workspace/filesystem/path-safety'
 
 let dir: string
 const ws = () => ({

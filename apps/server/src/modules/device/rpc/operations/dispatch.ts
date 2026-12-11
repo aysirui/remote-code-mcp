@@ -9,6 +9,7 @@ import { gitResultHandler } from './git/result'
 const handlers: Partial<Record<Operation, RpcOperationHandler>> = {
   'command.run': commandRunHandler,
   'file.search': fileSearchHandler,
+  'file.find': fileSearchHandler,
   'file.write': fileWriteHandler,
 }
 const defaultHandler: RpcOperationHandler = {}

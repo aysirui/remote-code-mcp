@@ -9,8 +9,8 @@ import { gitCommit } from '../src/operations/git/tools/history/commit'
 import { gitAdd } from '../src/operations/git/tools/staging/add'
 import { gitDiff } from '../src/operations/git/tools/worktree/diff'
 import { gitStatus } from '../src/operations/git/tools/worktree/status'
-import { readFileBytes } from '../src/workspace/io'
-import { isSensitive } from '../src/workspace/path-safety'
+import { readFileBytes } from '../src/workspace/filesystem/io'
+import { isSensitive } from '../src/workspace/filesystem/path-safety'
 
 let workspaceRoot: string
 const workspace = () => ({

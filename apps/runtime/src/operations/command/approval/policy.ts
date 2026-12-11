@@ -24,6 +24,11 @@ export function commandDecision(w: LocalWorkspace, input: unknown) {
   const trusted = resolved.source !== 'temporary'
   const analysis = assessCommandRisk(resolved.command, trusted, w.root)
   const { risk } = analysis
+  if (
+    risk.level === 'critical' &&
+    ['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(risk.ruleId)
+  )
+    throw Error(risk.ruleId)
   if (risk.level === 'critical')
     throw new CommandSafetyError(
       formatApprovalCommand(resolved.command.executable, resolved.command.args),

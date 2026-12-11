@@ -49,6 +49,8 @@ export const gitResultHandler: RpcOperationHandler = {
         approved: gitApproved,
         durationMs: gitExecution?.durationMs,
         errorCode: errorCode === PARTIAL_RESULT_CODE ? undefined : errorCode,
+        safetyReason: gitExecution?.safetyReason,
+        blockedOptions: gitExecution?.blockedOptions,
         skippedFileCount: gitSkippedFileCount,
         message: input?.success ? input.data.message.trim() : undefined,
         fileCount: gitFileCount ?? (files?.success ? files.data.paths.length : undefined),

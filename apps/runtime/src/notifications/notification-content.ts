@@ -95,8 +95,15 @@ export function approvalContent(approval: WriteApprovalInfo, showDetails: boolea
 }
 
 export function eventContent(title: string, body: string) {
+  // 保留业务字段换行，同时限制锁屏通知的总长度。
+  const chars = Array.from(
+    body
+      .split(/\r?\n/)
+      .map((line) => notificationText(line, 180))
+      .join('\n'),
+  )
   return {
     title: notificationText(title.startsWith('RCM ') ? title : 'RCM · ' + title, 120),
-    body: notificationText(body, 180),
+    body: chars.length > 180 ? chars.slice(0, 179).join('') + '…' : chars.join(''),
   }
 }

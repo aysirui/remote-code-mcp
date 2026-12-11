@@ -189,6 +189,7 @@ export class NotificationService {
       if (!current.has(id) || !this.enabled('approvalRequired')) {
         this.pending.delete(id)
         this.provider.remove(id)
+        logger.debug('notification.withdrawn', { approvalId: id })
       }
     }
     if (!this.enabled('approvalRequired')) return
@@ -224,21 +225,54 @@ export class NotificationService {
             this.deliveryFailed()
             return
           }
-          if (!this.pending.has(approval.id) || !this.enabled('approvalRequired')) return
-          if (!action || !message.actions.includes(action)) return
-          if (action === '查看详情' || action === '查看并审批') {
+          if (!this.pending.has(approval.id) || !this.enabled('approvalRequired')) {
+            logger.warn('notification.action_ignored', {
+              approvalId: approval.id,
+              code: 'NOT_PENDING_OR_DISABLED',
+            })
+            return
+          }
+          if (!action || !message.actions.includes(action)) {
+            logger.debug('notification.action_ignored', {
+              approvalId: approval.id,
+              code: 'UNRECOGNIZED_ACTION',
+            })
+            return
+          }
+          if (action === 'review') {
             this.openApprovals()
             return
           }
           // 两种决定均复核当前展示和本机设置，旧通知不能绕过后来关闭的隐私或快捷审批选项。
           if (
-            approvalMessage(
+            !approvalMessage(
               approval,
               this.settings().quickApproval,
               this.settings().showApprovalDetails,
             ).actions.includes(action)
+          ) {
+            logger.warn('notification.action_ignored', {
+              approvalId: approval.id,
+              code: 'QUICK_APPROVAL_CHANGED',
+            })
+            return
+          }
+          const approved = action === 'approve'
+          const accepted = this.approvals.answer(approval.id, approved, 'system-notification')
+          logger.info('notification.approval_decision', {
+            approvalId: approval.id,
+            approved,
+            status: accepted ? 'accepted' : 'not_pending',
+          })
+          if (!accepted) {
+            this.emit('approvalResult', 'RCM · 审批未受理', '审批已过期或已由其他渠道处理')
+            return
+          }
+          this.emit(
+            'approvalResult',
+            approved ? 'RCM · 审批已批准' : 'RCM · 审批已拒绝',
+            approval.workspaceName + ' · ' + (approved ? '等待实际执行结果' : '操作不会执行'),
           )
-            this.approvals.answer(approval.id, action === '批准', 'system-notification')
         },
       )
     }

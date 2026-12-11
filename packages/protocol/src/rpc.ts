@@ -86,6 +86,8 @@ export const RpcPublicErrorCodes = [
   'INVALID_COMMAND',
   'INVALID_COMMAND_TIMEOUT',
   'SHELL_EXECUTABLE_DENIED',
+  'GIT_TOOL_REQUIRED',
+  'FILE_TOOL_REQUIRED',
   'WORKSPACE_NOT_DIRECTORY',
   'COMMAND_START_FAILED',
   ...CommandResultErrorCodeSchema.options,
@@ -283,6 +285,8 @@ export type GitCommitReceipt = z.infer<typeof GitCommitReceiptSchema>
 /** Git 结果通知使用的临时数据，执行耗时从本地进入执行阶段开始计算。 */
 export const GitExecutionInfoSchema = z.object({
   durationMs: z.number().int().nonnegative().describe('Runtime 执行耗时，毫秒'),
+  safetyReason: z.string().max(500).optional(),
+  blockedOptions: z.array(z.string().max(160)).max(12).optional(),
   receipt: GitCommitReceiptSchema.optional().describe('成功提交时的实际引用和对象 ID'),
 })
 export type GitExecutionInfo = z.infer<typeof GitExecutionInfoSchema>

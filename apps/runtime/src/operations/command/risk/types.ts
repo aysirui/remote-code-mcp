@@ -36,6 +36,8 @@ export interface CommandRiskContext {
   lower: string[]
   /** 是否匹配本机登记或内置命令。 */
   registered: boolean
+  /** 来自已声明项目脚本的原始字面量参数，不含客户端追加参数。 */
+  declaredProjectScript?: boolean
 }
 
 /** 未匹配时返回 undefined，由评估器继续匹配其他领域。 */

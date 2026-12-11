@@ -14,6 +14,8 @@ export type GitResultNotice = {
   status: OperationOutcome
   approved: boolean
   durationMs?: number
+  safetyReason?: string
+  blockedOptions?: string[]
   errorCode?: string
   message?: string
   fileCount?: number
@@ -47,6 +49,10 @@ export function renderGitResult(notice: GitResultNotice) {
     ...(notice.skippedFileCount ? [`跳过候选文件：${notice.skippedFileCount}`] : []),
     ...(notice.status === 'partial' ? ['部分结果受安全筛选或输出限制影响，请查看工具结果。'] : []),
     ...(notice.durationMs === undefined ? [] : [`耗时：${notice.durationMs} ms`]),
+    ...(notice.safetyReason ? [`拦截原因：${clean(notice.safetyReason)}`] : []),
+    ...(notice.blockedOptions?.length
+      ? [`拦截项：${notice.blockedOptions.map(clean).join('、')}`]
+      : []),
     ...(notice.errorCode ? [`错误：${notice.errorCode}`] : []),
   ].join('\n')
   return { title, body }

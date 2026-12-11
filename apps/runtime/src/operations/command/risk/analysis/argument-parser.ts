@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { isSensitive } from '../../../../workspace/path-safety'
+import { isSensitive } from '../../../../workspace/filesystem/path-safety'
 import type { ProjectContext } from '../context/project-context'
 import { type CommandRisk, risk } from '../types'
 

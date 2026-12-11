@@ -337,6 +337,7 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
         deviceId: 'device',
         localFileWritePolicy: 'approval',
         localGitWritePolicy: 'allow',
+        localGitReadPolicy: 'allow',
         localCommandPolicy: 'allow',
         status: 'active',
         name: '项目',
@@ -455,6 +456,74 @@ test('普通命令和 Git 操作静默，审批及安全拦截结算不影响 RP
       expect.objectContaining({ status: 'blocked', errorCode: 'COMMAND_SAFETY_DENIED' }),
       undefined,
     )
+    // 工具选错不属于安全告警；真正的 Git 配置拦截应包含具体选项。
+    const wrongIndex = send.mock.calls.length
+    const wrong = hub.rpc.execute('owner', 'client', randomUUID(), 'command.run', {
+      executable: 'git',
+      args: ['status'],
+    })
+    const wrongRejected = expect(wrong).rejects.toThrow('GIT_TOOL_REQUIRED')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    socket.emit(
+      'message',
+      JSON.stringify({
+        kind: 'response',
+        id: JSON.parse(String(send.mock.calls[wrongIndex][0])).id,
+        success: false,
+        error: { code: 'GIT_TOOL_REQUIRED', message: 'GIT_TOOL_REQUIRED' },
+      }),
+    )
+    await wrongRejected
+    expect(notifyCommandResult).toHaveBeenCalledTimes(beforeBlocked + 1)
+    const fileWrongIndex = send.mock.calls.length
+    const fileWrong = hub.rpc.execute('owner', 'client', randomUUID(), 'command.run', {
+      executable: 'cat',
+      args: ['README.md'],
+    })
+    const fileWrongRejected = expect(fileWrong).rejects.toThrow('FILE_TOOL_REQUIRED')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    socket.emit(
+      'message',
+      JSON.stringify({
+        kind: 'response',
+        id: JSON.parse(String(send.mock.calls[fileWrongIndex][0])).id,
+        success: false,
+        error: { code: 'FILE_TOOL_REQUIRED', message: 'FILE_TOOL_REQUIRED' },
+      }),
+    )
+    await fileWrongRejected
+    expect(notifyCommandResult).toHaveBeenCalledTimes(beforeBlocked + 1)
+    const gitBlockedIndex = send.mock.calls.length
+    const gitBlocked = hub.rpc.execute('owner', 'client', randomUUID(), 'git.rev_parse', {
+      ref: 'HEAD',
+    })
+    const gitRejected = expect(gitBlocked).rejects.toThrow('GIT_UNSAFE_CONFIGURATION')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    socket.emit(
+      'message',
+      JSON.stringify({
+        kind: 'response',
+        id: JSON.parse(String(send.mock.calls[gitBlockedIndex][0])).id,
+        success: false,
+        gitExecution: {
+          durationMs: 0,
+          safetyReason: '禁止外部配置',
+          blockedOptions: ['include.path'],
+        },
+        error: { code: 'GIT_UNSAFE_CONFIGURATION', message: 'GIT_UNSAFE_CONFIGURATION' },
+      }),
+    )
+    await gitRejected
+    expect(notifyGitResult).toHaveBeenCalledWith(
+      recipient,
+      expect.objectContaining({
+        status: 'blocked',
+        safetyReason: '禁止外部配置',
+        blockedOptions: ['include.path'],
+      }),
+      undefined,
+    )
+    notifyGitResult.mockClear()
     const payload = { message: '仅通知使用的提交说明' }
     const commitIndex = send.mock.calls.length
     const commit = hub.rpc.execute('owner', 'client', randomUUID(), 'git.commit', payload)

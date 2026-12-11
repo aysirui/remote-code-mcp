@@ -2,10 +2,10 @@ import fs from 'node:fs/promises'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
-import { assertMutationSource, verifyTree } from '../../core/mutation-path'
+import { verifyTree } from '../../core/mutation-path'
 
 import { HIGH_RISK_DELETE_THRESHOLD, inspectDeleteTarget } from './snapshot'
 
@@ -21,7 +21,8 @@ export async function deleteChecked(
   expectedResourceHash?: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
 ) {
-  assertMutationSource(requested)
+  // 删除不允许使用工作区根目录，统一使用公共路径语法规则。
+  assertSafeRelativePath(requested)
   const target = await resolveSafe(w, requested)
   if (target === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const snapshot = await inspectDeleteTarget(target, settings)

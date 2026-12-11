@@ -252,7 +252,10 @@ test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工�
   await put('README.md', 'dirty')
   await expect(call('git.switch', { name: 'feature' })).rejects.toThrow('GIT_DIRTY_WORKTREE')
   git('config', 'filter.test.clean', 'unsafe')
-  await expect(call('git.ls_files')).rejects.toThrow('GIT_UNSAFE_CONFIGURATION')
+  await expect(call('git.ls_files')).rejects.toMatchObject({
+    message: 'GIT_FILTERS_NOT_ALLOWED',
+    options: ['filter.*.clean'],
+  })
 })
 
 test('统一 Git 调度保留原有查询审批文案、暂存快捷审批及提交指纹', async () => {
@@ -299,4 +302,34 @@ test('统一 Git 调度保留原有查询审批文案、暂存快捷审批及提
       expectedFingerprint: commit.fingerprint,
     }),
   ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
+})
+
+test('统一 Git 配置校验允许已隔离的 hooks 和普通配置，诊断不读取配置值', async () => {
+  git('config', 'core.hooksPath', '.husky/_')
+  git('config', 'core.fsmonitor', 'DO_NOT_EXECUTE')
+  git('config', 'push.autoSetupRemote', 'true')
+  git('config', 'color.ui', 'auto')
+  await expect(call('git.status')).resolves.toEqual(expect.any(String))
+  await expect(call('git.rev_parse')).resolves.toMatchObject({ hash: git('rev-parse', 'HEAD') })
+  git('config', 'include.path', 'PRIVATE_CONFIG_CANARY')
+  for (const op of ['git.status', 'git.rev_parse'] as const)
+    await expect(call(op)).rejects.toMatchObject({
+      message: 'GIT_UNSAFE_CONFIGURATION',
+      options: ['include.path'],
+    })
+  const diagnosis = await call('git.config_list')
+  expect(diagnosis).toMatchObject({
+    entries: expect.arrayContaining([
+      { key: 'include.path', status: 'blocked' },
+      { key: 'core.hookspath', status: 'allowed' },
+    ]),
+    blockedCount: 1,
+  })
+  expect(JSON.stringify(diagnosis)).not.toContain('PRIVATE_CONFIG_CANARY')
+  await expect(
+    execute(
+      { ...ws(), policies: { ...ws().policies, gitRead: 'deny' } },
+      request('git.config_list', {}),
+    ),
+  ).rejects.toThrow('POLICY_DENIED')
 })

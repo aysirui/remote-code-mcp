@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { dataDir, type LocalWorkspace } from './state'
+import { dataDir, type LocalWorkspace } from '../state'
 
 /** 远程文件与 Git 工具共用的敏感名称规则，避免不同读取入口出现过滤差异。 */
 export const SENSITIVE_NAMES = [
@@ -103,7 +103,7 @@ export function assertSafeRelativePath(requested: string, allowRoot = false) {
 const inside = (root: string, item: string) => item === root || item.startsWith(root + path.sep)
 
 /** 同时保护数据目录的配置路径与真实路径，覆盖自定义目录和目录别名。 */
-export async function assertNotRuntimeData(target: string) {
+export async function assertNotRuntimeData(...targets: string[]) {
   const normalize = (value: string) =>
     process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value)
   const configured = normalize(dataDir)
@@ -113,8 +113,10 @@ export async function assertNotRuntimeData(target: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  const item = normalize(target)
-  if (inside(configured, item) || inside(actual, item)) throw Error('HARD_DENY_RUNTIME_DATA')
+  for (const target of targets) {
+    const item = normalize(target)
+    if (inside(configured, item) || inside(actual, item)) throw Error('HARD_DENY_RUNTIME_DATA')
+  }
 }
 
 /**
@@ -268,10 +270,10 @@ export async function resolveSafe(
     throw Error('HARD_DENY_WORKSPACE_ROOT_CHANGED')
   const rootStat = await fs.lstat(w.root)
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw Error('HARD_DENY_SYMLINK')
-  await assertNotRuntimeData(root)
   if (root.split(path.sep).some(isSensitive)) throw Error('SENSITIVE_PATH_DENIED')
   const target = path.resolve(root, requested)
-  await assertNotRuntimeData(target)
+  // 同一次解析只计算一次 Runtime 数据目录边界，避免逐路径重复 realpath。
+  await assertNotRuntimeData(root, target)
   if (!inside(root, target)) throw Error('HARD_DENY_OUTSIDE_WORKSPACE')
 
   // 检查每一级现存路径组件，拒绝符号链接与非目录父级。
@@ -295,9 +297,10 @@ export async function resolveSafe(
       throw error
     }
   }
-  const checked = await fs.realpath(mayCreate ? path.dirname(target) : target)
+  const checked =
+    target === root ? root : await fs.realpath(mayCreate ? path.dirname(target) : target)
   if (!inside(root, checked)) throw Error('HARD_DENY_SYMLINK_ESCAPE')
-  await assertNotRuntimeData(checked)
+  if (checked !== root && checked !== target) await assertNotRuntimeData(checked)
   if (path.relative(root, checked).split(path.sep).some(isSensitive))
     throw Error('SENSITIVE_PATH_DENIED')
   return target

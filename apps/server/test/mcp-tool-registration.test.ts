@@ -127,7 +127,7 @@ describe('MCP 输出契约', () => {
   test('客户端可发现所有工具的输出契约，并读取设备和工作区列表', async () => {
     const { tools } = await client.listTools()
     const gitOperations = Operations.filter(isGitOperation)
-    expect(tools).toHaveLength(44)
+    expect(tools).toHaveLength(47)
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       Object.keys(McpToolDefinitions)
         .map((operation) => operation.replace('.', '_'))
@@ -158,6 +158,7 @@ describe('MCP 输出契约', () => {
         'file_delete',
         'file_mkdir',
         'file_move',
+        'file_copy',
         'file_write',
         'task_report_result',
         ...gitOperations
@@ -298,8 +299,34 @@ describe('MCP 输出契约', () => {
         args: { from: 'a.ts', to: 'b.ts' },
         data: { from: 'a.ts', to: 'b.ts', moved: true },
       },
+      {
+        operation: 'file.copy',
+        args: { from: 'a.ts', to: 'c.ts' },
+        data: { from: 'a.ts', to: 'c.ts', size: 7, sha256, copied: true },
+      },
+      {
+        operation: 'file.find',
+        args: { pattern: '*.ts' },
+        data: {
+          value: [{ path: 'a.ts', type: 'file' }],
+          complete: true,
+          truncated: false,
+          skippedCount: 0,
+          warnings: [],
+        },
+      },
       { operation: 'file.delete', args: { path: 'b.ts' }, data: { path: 'b.ts', deleted: true } },
       { operation: 'git.status', args: {}, data: ' M a.ts' },
+      {
+        operation: 'git.config_list',
+        args: {},
+        data: {
+          entries: [{ key: 'include.path', status: 'blocked' }],
+          total: 1,
+          blockedCount: 1,
+          truncated: false,
+        },
+      },
       {
         operation: 'git.log',
         args: {},

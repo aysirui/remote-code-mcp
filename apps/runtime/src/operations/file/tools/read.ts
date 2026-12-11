@@ -17,8 +17,8 @@ import {
   hashFileBytes,
   readFileBytes,
   readFileChunks,
-} from '../../../workspace/io'
-import { resolveSafe } from '../../../workspace/path-safety'
+} from '../../../workspace/filesystem/io'
+import { resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { filePathApproval } from '../approval/context'

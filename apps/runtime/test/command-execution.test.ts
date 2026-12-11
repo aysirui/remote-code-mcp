@@ -480,11 +480,11 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
 test('安全禁止的命令即使传入审批指纹也不能启动', async () => {
   const record = jest.fn()
   await expect(
-    execute(workspace('allow'), rpc({ executable: 'rm', args: ['--version'] }), {
+    execute(workspace('allow'), rpc({ executable: 'rm', args: ['demo.txt'] }), {
       expectedFingerprint: 'fake-approval',
       onCommandExecution: record,
     }),
-  ).rejects.toThrow('COMMAND_SAFETY_DENIED')
+  ).rejects.toThrow('FILE_TOOL_REQUIRED')
   expect(record).not.toHaveBeenCalled()
 })
 
@@ -632,4 +632,26 @@ test('规则优先级保留动态代码、路径边界及明确禁止行为', ()
   ]) {
     expect(() => commandDecision(w, input)).toThrow('COMMAND_SAFETY_DENIED')
   }
+})
+
+test.each([
+  ['cat', ['README.md']],
+  ['ls', ['.']],
+  ['rg', ['needle', 'src']],
+  ['find', ['src', '-name', '*.ts']],
+  ['mkdir', ['src/new']],
+  ['touch', ['demo.txt']],
+  ['cp', ['a', 'b']],
+  ['mv', ['a', 'b']],
+  ['rm', ['demo.txt']],
+  ['sed', ['-i', 's/a/b/', 'demo.txt']],
+  ['rimraf', ['output']],
+  ['pnpm', ['exec', 'cat', 'README.md']],
+  ['env', ['cat', 'README.md']],
+  ['busybox', ['rm', 'demo.txt']],
+])('直接或包装的文件操作 %s %j 不允许使用通用命令', (executable, args) => {
+  for (const policy of ['allow', 'approval'] as const)
+    expect(() => commandDecision(workspace(policy), { executable, args })).toThrow(
+      'FILE_TOOL_REQUIRED',
+    )
 })

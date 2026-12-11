@@ -7,7 +7,9 @@ import type { TaskResultService } from '../task/task-result.service'
 import { commandList } from './tools/command/list'
 import { commandRun } from './tools/command/run'
 import { deviceList } from './tools/device/list'
+import { fileCopy } from './tools/file/copy'
 import { fileDelete } from './tools/file/delete'
+import { fileFind } from './tools/file/find'
 import { fileList } from './tools/file/list'
 import { fileMkdir } from './tools/file/mkdir'
 import { fileMove } from './tools/file/move'
@@ -20,6 +22,7 @@ import { gitBranchCreate } from './tools/git/branch/create'
 import { gitBranchDelete } from './tools/git/branch/delete'
 import { gitBranchList } from './tools/git/branch/list'
 import { gitSwitch } from './tools/git/branch/switch'
+import { gitConfigList } from './tools/git/config/list'
 import { gitBlame } from './tools/git/history/blame'
 import { gitCommit } from './tools/git/history/commit'
 import { gitGrep } from './tools/git/history/grep'
@@ -75,9 +78,11 @@ export function registerMcpTools(
   register(server, fileStat, context)
   register(server, fileRead, context)
   register(server, fileSearch, context)
+  register(server, fileFind, context)
   register(server, fileWrite, context)
   register(server, fileMkdir, context)
   register(server, fileMove, context)
+  register(server, fileCopy, context)
   register(server, fileDelete, context)
   register(server, filePreview, context)
 
@@ -93,6 +98,7 @@ export function registerMcpTools(
   register(server, gitBlame, context)
   register(server, gitGrep, context)
   register(server, gitRevParse, context)
+  register(server, gitConfigList, context)
 
   // 分支、标签及储藏
   register(server, gitBranchList, context)

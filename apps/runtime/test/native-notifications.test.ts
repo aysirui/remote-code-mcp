@@ -138,10 +138,10 @@ test('原生快捷批准与 Bot 共用审批生命周期，并发决定仅接受
     events.push(event),
   )
   const id = f.queue.list()[0].id
-  expect(f.sent[0].actions).toContain('批准')
+  expect(f.sent[0].actions).toContain('approve')
   f.service.reconcile()
   expect(f.sent).toHaveLength(1)
-  f.callbacks.get(id)?.('批准')
+  f.callbacks.get(id)?.('approve')
   await expect(result).resolves.toMatchObject({ approved: true })
   expect(f.queue.answerRemote('rpc', id, false)).toBe(false)
   expect(events.at(-1)).toMatchObject({ kind: 'approval-closed', status: 'approved' })
@@ -159,8 +159,8 @@ test('完整高风险命令通过原生按钮人工批准，复用一次性审�
   const approval = f.queue.list()[0]
   expect(approval.command?.reason).toMatch(/^(高风险|风险不确定)：/)
   expect(f.sent[0].body).toContain('命令：npm publish')
-  expect(f.sent[0].actions).toEqual(['拒绝', '批准', '查看详情'])
-  f.callbacks.get(approval.id)?.('批准')
+  expect(f.sent[0].actions).toEqual(['deny', 'approve', 'review'])
+  f.callbacks.get(approval.id)?.('approve')
   await expect(result).resolves.toMatchObject({ approved: true })
   expect(f.queue.list()).toHaveLength(0)
   f.service.dispose()
@@ -173,14 +173,14 @@ test('复杂文件写入只允许拒绝或查看，通知关闭不等于拒绝',
     f.workspace,
   )
   const id = f.queue.list()[0].id
-  expect(f.sent[0].actions).toEqual(['拒绝', '查看并审批'])
+  expect(f.sent[0].actions).toEqual(['deny', 'review'])
   expect(f.sent[0].body).not.toContain('secret')
-  f.callbacks.get(id)?.('批准')
+  f.callbacks.get(id)?.('approve')
   f.callbacks.get(id)?.()
   expect(f.queue.list()).toHaveLength(1)
-  f.callbacks.get(id)?.('查看并审批')
+  f.callbacks.get(id)?.('review')
   expect(f.open).toHaveBeenCalledTimes(1)
-  f.callbacks.get(id)?.('拒绝')
+  f.callbacks.get(id)?.('deny')
   await expect(result).resolves.toMatchObject({ approved: false })
   f.service.dispose()
 })
@@ -190,16 +190,16 @@ test('Bot 已处理、快捷审批关闭或设备策略停用后，旧通知不�
   const first = f.queue.request(f.request('git.status'), f.workspace)
   const firstId = f.queue.list()[0].id
   f.queue.answer(firstId, false)
-  f.callbacks.get(firstId)?.('批准')
+  f.callbacks.get(firstId)?.('approve')
   await expect(first).resolves.toMatchObject({ approved: false })
   const second = f.queue.request(f.request('git.status'), f.workspace)
   const secondId = f.queue.list()[0].id
   f.config.notifications!.quickApproval = false
-  f.callbacks.get(secondId)?.('批准')
+  f.callbacks.get(secondId)?.('approve')
   expect(f.queue.list()).toHaveLength(1)
   f.config.servers[0].notificationsEnabled = false
   f.service.reconcile()
-  f.callbacks.get(secondId)?.('批准')
+  f.callbacks.get(secondId)?.('approve')
   expect(f.queue.list()).toHaveLength(1)
   f.queue.cancelAll()
   await expect(second).resolves.toMatchObject({ approved: false })
@@ -218,19 +218,19 @@ test('原生能力不可用时保留浏览器降级，不影响审批队列', as
 })
 
 test('平台回调仅识别实际提供的操作按钮', () => {
-  expect(decodeAction('win32', '批准', undefined, ['批准'])).toBe('批准')
-  expect(decodeAction('win32', 'dismissed', undefined, ['批准'])).toBeUndefined()
+  expect(decodeAction('win32', 'Approve', undefined, ['approve'])).toBe('approve')
+  expect(decodeAction('win32', 'dismissed', undefined, ['approve'])).toBeUndefined()
   expect(
     decodeAction(
       'darwin',
       undefined,
       { activationType: 'actionClicked', activationValue: '拒绝' },
-      ['拒绝'],
+      ['deny'],
     ),
-  ).toBe('拒绝')
+  ).toBe('deny')
   expect(
     decodeAction('darwin', undefined, { activationType: 'replied', activationValue: '批准' }, [
-      '批准',
+      'approve',
     ]),
   ).toBeUndefined()
   expect(supportsNotifierNode('24.12.0')).toBe(false)
@@ -364,10 +364,10 @@ test('复杂命令详情独立于快捷审批且不展示绝对工作目录', ()
   expect(view.title).toBe('RCM · 命令执行审批')
   expect(view.body).toContain(approval.command!.text)
   expect(view.body).not.toContain(approval.command!.cwd)
-  expect(view.actions).toEqual(['查看并审批'])
-  expect(approvalMessage(approval, true, true).actions).toEqual(['拒绝', '查看并审批'])
+  expect(view.actions).toEqual(['review'])
+  expect(approvalMessage(approval, true, true).actions).toEqual(['deny', 'review'])
   expect(approvalMessage(approval, true, false).body).not.toContain('node -e')
-  expect(approvalMessage(approval, true, false).actions).toEqual(['查看并审批'])
+  expect(approvalMessage(approval, true, false).actions).toEqual(['review'])
 })
 
 test('高风险命令展示真实命令和审批原因，详情隐藏时不允许盲目拒绝', () => {
@@ -381,7 +381,7 @@ test('高风险命令展示真实命令和审批原因，详情隐藏时不允�
   expect(view.body).not.toContain('command.run')
   expect(view.body).toContain('工作目录：工作区根目录')
   expect(view.body).toContain('授权范围：仅本次，不登记')
-  expect(view.actions).toEqual(['拒绝', '批准', '查看详情'])
+  expect(view.actions).toEqual(['deny', 'approve', 'review'])
   expect(
     approvalMessage(
       {
@@ -391,30 +391,30 @@ test('高风险命令展示真实命令和审批原因，详情隐藏时不允�
       true,
       true,
     ).actions,
-  ).not.toContain('批准')
+  ).not.toContain('approve')
   const hidden = approvalMessage(approval, true, false)
   expect(hidden.title).toBe(view.title)
   expect(hidden.body).not.toContain('git reset')
-  expect(hidden.actions).toEqual(['查看并审批'])
-  expect(decodeAction('win32', 'activate', undefined, hidden.actions)).toBe('查看并审批')
+  expect(hidden.actions).toEqual(['review'])
+  expect(decodeAction('win32', 'activate', undefined, hidden.actions)).toBe('review')
   expect(
     decodeAction('darwin', undefined, { activationType: 'contentsClicked' }, hidden.actions),
-  ).toBe('查看并审批')
-  expect(decodeAction('win32', '拒绝', undefined, hidden.actions)).toBeUndefined()
+  ).toBe('review')
+  expect(decodeAction('win32', 'deny', undefined, hidden.actions)).toBeUndefined()
 })
 
 test('仅显示完整安全参数时允许快捷批准，隐藏、敏感、截断时禁止', () => {
   const simple = commandApproval('node --version', 'node --version')
-  expect(approvalMessage(simple, true, true).actions).toEqual(['拒绝', '批准', '查看详情'])
-  expect(approvalMessage(simple, true, false).actions).not.toContain('批准')
+  expect(approvalMessage(simple, true, true).actions).toEqual(['deny', 'approve', 'review'])
+  expect(approvalMessage(simple, true, false).actions).not.toContain('approve')
   const secret = commandApproval('curl --token private-value', 'curl --token private-value')
   const hidden = approvalMessage(secret, true, true)
   expect(hidden.body).not.toContain('private-value')
-  expect(hidden.actions).toEqual(['查看并审批'])
+  expect(hidden.actions).toEqual(['review'])
   const long = 'node ' + 'a'.repeat(150)
   const shortened = approvalMessage(commandApproval(long, long), true, true)
   expect(shortened.body).toContain('…')
-  expect(shortened.actions).toEqual(['查看并审批'])
+  expect(shortened.actions).toEqual(['review'])
 })
 
 test('文件与 Git 审批展示摘要，不泄露正文、搜索词和提交说明', () => {
@@ -459,7 +459,7 @@ test('通知配置默认显示详情，保留显式关闭的隐私选项及其�
 })
 
 test('Windows 正文显式使用 RCM 图标以防 SnoreToast 默认图标，撤回保持同一应用身份', () => {
-  const options = { title: 'RCM', message: 'test', actions: ['拒绝', '查看详情'] }
+  const options = { title: 'RCM', message: 'test', actions: ['Deny', 'Review'] }
   expect(windowsNotificationOptions(options, true, 'rcm.png')).toEqual({
     ...options,
     appID: notificationAppId,
@@ -781,4 +781,34 @@ test('本地测试通知接口受管理认证保护，确认必须关联当前�
     f.service.dispose()
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
+})
+
+test('Windows 原生适配器稳定按钮回传贯穿真实审批队列，并拒绝未知或过期回调', async () => {
+  type Callback = (
+    error: unknown,
+    response: unknown,
+    metadata?: { activationType?: string; activationValue?: string },
+  ) => void
+  const native = jest.fn((_options: Record<string, unknown>, _callback: Callback) => {})
+  const provider = new NodeNotifierProvider('win32', '24.15.0', async () => () => ({
+    notify: native,
+  }))
+  const f = fixture(provider)
+  await f.service.refresh()
+  const events: ApprovalEvent[] = []
+  const pending = f.queue.request(f.request('git.status'), f.workspace, (event) =>
+    events.push(event),
+  )
+  const [options, callback] = native.mock.calls[0]
+  expect(options.actions).toEqual(['Deny', 'Approve', 'Review'])
+  callback(null, 'dismissed')
+  callback(null, 'unknown')
+  expect(f.queue.list()).toHaveLength(1)
+  callback(null, 'approve')
+  await expect(pending).resolves.toMatchObject({ approved: true })
+  expect(f.queue.list()).toHaveLength(0)
+  expect(events.at(-1)).toMatchObject({ kind: 'approval-closed', status: 'approved' })
+  callback(null, 'deny')
+  expect(events.filter((event) => event.kind === 'approval-closed')).toHaveLength(1)
+  f.service.dispose()
 })

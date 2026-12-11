@@ -7,7 +7,8 @@ import {
   type CommandExecutionInfo,
   type GitCommitReceipt,
   isGitOperation,
-  operationPolicyKey,
+  operationPolicyKeys,
+  rpcErrorCategory,
   rpcPublicErrorCode,
   RpcRequestSchema,
 } from '@rcm/protocol'
@@ -19,6 +20,7 @@ import type { NotificationService } from '../notifications/notification-service'
 import { CommandSafetyError } from '../operations/command/approval/policy'
 import { CommandResultError } from '../operations/command/execution/result-error'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
+import { GitSafetyError } from '../operations/git/core/config-policy'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
 import { requiresApproval } from './approval-policy'
@@ -69,7 +71,7 @@ export async function handleGatewayMessage(
   const startedAt = Date.now()
   const logContext = { requestId: req.id, operation: req.operation }
   // 文件正文、一次性流传输凭证及 Git 操作参数不写入诊断日志。
-  const usesFileContent = req.operation === 'file.read' || req.operation === 'file.write'
+  const usesFileContent = ['file.read', 'file.write', 'file.copy'].includes(req.operation)
   const logPayload = usesFileContent || isGitOperation(req.operation) ? undefined : req.payload
   const isFileOperation = req.operation.startsWith('file.')
   const fallback = isFileOperation
@@ -101,11 +103,13 @@ export async function handleGatewayMessage(
 
     // 执行器负责操作参数与路径安全；审批策略只决定是否需要本机确认。
     stage = 'validation'
-    await validateOperationSafety(workspace, req)
     let approvalResourceHash: string | undefined
-    const category = operationPolicyKey[req.operation]
-    const policy = workspace.policies[category]
+    const categories = operationPolicyKeys(req.operation)
+    const policiesChanged = (current: typeof workspace) =>
+      categories.some((key) => current.policies[key] !== workspace.policies[key])
     if (await requiresApproval(workspace, req)) {
+      // 自动请求由执行入口校验；只有需要展示审批时才提前执行安全检查。
+      await validateOperationSafety(workspace, req)
       stage = 'approval'
       logger.debug('rpc.approval.waiting', { ...logContext, stage })
       const decision = await context.approvals.request(req, workspace, context.sendApproval)
@@ -124,14 +128,14 @@ export async function handleGatewayMessage(
     if (!currentWorkspace) throw Error('WORKSPACE_PERMISSION_REVOKED')
     // 审批期间可能变更权限或策略，实际执行前必须重新校验最新授权。
     assertRequestAccess(currentWorkspace, req)
-    if (currentWorkspace.root !== workspace.root || currentWorkspace.policies[category] !== policy)
+    if (currentWorkspace.root !== workspace.root || policiesChanged(currentWorkspace))
       throw Error('WORKSPACE_PERMISSION_REVOKED')
     if (approvalResourceHash)
       await verifyApprovalResource(currentWorkspace, req, approvalResourceHash)
     stage = 'execution'
     if (req.notifyApproval && isGitOperation(req.operation)) gitStartedAt = Date.now()
     logger.debug('rpc.execution.started', { ...logContext, stage })
-    // 长时间上传结束后再次检查授权与目录绑定，防止临时文件落到已撤销的工作区。
+    // 上传或本机复制发布前再次检查授权与目录绑定，防止写入已撤销的工作区。
     const fileTransfer = usesFileContent
       ? {
           gateway: context.server.gateway,
@@ -144,11 +148,7 @@ export async function handleGatewayMessage(
             const latest = serverWorkspaces(context.config, context.server).find(
               (item) => item.id === req.workspaceId,
             )
-            if (
-              !latest ||
-              latest.root !== currentWorkspace.root ||
-              latest.policies[category] !== policy
-            )
+            if (!latest || latest.root !== currentWorkspace.root || policiesChanged(latest))
               throw Error('WORKSPACE_PERMISSION_REVOKED')
             assertRequestAccess(latest, req)
           },
@@ -209,11 +209,26 @@ export async function handleGatewayMessage(
         safetyReason: `${error.risk.reason}（${error.risk.ruleId}）`,
       }
     }
-    if (error instanceof CommandSafetyError || code.startsWith('HARD_DENY_'))
+    const gitSafety = error instanceof GitSafetyError ? error : undefined
+    const safetyReason =
+      gitSafety?.reason ??
+      (error instanceof CommandSafetyError
+        ? error.risk.reason + '（' + error.risk.ruleId + '）'
+        : code === 'SHELL_EXECUTABLE_DENIED'
+          ? '通用命令不支持直接启动 Shell 或脚本解释入口'
+          : undefined)
+    if (rpcErrorCategory(code) === 'security')
       context.notifications?.emit(
         'securityBlocked',
         'RCM · 安全规则拦截',
-        workspaceName + ' · ' + operationDescription(req.operation),
+        [
+          workspaceName + ' · ' + operationDescription(req.operation),
+          '错误：' + code,
+          gitSafety?.options.length ? '拦截项：' + gitSafety.options.join('、') : undefined,
+          safetyReason,
+        ]
+          .filter(Boolean)
+          .join('\n'),
         req.id,
       )
     else if (approved)
@@ -223,7 +238,11 @@ export async function handleGatewayMessage(
         workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
       )
-    else if (stage === 'execution' && req.operation === 'command.run')
+    else if (
+      stage === 'execution' &&
+      req.operation === 'command.run' &&
+      !['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(code)
+    )
       context.notifications?.emit('commandFailed', 'RCM · 命令执行失败', workspaceName, req.id)
     logger.error('rpc.failed', {
       ...logContext,
@@ -243,7 +262,14 @@ export async function handleGatewayMessage(
       ...(result ? { data: result } : {}),
       commandAudit,
       commandExecution,
-      gitExecution: gitExecution(),
+      gitExecution:
+        req.notifyApproval && gitSafety
+          ? {
+              durationMs: gitExecution()?.durationMs ?? 0,
+              safetyReason: gitSafety.reason,
+              blockedOptions: gitSafety.options,
+            }
+          : gitExecution(),
       error: {
         code,
         message: code,

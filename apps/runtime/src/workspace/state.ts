@@ -7,10 +7,10 @@ import {
   type AccessPolicy,
   DEFAULT_NOTIFICATION_SETTINGS,
   deniedWorkspacePolicies,
+  effectiveOperationPolicy,
   type NotificationSettings,
   NotificationSettingsSchema,
   type Operation,
-  operationPolicyKey,
   type WorkspacePolicies,
   WorkspacePoliciesSchema,
   type WorkspacePublic,
@@ -45,11 +45,11 @@ export function normalizePolicies(value: unknown): WorkspacePolicies {
   const parsed = WorkspacePoliciesSchema.safeParse(value)
   return parsed.success ? parsed.data : { ...deniedWorkspacePolicies }
 }
-/** 按操作所属类别读取唯一策略。 */
+/** 按操作所需的全部权限合并最严格策略。 */
 export const policyForOperation = (
   workspace: Pick<LocalWorkspace, 'policies'>,
   operation: Operation,
-): AccessPolicy => normalizePolicies(workspace.policies)[operationPolicyKey[operation]] ?? 'deny'
+): AccessPolicy => effectiveOperationPolicy(normalizePolicies(workspace.policies), operation)
 
 /** 本地目录与命令只登记一次；权限保存在各服务器的授权中。 */
 export interface WorkspaceDefinition {

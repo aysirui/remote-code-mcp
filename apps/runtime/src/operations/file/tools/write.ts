@@ -2,8 +2,8 @@ import { Readable } from 'node:stream'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs, type ToolOutput } from '@rcm/protocol'
 
-import { writeFileStream } from '../../../workspace/io'
-import { resolveSafe } from '../../../workspace/path-safety'
+import { writeFileStream } from '../../../workspace/filesystem/io'
+import { resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { type FileTransferContext, transferUrl } from '../core/transfer'

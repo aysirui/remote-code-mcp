@@ -11,6 +11,8 @@ export interface ScriptCommand {
 export interface ScriptAnalysis {
   commands: ScriptCommand[]
   uncertain: boolean
+  /** 语法树明确识别的文件输入或输出重定向。 */
+  fileRedirection?: true
 }
 
 /** Yarn 便携 Shell 语法不是 CMD 或完整 POSIX Shell；只放行语义一致的子集。
@@ -54,6 +56,14 @@ export function parseProjectScript(
       } else {
         const args: string[] = []
         let dynamic = false
+        if (
+          node.args.some(
+            (arg) =>
+              arg.type === 'redirection' &&
+              ['<', '>', '>>', '<>', '&>', '&>>'].includes(arg.subtype),
+          )
+        )
+          result.fileRedirection = true
         for (const argument of node.args) {
           if (argument.type === 'redirection') {
             // 重定向具有独立文件副作用，不能按普通工具参数自动放行。

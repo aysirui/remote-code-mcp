@@ -5,6 +5,8 @@ import { satisfies } from 'semver'
 
 import type { NotificationDiagnostic, NotificationEnvironment } from '@rcm/protocol'
 
+import { logger } from '../../logger'
+
 import { createMacAdapter } from './macos'
 import type {
   Adapter,
@@ -23,33 +25,51 @@ export function supportsNotifierNode(version = process.versions.node) {
   return satisfies(version, notificationNodeRange)
 }
 
-/** 只接受该条通知实际提供的按钮，关闭、超时、正文点击都不是审批决定。 */
+/** 原生组件回传按钮标签，Windows 使用 ASCII；业务层只接收稳定动作 ID。 */
+const platformLabels: Record<'win32' | 'darwin', Record<NotificationAction, string>> = {
+  win32: { approve: 'Approve', deny: 'Deny', review: 'Review' },
+  darwin: { approve: '批准', deny: '拒绝', review: '查看详情' },
+}
+
+function actionLabel(
+  platform: NodeJS.Platform,
+  action: NotificationAction,
+  actions: NotificationAction[],
+) {
+  if (platform === 'win32') return platformLabels.win32[action]
+  if (action === 'review' && !actions.includes('approve')) return '查看并审批'
+  return platformLabels.darwin[action]
+}
+
+/** 只接受本条通知提供的按钮；正文点击只能打开详情，不能批准。 */
 export function decodeAction(
   platform: NodeJS.Platform,
   response: unknown,
   metadata: Parameters<NativeCallback>[2],
   actions: NotificationAction[],
-) {
-  const value =
-    platform === 'darwin'
-      ? metadata?.activationType === 'actionClicked'
-        ? metadata.activationValue
-        : undefined
-      : typeof response === 'string'
-        ? response
-        : undefined
-  const review = actions.find((action) => action === '查看详情' || action === '查看并审批')
-  if (platform === 'win32' && response === 'activate') return review
-  if (platform === 'darwin' && metadata?.activationType === 'contentsClicked') return review
+): NotificationAction | undefined {
+  if (platform !== 'win32' && platform !== 'darwin') return
+  const review = actions.includes('review') ? 'review' : undefined
+  if (platform === 'darwin') {
+    if (metadata?.activationType === 'contentsClicked') return review
+    if (metadata?.activationType !== 'actionClicked') return
+    if (!metadata.activationValue && actions.length === 1 && review) return review
+    return actions.find(
+      (action) => actionLabel(platform, action, actions) === metadata.activationValue,
+    )
+  }
   if (
-    platform === 'darwin' &&
-    metadata?.activationType === 'actionClicked' &&
-    !value &&
-    actions.length === 1 &&
-    actions[0] === review
+    metadata?.activationType &&
+    !['actionClicked', 'contentsClicked'].includes(metadata.activationType)
   )
-    return actions[0]
-  return actions.find((action) => action === value || action.toLowerCase() === value)
+    return
+  if (metadata?.activationType === 'contentsClicked') return review
+  const raw =
+    metadata?.activationType === 'actionClicked' ? (metadata.activationValue ?? response) : response
+  if (typeof raw !== 'string') return
+  const value = raw.trim().toLowerCase()
+  if (value === 'activate') return review
+  return actions.find((action) => actionLabel(platform, action, actions).toLowerCase() === value)
 }
 
 type DiagnosticCode = NotificationDiagnostic['code']
@@ -207,7 +227,13 @@ export class NodeNotifierProvider implements NativeProvider {
       title: message.title,
       message: message.body,
       sound: message.sound,
-      ...(message.actions?.length ? { actions: message.actions } : {}),
+      ...(message.actions?.length
+        ? {
+            actions: message.actions.map((action) =>
+              actionLabel(this.platform, action, message.actions!),
+            ),
+          }
+        : {}),
       ...(this.platform === 'win32'
         ? { id, duration: 'long' }
         : {
@@ -220,15 +246,34 @@ export class NodeNotifierProvider implements NativeProvider {
     }
     let settled = false
     const done: NativeCallback = (error, response, metadata) => {
-      if (settled || this.stopped || this.ids.get(message.id) !== id || this.adapter !== adapter)
+      if (settled || this.stopped || this.ids.get(message.id) !== id || this.adapter !== adapter) {
+        if (message.actions?.length)
+          logger.debug('notification.callback_ignored', {
+            approvalId: message.id,
+            code: 'STALE_CALLBACK',
+          })
         return
-      settled = true
+      }
       if (error) {
+        settled = true
         this.failure('NOTIFICATION_SEND_FAILED')
         callback(undefined, true)
       } else {
         if (this.available()) this.failures = 0
-        callback(decodeAction(this.platform, response, metadata, message.actions ?? []))
+        const action = decodeAction(this.platform, response, metadata, message.actions ?? [])
+        if (message.actions?.length) {
+          logger.info('notification.callback_received', {
+            approvalId: message.id,
+            status: action ?? 'UNRECOGNIZED_OR_DISMISSED',
+          })
+          if (!action) {
+            // 非决定回调不消耗审批；只接受明确识别的按钮，不猜测、不默认批准。
+            callback()
+            return
+          }
+        }
+        settled = true
+        callback(action)
       }
     }
     try {

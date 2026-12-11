@@ -29,11 +29,24 @@ export function strongest(...results: (CommandRisk | undefined)[]): CommandRisk 
   const priority = { normal: 0, unknown: 1, high: 2, critical: 3 }
   let best: CommandRisk | undefined
   for (const item of results)
-    if (item && (!best || priority[item.level] > priority[best.level])) best = item
+    if (
+      item &&
+      (!best ||
+        priority[item.level] > priority[best.level] ||
+        (item.level === 'critical' &&
+          best.level === 'critical' &&
+          ['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(best.ruleId) &&
+          !['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(item.ruleId)))
+    )
+      best = item
   return best ?? normal
 }
 
-type StaticEvaluator = (command: LocalCommand, registered: boolean) => CommandRisk
+type StaticEvaluator = (
+  command: LocalCommand,
+  registered: boolean,
+  declaredProjectScript?: boolean,
+) => CommandRisk
 
 /** 分析当前工作区的实际脚本及已声明的依赖入口。预算仅限本地元数据，不执行探测命令。 */
 export function analyzeCommand(
@@ -145,6 +158,10 @@ export function analyzeCommand(
           results.push(unknown('PROJECT_SCRIPT_UNPARSED', '项目脚本包含无法可靠解析的 Shell 语义'))
           continue
         }
+        if (analysis.fileRedirection)
+          results.push(
+            risk('critical', 'FILE_TOOL_REQUIRED', '直接文件输入输出重定向必须使用 File 专用工具'),
+          )
         if (analysis.uncertain)
           results.push(
             unknown(
@@ -206,10 +223,22 @@ export function analyzeCommand(
       return { risk: unknown('COMMAND_ANALYSIS_LIMIT', '命令分析达到递归或数量上限') }
     const program = normalizeProgram(executable)
     const definition = { ...command, executable, args }
-    const base = evaluateStatic(definition, depth === 0 && registered)
-    if (base.level === 'critical' || base.level === 'high') return { risk: base }
+    const base = evaluateStatic(definition, depth === 0 && registered, inScript && declaredOnly)
+    if (base.level === 'critical') return { risk: base }
+    // 已识别的简单系统包装器不遮蔽内部 File/Git 边界；未识别参数仍须人工确认。
+    if (['env', 'busybox', 'nohup', 'xargs', 'wsl'].includes(program)) {
+      let offset = 0
+      if (program === 'env')
+        while (args[offset]?.includes('=') && !args[offset].startsWith('-')) offset++
+      if (args[offset] === '--') offset++
+      if (args[offset] && !args[offset].startsWith('-')) {
+        const inner = visit(args[offset], args.slice(offset + 1), cwd, depth + 1).risk
+        return { risk: strongest(base, inner) }
+      }
+    }
+    if (base.level === 'high') return { risk: base }
     // cross-env 是实际安装的项目包装器；只分析字面量赋值及内部命令，不改写原脚本。
-    if (program === 'cross-env' && inScript) {
+    if (program === 'cross-env') {
       const env: ScriptCommand['env'] = []
       let index = 0
       for (; index < args.length; index++) {
@@ -219,13 +248,15 @@ export function analyzeCommand(
       }
       const source = resolveProjectTool(project, cwd, program, ['cross-env'], args)
       const inner = args[index]
-        ? visit(args[index], args.slice(index + 1), cwd, depth + 1, true, declaredOnly).risk
+        ? visit(args[index], args.slice(index + 1), cwd, depth + 1, inScript, declaredOnly).risk
         : unknown('PROJECT_SCRIPT_ENVIRONMENT', '无法确认 cross-env 的实际执行目标')
       return {
         risk: strongest(
           environmentRisk(env),
           inner,
-          source ? normal : unknown('PROJECT_TOOL_SOURCE_UNKNOWN', '未确认 cross-env 的实际入口'),
+          inScript && source
+            ? normal
+            : unknown('PROJECT_TOOL_SOURCE_UNKNOWN', '未确认 cross-env 的实际入口'),
         ),
       }
     }
@@ -270,14 +301,20 @@ export function analyzeCommand(
         }
       }
       // 即使包装器本身来源未知，明确的内部危险命令也不能被遮蔽。
-      const results = dirs.map((dir) => visit(wrapper.executable, wrapper.args, dir, depth + 1))
+      const results = dirs.map((dir) =>
+        visit(wrapper.executable, wrapper.args, dir, depth + 1, inScript, declaredOnly),
+      )
       const combined = strongest(...results.map((item) => item.risk))
       if (combined.level === 'critical' || combined.level === 'high') return { risk: combined }
       if (dirs.length !== 1 || wrapper.recursive)
         return { risk: unknown('PACKAGE_EXEC_SCOPE', '跨工作区包装执行无法使用单一固定入口') }
       // 只将已验证的本地 Node CLI 解析为直接入口，确保不会回退到下载或同名 PATH 程序。
       const target = results[0].target
-      if (!target || !Object.hasOwn(javascriptTools, normalizeProgram(wrapper.executable)))
+      if (
+        !target ||
+        (!Object.hasOwn(javascriptTools, normalizeProgram(wrapper.executable)) &&
+          !(inScript && declaredOnly && normalizeProgram(wrapper.executable) === 'rimraf'))
+      )
         return {
           risk: wrapper.noInstall
             ? unknown('PACKAGE_EXECUTABLE_UNKNOWN', '无法确认包装器的已安装开发工具入口')
@@ -286,6 +323,39 @@ export function analyzeCommand(
       return { risk: combined, target }
     }
     if (base.ruleId === 'INTERPRETER_INLINE_CODE') return { risk: base }
+    // 只有已声明、已安装、原始字面量参数的项目清理任务才可使用 rimraf。
+    if (program === 'rimraf' && inScript && declaredOnly) {
+      const target = resolveProjectTool(project, cwd, program, ['rimraf'], args)
+      if (!target)
+        return {
+          risk: risk(
+            'critical',
+            'FILE_TOOL_REQUIRED',
+            '未核验项目清理工具入口，请使用 File 专用工具',
+          ),
+        }
+      if (args.some((arg) => arg !== '--' && (arg.startsWith('-') || /[*?[\]{}]/.test(arg))))
+        return {
+          risk: risk(
+            'critical',
+            'FILE_TOOL_REQUIRED',
+            '无法核验清理目标的字面量范围，请使用 File 专用工具',
+          ),
+        }
+      const argument = argumentRisk(project, cwd, args, program)
+      if (argument?.ruleId === 'DEVELOPMENT_PATH_SCOPE')
+        return {
+          risk: risk(
+            'critical',
+            'FILESYSTEM_CLEANUP_SCOPE',
+            '项目清理目标可能超出授权范围或包含敏感路径',
+          ),
+        }
+      return {
+        risk: strongest(argument, safe('PROJECT_CLEANUP', '已核验预定义项目清理任务及工具入口')),
+        target,
+      }
+    }
     const profile = javascriptTools[program]
     if (Object.hasOwn(javascriptTools, program)) {
       if (
@@ -373,6 +443,35 @@ export function analyzeCommand(
             safe('PROJECT_DECLARED_TOOL', '项目预定义脚本使用已核验的本地依赖入口'),
           ),
         }
+    }
+    // 项目脚本可能通过 Node 的模块运行选项启动已声明依赖的真实 bin。
+    // 仅接受已知非加载器选项及准确的 package.json bin 入口，不把任意 node_modules 脚本视为可信。
+    if (inScript && declaredOnly && program === 'node' && args[0] === '--experimental-vm-modules') {
+      const [, requested, ...cliArgs] = args
+      const match = /^(?:\.\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\/.+\.[cm]?js$/.exec(
+        requested ?? '',
+      )
+      if (match) {
+        const name = match[1]
+        const cli = name.split('/').at(-1)!
+        const target = resolveProjectTool(project, cwd, cli, [name], cliArgs)
+        const entry = project.inside(path.resolve(cwd, requested))
+        const interpreter = resolvePathProgram(executable, cwd)
+        if (
+          target &&
+          entry &&
+          target.args[0] === entry &&
+          interpreter &&
+          !project.inside(interpreter) &&
+          project.identity(interpreter)
+        )
+          return {
+            risk: strongest(
+              argumentRisk(project, cwd, cliArgs, cli),
+              safe('PROJECT_NODE_CLI', '已核验项目脚本的 Node 模块选项与本地依赖入口'),
+            ),
+          }
+      }
     }
     // 已授权项目中的普通 Node 脚本保留原有构建/测试信任模型；直接动态求值仍审批。
     if (inScript && program === 'node' && args[0] && /\.[cm]?js$/.test(args[0])) {

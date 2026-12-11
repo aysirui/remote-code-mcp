@@ -1,6 +1,7 @@
 import type { NotificationDiagnostic } from '@rcm/protocol'
 
-export type NotificationAction = '批准' | '拒绝' | '查看详情' | '查看并审批'
+/** 通知业务动作与平台文案无关。 */
+export type NotificationAction = 'approve' | 'deny' | 'review'
 export interface NativeMessage {
   id: string
   title: string

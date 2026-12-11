@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
 import { safePath } from '../../core/pathspec'
 import { bounded } from '../../core/result'
 import type { GitSession } from '../../core/session'

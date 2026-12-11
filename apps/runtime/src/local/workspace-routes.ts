@@ -10,7 +10,7 @@ import { deniedWorkspacePolicies, WorkspacePoliciesSchema } from '@rcm/protocol'
 import { validateLocalCommand } from '../operations/command/core/registry'
 import { evaluateCommandRisk } from '../operations/command/risk'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
-import { resolveSafe } from '../workspace/path-safety'
+import { resolveSafe } from '../workspace/filesystem/path-safety'
 import {
   activeServer,
   authorizeWorkspace,

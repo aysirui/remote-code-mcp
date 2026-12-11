@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 
-import { resolveSafe } from '../../../workspace/path-safety'
+import { resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationApprovalContext } from '../../operation'
 

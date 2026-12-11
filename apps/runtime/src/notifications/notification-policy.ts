@@ -21,10 +21,10 @@ export function approvalMessage(
       Boolean(approval.quickApprovalText))
   const actions: NotificationAction[] =
     quickApproval && simple
-      ? ['拒绝', '批准', '查看详情']
+      ? ['deny', 'approve', 'review']
       : quickApproval && content.identifiable
-        ? ['拒绝', '查看并审批']
-        : ['查看并审批']
+        ? ['deny', 'review']
+        : ['review']
   return {
     title: content.title,
     body: content.body,

@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { measureFile } from '../../../../workspace/io'
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/path-safety'
+import { measureFile } from '../../../../workspace/filesystem/io'
+import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
 import { regularMode } from '../../core/pathspec'
 import { digest, exists, type GitSession, objectId, splitNul } from '../../core/session'
 

@@ -3,24 +3,17 @@ import fs from 'node:fs/promises'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { measureFile } from '../../../../workspace/io'
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/path-safety'
+import { measureFile } from '../../../../workspace/filesystem/io'
+import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
-import {
-  assertNoGitFilters,
-  assertWorkspaceGitRoot,
-  exec,
-  gitArgs,
-  gitEnv,
-} from '../../core/executor'
+import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
 
 /** 暂存前读取普通文件内容并计算 SHA-256，作为审批期间的资源指纹。 */
 async function addSnapshot(workspace: LocalWorkspace, files: string[], settings: RuntimeSettings) {
   if (!Array.isArray(files) || files.length < 1 || files.length > settings.gitAddMaxFiles)
     throw Error('GIT_TOO_MANY_FILES')
   const root = await assertWorkspaceGitRoot(workspace)
-  await assertNoGitFilters(root)
   const seen = new Set<string>()
   let totalBytes = 0
   const entries: Array<{ path: string; size: number; sha256: string }> = []
@@ -93,8 +86,9 @@ export async function gitAdd(
 }
 
 export const gitAddOperation = {
-  async validate(workspace, raw, settings) {
-    await gitAddApproval(workspace, ToolInputs['git.add'].parse(raw).paths, settings)
+  async validate(_workspace, raw) {
+    // 审批预览和执行分别生成完整暂存快照，不在参数前检重复读取文件。
+    for (const file of ToolInputs['git.add'].parse(raw).paths) assertSafeRelativePath(file)
   },
   async approval(workspace, raw, settings) {
     const { paths } = ToolInputs['git.add'].parse(raw)

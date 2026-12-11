@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises'
-import path from 'node:path'
 
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, isSensitive, resolveSafe } from '../../../workspace/path-safety'
+import { assertSafeRelativePath, resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { safeDestination } from '../core/mutation-path'
@@ -17,14 +16,6 @@ export async function mkdirChecked(w: LocalWorkspace, requested: string, recursi
     return { path: requested, created: true }
   }
   const parts = requested.split('/')
-  if (
-    !parts.length ||
-    parts.some((x) => !x || x === '.' || x === '..' || isSensitive(x)) ||
-    path.isAbsolute(requested) ||
-    path.win32.isAbsolute(requested) ||
-    requested.includes('\\')
-  )
-    throw Error('INVALID_PATH')
   let relative = ''
   let created = false
   for (const part of parts) {

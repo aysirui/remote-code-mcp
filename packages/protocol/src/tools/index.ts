@@ -6,6 +6,7 @@ import { CommandContracts } from './command/contracts.js'
 import { DeviceContracts } from './device/contracts.js'
 import { FileContracts, FilePreviewContract } from './file/contracts.js'
 import { GitBranchContracts } from './git/branch/contracts.js'
+import { GitConfigContracts } from './git/config/contracts.js'
 import { GitHistoryContracts } from './git/history/contracts.js'
 import { GitIntegrationContracts } from './git/integration/contracts.js'
 import { GitRemoteContracts } from './git/remote/contracts.js'
@@ -38,6 +39,7 @@ const contracts = {
   ...GitWorktreeContracts,
   ...GitStagingContracts,
   ...GitHistoryContracts,
+  ...GitConfigContracts,
   ...GitBranchContracts,
   ...GitTagContracts,
   ...GitStashContracts,

@@ -1,4 +1,4 @@
-import { assertSafeRelativePath } from '../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../workspace/filesystem/path-safety'
 
 export function regularMode(mode: string) {
   return mode === '100644' || mode === '100755'

@@ -9,7 +9,7 @@ export function normalizeProgram(executable: string): string {
   return path.win32
     .basename(executable)
     .toLowerCase()
-    .replace(/\.(?:exe|com)$/, '')
+    .replace(/\.(?:exe|com|cmd|bat|ps1)$/, '')
 }
 
 /** 风险规则共享规范化上下文；执行器仍使用原始程序和参数。 */

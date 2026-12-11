@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
 import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'

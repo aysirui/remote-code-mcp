@@ -1,6 +1,6 @@
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath } from '../../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../../workspace/filesystem/path-safety'
 import { regularMode } from '../../core/pathspec'
 import { bounded } from '../../core/result'
 import type { GitSession } from '../../core/session'

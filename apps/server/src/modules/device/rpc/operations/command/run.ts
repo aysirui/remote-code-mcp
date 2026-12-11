@@ -49,7 +49,11 @@ export const commandRunHandler: RpcOperationHandler = {
         deviceName,
         workspaceName,
         commandText: commandExecution?.commandText ?? blockedText,
-        safetyReason: commandExecution?.safetyReason,
+        safetyReason:
+          commandExecution?.safetyReason ??
+          (errorCode === 'SHELL_EXECUTABLE_DENIED'
+            ? '通用命令不支持直接启动 Shell 或脚本解释入口'
+            : undefined),
         status: blocked ? ('blocked' as const) : status,
         errorCode,
         exitCode: commandExitCode,

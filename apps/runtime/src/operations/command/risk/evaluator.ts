@@ -21,12 +21,15 @@ const rules: readonly CommandRiskRule[] = [
 ]
 
 /** 静态风险入口：明确禁止优先，其他匹配结果按最高风险合并；未识别行为须审批。 */
-function evaluateStaticRisk(command: LocalCommand, registered: boolean): CommandRisk {
-  const context = normalizeCommand(command, registered)
+function evaluateStaticRisk(
+  command: LocalCommand,
+  registered: boolean,
+  declaredProjectScript = false,
+): CommandRisk {
+  const context = { ...normalizeCommand(command, registered), declaredProjectScript }
   const matches: CommandRisk[] = []
   for (const rule of rules) {
     const result = rule(context)
-    if (result?.level === 'critical') return result
     if (result) matches.push(result)
   }
   // 临时命令不能指定路径，本机登记的固定路径仍需通过所有领域规则。

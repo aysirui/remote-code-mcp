@@ -5,7 +5,7 @@ import {
   ToolInputs,
 } from '@rcm/protocol'
 
-import { assertSafeRelativePath } from '../../../workspace/path-safety'
+import { assertSafeRelativePath } from '../../../workspace/filesystem/path-safety'
 import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { gitRequiresApproval } from '../approval/policy'
@@ -80,9 +80,9 @@ export function definePlannedMutation(
         gitRequiresApproval(operation) || policyForOperation(workspace, operation) === 'approval'
       )
     },
-    async validate(workspace, raw, settings, deadline) {
-      const payload = validatePayload(operation, raw)
-      await planFor(workspace, payload, settings, deadline)
+    async validate(_workspace, raw) {
+      // 完整仓库和业务安全检查在审批计划生成与实际执行时完成，避免重复构造相同计划。
+      validatePayload(operation, raw)
     },
     async approval(workspace, raw, settings) {
       const payload = ToolInputs[operation].parse(raw)

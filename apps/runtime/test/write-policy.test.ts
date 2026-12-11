@@ -2,7 +2,7 @@ import type { RpcRequest } from '@rcm/protocol'
 
 import { validateLocalCommand } from '../src/operations/command/core/registry'
 import { WRITE_APPROVAL_TIMEOUT_MS, WriteApprovalQueue } from '../src/requests/write-approvals'
-import { assertSafeRelativePath } from '../src/workspace/path-safety'
+import { assertSafeRelativePath } from '../src/workspace/filesystem/path-safety'
 import {
   defaultWorkspacePolicies,
   type LocalWorkspace,
@@ -123,7 +123,7 @@ test('Git 可执行程序不能通过 Command Registry 登记', () => {
     executable: 'git',
     args: ['log'],
   }
-  expect(() => validateLocalCommand(gitLog)).toThrow('SHELL_EXECUTABLE_DENIED')
+  expect(() => validateLocalCommand(gitLog)).toThrow('GIT_TOOL_REQUIRED')
 })
 
 test('Hard Deny 在审批前拒绝路径穿越、绝对路径、ADS 和敏感目录', () => {
@@ -159,7 +159,7 @@ test('Command Registry 不允许直接调用 Git 可执行程序', () => {
       executable: 'git',
       args: ['status'],
     }),
-  ).toThrow('SHELL_EXECUTABLE_DENIED')
+  ).toThrow('GIT_TOOL_REQUIRED')
 })
 
 /** 网络断开时清空审批队列；旧审批 ID 不能再次批准。 */

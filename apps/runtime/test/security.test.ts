@@ -15,7 +15,7 @@ import { inspectDeleteTarget } from '../src/operations/file/tools/delete/snapsho
 import { gitCommit } from '../src/operations/git/tools/history/commit'
 import { gitAdd } from '../src/operations/git/tools/staging/add'
 import { gitStatus } from '../src/operations/git/tools/worktree/status'
-import { resolveSafe } from '../src/workspace/path-safety'
+import { resolveSafe } from '../src/workspace/filesystem/path-safety'
 
 let workspaceRoot: string
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')

@@ -4,59 +4,13 @@ import path from 'node:path'
 
 import type { RuntimeSettings } from '@rcm/protocol'
 
-import { resolveSafe } from '../../../workspace/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
-import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from './executor'
+import { exec, gitArgs, gitEnv, openGitRepository } from './executor'
 
 export const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 export const splitNul = (value: string) => value.split('\0').filter(Boolean)
 export const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
-const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null'
-const fixedArgs = [
-  ...gitArgs,
-  '--no-pager',
-  '-c',
-  'core.attributesFile=' + nullDevice,
-  '-c',
-  'core.excludesFile=' + nullDevice,
-  '-c',
-  'core.untrackedCache=false',
-  '-c',
-  'submodule.recurse=false',
-  '-c',
-  'fetch.recurseSubmodules=false',
-  '-c',
-  'push.recurseSubmodules=no',
-  '-c',
-  'merge.autoStash=false',
-  '-c',
-  'rerere.enabled=false',
-  '-c',
-  'tag.gpgSign=false',
-  '-c',
-  'gc.auto=0',
-  '-c',
-  'maintenance.auto=false',
-  '-c',
-  'protocol.allow=never',
-  '-c',
-  'protocol.https.allow=always',
-  '-c',
-  'http.followRedirects=false',
-  '-c',
-  'http.sslVerify=true',
-  '-c',
-  'credential.helper=',
-]
-const environment = () => ({
-  ...gitEnv(),
-  GIT_NO_REPLACE_OBJECTS: '1',
-  GIT_NO_LAZY_FETCH: '1',
-  GIT_EDITOR: 'false',
-  GIT_SEQUENCE_EDITOR: 'false',
-  GIT_MERGE_AUTOEDIT: 'no',
-})
 export async function exists(filename: string) {
   try {
     return await fs.lstat(filename)
@@ -65,69 +19,14 @@ export async function exists(filename: string) {
     return undefined
   }
 }
-function safeConfigKey(key: string) {
-  return /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|symlinks|autocrlf|longpaths|safecrlf|precomposeunicode|quotepath|editor|eol)|user\.(?:name|email)|remote\.[\w.-]+\.(?:url|fetch|pushurl)|branch\..+\.(?:remote|merge|description|vscode-merge-base)|extensions\.objectformat|(?:commit|tag)\.gpgsign|pull\.(?:rebase|ff)|push\.default|init\.defaultbranch|gui\.wmstate)$/i.test(
-    key,
-  )
-}
-
-/** 新工具仅处理独立普通仓库，禁止外置元数据、替换对象及未经审查的本地配置。 */
+/** Git 会话仅处理独立普通仓库，禁止外置元数据、替换对象及未经审查的本地配置。 */
 export async function openGitSession(
   workspace: LocalWorkspace,
   settings: RuntimeSettings,
   deadline = Date.now() + settings.gitReadTimeoutMs,
 ) {
-  const root = await resolveSafe(workspace, '.')
+  const { root, configBytes } = await openGitRepository(workspace)
   const metadata = path.join(root, '.git')
-  const stat = await exists(metadata)
-  if (!stat?.isDirectory() || stat.isSymbolicLink()) throw Error('GIT_UNSAFE_REPOSITORY')
-  for (const relative of [
-    'commondir',
-    'objects/info/alternates',
-    'objects/info/http-alternates',
-    'info/grafts',
-    'refs/replace',
-    'config.worktree',
-    'worktrees',
-  ]) {
-    if (await exists(path.join(metadata, relative))) throw Error('GIT_UNSAFE_REPOSITORY')
-  }
-  for (const relative of [
-    'config',
-    'HEAD',
-    'objects',
-    'objects/info',
-    'objects/pack',
-    'refs',
-    'refs/heads',
-    'refs/tags',
-    'logs',
-    'index',
-    'packed-refs',
-  ]) {
-    const item = await exists(path.join(metadata, relative))
-    if (item?.isSymbolicLink() || (item?.isFile() && item.nlink > 1))
-      throw Error('GIT_UNSAFE_REPOSITORY')
-  }
-  const configPath = path.join(metadata, 'config')
-  if (!(await exists(configPath))?.isFile()) throw Error('GIT_UNSAFE_REPOSITORY')
-  const configBytes = await fs.readFile(configPath)
-  if (configBytes.length > 128 * 1024) throw Error('GIT_UNSAFE_CONFIGURATION')
-  const configKeys = await exec(
-    'git',
-    ['config', '--file', configPath, '--no-includes', '--name-only', '-z', '--list'],
-    {
-      cwd: root,
-      env: environment(),
-      timeout: 5000,
-      maxBuffer: 128 * 1024,
-    },
-  )
-  if (splitNul(configKeys.stdout).some((key) => !safeConfigKey(key)))
-    throw Error('GIT_UNSAFE_CONFIGURATION')
-  await assertWorkspaceGitRoot(workspace)
-  if (digest(await fs.readFile(configPath)) !== digest(configBytes))
-    throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
   return new GitSession(workspace, root, metadata, settings, deadline, digest(configBytes))
 }
 
@@ -150,9 +49,9 @@ export class GitSession {
       throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
     try {
       return (
-        await exec('git', [...fixedArgs, ...args], {
+        await exec('git', [...gitArgs, ...args], {
           cwd: this.root,
-          env: environment(),
+          env: gitEnv(),
           timeout: this.remaining(),
           maxBuffer,
           windowsHide: true,

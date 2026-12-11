@@ -215,6 +215,32 @@ const fileSearchOutput = z.object({
     .describe('脱敏搜索警告，不返回受保护路径'),
 })
 
+/** 按名称查找路径，只返回允许访问的相对路径和类型。 */
+const fileFindInput = z.object({
+  path: z.string().default('.').describe('工作区内搜索起点，默认根目录'),
+  pattern: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^/\\\\\r\n\0]+$/)
+    .describe('名称匹配模式，仅支持 * 和 ? 通配符，不含路径分隔符'),
+  type: z
+    .enum(['all', 'file', 'directory'])
+    .default('all')
+    .describe('按普通文件或目录筛选，默认全部'),
+  caseSensitive: z.boolean().default(true).describe('是否区分大小写，默认 true'),
+})
+const fileFindOutput = fileSearchOutput.omit({ value: true }).extend({
+  value: z
+    .array(
+      z.object({
+        path: z.string().describe('工作区内匹配的相对路径'),
+        type: z.enum(['file', 'directory']).describe('匹配项类型'),
+      }),
+    )
+    .describe('匹配的路径列表'),
+})
+
 /** file.write 的设备 RPC 输入和原始结果契约。 */
 const fileWriteInput = FileWriteFields.extend({
   transfer: FileTransferSchema.optional(),
@@ -247,6 +273,19 @@ const fileMoveOutput = z.object({
   from: z.string().describe('原文件或目录的工作区相对路径'),
   to: z.string().describe('移动后文件或目录的工作区相对路径'),
   moved: z.literal(true).describe('文件或目录已成功移动'),
+})
+
+/** 文件复制只允许同工作区内的普通文件，不覆盖目标。 */
+const fileCopyInput = fileMoveInput.strict()
+const fileCopyOutput = z.object({
+  from: z.string().describe('源文件的工作区相对路径'),
+  to: z.string().describe('目标文件的工作区相对路径'),
+  size: z.number().int().nonnegative().describe('复制的原始字节数'),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .describe('复制后原始字节的 SHA-256'),
+  copied: z.literal(true).describe('文件已复制'),
 })
 
 /** file.delete 的设备 RPC 输入和原始结果契约。 */
@@ -311,6 +350,12 @@ export const FileContracts = {
     mcpInput: fileSearchInput.extend({ workspaceId }),
     mcpOutput: fileSearchOutput,
   },
+  'file.find': {
+    input: fileFindInput,
+    output: fileFindOutput,
+    mcpInput: fileFindInput.extend({ workspaceId }),
+    mcpOutput: fileFindOutput,
+  },
   'file.write': {
     input: fileWriteInput,
     output: fileWriteOutput,
@@ -337,6 +382,12 @@ export const FileContracts = {
     output: fileMoveOutput,
     mcpInput: fileMoveInput.extend({ workspaceId }),
     mcpOutput: fileMoveOutput,
+  },
+  'file.copy': {
+    input: fileCopyInput,
+    output: fileCopyOutput,
+    mcpInput: fileCopyInput.extend({ workspaceId }),
+    mcpOutput: fileCopyOutput,
   },
   'file.delete': {
     input: fileDeleteInput,

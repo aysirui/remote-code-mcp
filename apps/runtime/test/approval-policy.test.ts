@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+
 import type { Operation, RpcRequest } from '@rcm/protocol'
 
 import { requiresApproval } from '../src/requests/approval-policy'
@@ -6,7 +8,7 @@ import type { LocalWorkspace } from '../src/workspace/state'
 const workspace = (policies: LocalWorkspace['policies']): LocalWorkspace => ({
   id: 'workspace',
   name: 'demo',
-  root: '/tmp/demo',
+  root: realpathSync(process.cwd()),
   enabled: true,
   policies,
 })

@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 
-import { operationPolicyKey, resolveRuntimeSettings, type RpcRequest } from '@rcm/protocol'
+import { effectiveOperationPolicy, resolveRuntimeSettings, type RpcRequest } from '@rcm/protocol'
 
 import { RpcAuthorizationRepository } from './authorization.repository'
 
@@ -18,13 +18,16 @@ export class RpcAuthorizationService {
   async authorize(userId: string, workspaceId: string, operation: RpcRequest['operation']) {
     const workspace = await this.repository.workspace(userId, workspaceId)
     if (!workspace) throw new NotFoundException('WORKSPACE_NOT_FOUND')
-    const policy = {
-      fileRead: workspace.localFileReadPolicy,
-      fileWrite: workspace.localFileWritePolicy,
-      gitRead: workspace.localGitReadPolicy,
-      gitWrite: workspace.localGitWritePolicy,
-      command: workspace.localCommandPolicy,
-    }[operationPolicyKey[operation]]
+    const policy = effectiveOperationPolicy(
+      {
+        fileRead: workspace.localFileReadPolicy,
+        fileWrite: workspace.localFileWritePolicy,
+        gitRead: workspace.localGitReadPolicy,
+        gitWrite: workspace.localGitWritePolicy,
+        command: workspace.localCommandPolicy,
+      },
+      operation,
+    )
     if (policy !== 'allow' && policy !== 'approval')
       throw new ForbiddenException('PERMISSION_DENIED')
     const device = await this.repository.device(userId, workspace.deviceId)

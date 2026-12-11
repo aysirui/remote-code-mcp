@@ -14,7 +14,7 @@ import {
 } from '@rcm/protocol'
 
 import { logger, summarizeError } from '../../../logger'
-import { resolveSafe } from '../../../workspace/path-safety'
+import { resolveSafe } from '../../../workspace/filesystem/path-safety'
 import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { commandDecision, commandFingerprint, commandRequiresApproval } from '../approval/policy'
@@ -151,11 +151,15 @@ export async function runCheckedCommand(
 }
 
 export const commandRunOperation = {
-  async validate(w, raw) {
-    await resolveSafe(w, '.')
-    commandRequiresApproval(w, raw)
+  async validate(_w, raw) {
+    // 风险决策与执行分别核验工作区，这里只做参数前检。
+    ToolInputs['command.run'].parse(raw)
   },
-  requiresApproval: commandRequiresApproval,
+  async requiresApproval(w, raw) {
+    if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
+    await resolveSafe(w, '.')
+    return commandRequiresApproval(w, raw)
+  },
   approval(w, raw) {
     const decision = commandDecision(w, raw)
     const { command: selected, registered, risk } = decision

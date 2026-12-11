@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 
 import { type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { isSensitive, resolveSafe } from '../../../workspace/path-safety'
+import { isSensitive, resolveSafe } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { filePathApproval } from '../approval/context'

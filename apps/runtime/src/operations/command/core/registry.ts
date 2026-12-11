@@ -81,11 +81,10 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
   // 禁止直接调用 Shell 和 Git；禁止 Windows 可能重新解释的尾部字符。
   const base = path.win32.basename(executable.trim()).toLowerCase()
   if (!base || /[.\s:]$/.test(base)) throw Error('INVALID_COMMAND')
+  if (/^git(?:\.exe|\.cmd|\.bat)?$/.test(base)) throw Error('GIT_TOOL_REQUIRED')
   if (
     /\.(?:bat|cmd|ps1|sh)$/i.test(base) ||
-    /^(?:sh|bash|zsh|fish|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?|git(?:\.exe|\.cmd)?)$/.test(
-      base,
-    )
+    /^(?:sh|bash|zsh|fish|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)$/.test(base)
   )
     throw Error('SHELL_EXECUTABLE_DENIED')
   return {

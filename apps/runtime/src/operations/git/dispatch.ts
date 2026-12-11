@@ -6,6 +6,7 @@ import { gitBranchCreateOperation } from './tools/branch/create'
 import { gitBranchDeleteOperation } from './tools/branch/delete'
 import { gitBranchListOperation } from './tools/branch/list'
 import { gitSwitchOperation } from './tools/branch/switch'
+import { gitConfigListOperation } from './tools/config/list'
 import { gitBlameOperation } from './tools/history/blame'
 import { gitCommitOperation } from './tools/history/commit'
 import { gitGrepOperation } from './tools/history/grep'
@@ -46,6 +47,7 @@ export const gitHandlers = {
   'git.blame': gitBlameOperation,
   'git.grep': gitGrepOperation,
   'git.rev_parse': gitRevParseOperation,
+  'git.config_list': gitConfigListOperation,
   'git.branch_list': gitBranchListOperation,
   'git.branch_create': gitBranchCreateOperation,
   'git.branch_delete': gitBranchDeleteOperation,

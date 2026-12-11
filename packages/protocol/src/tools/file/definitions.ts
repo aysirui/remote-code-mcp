@@ -33,6 +33,15 @@ export const FileDefinitions = {
     approvalTitle: '文件搜索审批',
     readOnly: true,
   },
+  'file.find': {
+    permission: 'fileRead',
+    label: '查找文件和目录',
+    description:
+      '在已授权工作区内按名称匹配递归查找文件或目录，支持 * 和 ? 通配符及类型筛选，不读取正文',
+    summary: '查找工作区文件和目录',
+    approvalTitle: '文件查找审批',
+    readOnly: true,
+  },
   'file.write': {
     permission: 'fileWrite',
     label: '写入文件',
@@ -56,6 +65,16 @@ export const FileDefinitions = {
     description: '移动或重命名已授权工作区内的文件或目录',
     summary: '移动或重命名文件',
     approvalTitle: '文件移动审批',
+    readOnly: false,
+  },
+  'file.copy': {
+    permission: 'fileWrite',
+    additionalPermissions: ['fileRead'],
+    label: '复制文件',
+    description:
+      '在已授权工作区内复制普通文件（支持文本和二进制），须同时具有文件读取与写入权限，不覆盖目标，不递归复制目录',
+    summary: '复制本地文件',
+    approvalTitle: '文件复制审批',
     readOnly: false,
   },
   'file.delete': {

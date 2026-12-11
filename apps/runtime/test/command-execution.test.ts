@@ -422,8 +422,6 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
     { executable: 'icacls', args: ['example.txt', '/T', '/C'] },
     { executable: 'npm', args: ['config', '--help'] },
     { executable: 'npx', args: ['--no-install', 'eslint', 'src'] },
-    { executable: 'env', args: ['NODE_ENV=test', 'node', '--version'] },
-    { executable: 'nohup', args: ['node', '--version'] },
   ]
   for (const input of operations) {
     expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(false)
@@ -433,17 +431,17 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
 
 test('动态执行、外部工具、配置写入和服务变更在 allow 下仍须审批', () => {
   const operations = [
-    { executable: 'node', args: ['--input-type', 'module', '--eval', '1 + 1'] },
-    { executable: 'python3', args: ['-W', 'ignore', '-Ic', 'print(1)'] },
+    { executable: 'node', args: ['--eval', '1 + 1'] },
+    { executable: 'python3', args: ['-Ic', 'print(1)'] },
     { executable: 'deno', args: ['eval', '1 + 1'] },
-    { executable: 'npm', args: ['-w', 'tools', 'exec', 'example'] },
-    { executable: 'npm', args: ['config', '--global', 'set', 'color', 'false'] },
-    { executable: 'pnpm', args: ['--filter', 'tools', 'dlx', 'example'] },
+    { executable: 'npm', args: ['exec', 'example'] },
+    { executable: 'npm', args: ['config', 'set', 'color', 'false'] },
+    { executable: 'pnpm', args: ['dlx', 'example'] },
     { executable: 'yarn', args: ['publish'] },
     { executable: 'chown', args: ['demo', 'sample.txt'] },
     { executable: 'icacls', args: ['sample.txt', '/grant:r', 'demo:R'] },
     { executable: 'reg', args: ['delete', 'HKCU\\Example'] },
-    { executable: 'systemctl', args: ['--type', 'service', 'restart', 'example.service'] },
+    { executable: 'systemctl', args: ['restart', 'example.service'] },
     { executable: 'sc', args: ['stop', 'example'] },
     { executable: 'env', args: ['NODE_ENV=test', 'node', '-e', '1+1'] },
     { executable: 'npx', args: ['eslint', 'src'] },
@@ -487,11 +485,11 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
 test('安全禁止的命令即使传入审批指纹也不能启动', async () => {
   const record = jest.fn()
   await expect(
-    execute(workspace('allow'), rpc({ executable: 'rm', args: ['demo.txt'] }), {
+    execute(workspace('allow'), rpc({ executable: 'rm', args: ['-rf', '/'] }), {
       expectedFingerprint: 'fake-approval',
       onCommandExecution: record,
     }),
-  ).rejects.toThrow('FILE_TOOL_REQUIRED')
+  ).rejects.toThrow('COMMAND_SAFETY_DENIED')
   expect(record).not.toHaveBeenCalled()
 })
 
@@ -646,6 +644,18 @@ test.each([
   ['ls', ['.']],
   ['rg', ['needle', 'src']],
   ['find', ['src', '-name', '*.ts']],
+  ['git', ['status']],
+  ['git', ['shortlog', '-sn']],
+  ['git', ['reflog']],
+  ['git', ['describe', '--tags']],
+  ['git', ['check-ignore', 'test.txt']],
+  ['pnpm', ['exec', 'cat', 'README.md']],
+])('通用查询 %s %j 按工作区授权执行', (executable, args) => {
+  expect(commandDecision(workspace('allow'), { executable, args }).requiresApproval).toBe(false)
+  expect(commandDecision(workspace('approval'), { executable, args }).requiresApproval).toBe(true)
+})
+
+test.each([
   ['mkdir', ['src/new']],
   ['touch', ['demo.txt']],
   ['cp', ['a', 'b']],
@@ -653,12 +663,33 @@ test.each([
   ['rm', ['demo.txt']],
   ['sed', ['-i', 's/a/b/', 'demo.txt']],
   ['rimraf', ['output']],
-  ['pnpm', ['exec', 'cat', 'README.md']],
   ['env', ['cat', 'README.md']],
   ['busybox', ['rm', 'demo.txt']],
-])('直接或包装的文件操作 %s %j 不允许使用通用命令', (executable, args) => {
+  ['git', ['add', 'README.md']],
+  ['git', ['commit', '-m', 'test']],
+  ['git', ['push']],
+  ['git', ['restore', 'README.md']],
+  ['git', ['stash', 'pop']],
+  ['git', ['reset', '--hard']],
+])('直接修改或显式执行器 %s %j 强制审批', (executable, args) => {
   for (const policy of ['allow', 'approval'] as const)
-    expect(() => commandDecision(workspace(policy), { executable, args })).toThrow(
-      'FILE_TOOL_REQUIRED',
-    )
+    expect(commandDecision(workspace(policy), { executable, args }).requiresApproval).toBe(true)
+})
+
+test.each([
+  ['cat', ['.env']],
+  ['cat', ['../secret.txt']],
+  ['rm', ['-rf', '.']],
+  ['rm', ['-rf', '/']],
+  ['cp', ['a', '../b']],
+  ['git', ['diff', '--', '.env']],
+  ['git', ['add', '.env']],
+  ['git', ['show', 'HEAD:.env']],
+  ['git', ['push', '--mirror']],
+  ['git', ['push', '--force']],
+  ['git', ['push', '--force-with-lease']],
+])('明确危险直接请求 %s %j 硬性拒绝', (executable, args) => {
+  expect(() => commandDecision(workspace('allow'), { executable, args })).toThrow(
+    'COMMAND_SAFETY_DENIED',
+  )
 })

@@ -1,21 +1,5 @@
 /** git/remote 领域的操作元数据，与输入输出契约就近组织。 */
 export const GitRemoteDefinitions = {
-  'git.remote_list': {
-    permission: 'gitRead',
-    label: '查看远程仓库',
-    description: '查询远程仓库名称及脱敏地址；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '查询远程仓库名称及脱敏地址',
-    approvalTitle: 'Git 查看远程仓库审批',
-    readOnly: true,
-  },
-  'git.fetch': {
-    permission: 'gitWrite',
-    label: '获取远程分支',
-    description: '获取已配置 网络远程仓库的指定分支；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '获取已配置 网络远程仓库的指定分支',
-    approvalTitle: 'Git 获取远程分支审批',
-    readOnly: false,
-  },
   'git.pull': {
     permission: 'gitWrite',
     label: '拉取远程分支',

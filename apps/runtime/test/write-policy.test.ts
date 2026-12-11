@@ -30,7 +30,7 @@ const request: RpcRequest = {
   deadlineAt: Date.now() + 60000,
 }
 
-test('五类操作各自使用对应权限', () => {
+test('专用操作使用对应权限，通用命令同时受其他领域权限约束', () => {
   const w = workspace({
     fileRead: 'deny',
     fileWrite: 'allow',
@@ -42,7 +42,8 @@ test('五类操作各自使用对应权限', () => {
   expect(policyForOperation(w, 'file.write')).toBe('allow')
   expect(policyForOperation(w, 'git.add')).toBe('deny')
   expect(policyForOperation(w, 'git.log')).toBe('approval')
-  expect(policyForOperation(w, 'command.run')).toBe('allow')
+  expect(policyForOperation(w, 'command.run')).toBe('deny')
+  expect(policyForOperation(w, 'command.list')).toBe('allow')
 })
 
 test('未知策略不应意外放行', () => {
@@ -116,14 +117,14 @@ test('切换写入策略时可立即取消旧的人工审批请求', async () =>
   expect(queue.list()).toHaveLength(0)
 })
 
-test('Git 可执行程序不能通过 Command Registry 登记', () => {
+test('Git 可执行程序可作为通用命令登记', () => {
   const gitLog = {
     id: 'recent-commits',
     name: '最近 Git 提交',
     executable: 'git',
     args: ['log'],
   }
-  expect(() => validateLocalCommand(gitLog)).toThrow('GIT_TOOL_REQUIRED')
+  expect(validateLocalCommand(gitLog)).toMatchObject(gitLog)
 })
 
 test('Hard Deny 在审批前拒绝路径穿越、绝对路径、ADS 和敏感目录', () => {
@@ -151,7 +152,7 @@ test('工作区根目录仅允许显式读取，不允许作为文件修改路�
   expect(() => assertSafeRelativePath('.', true)).not.toThrow()
 })
 
-test('Command Registry 不允许直接调用 Git 可执行程序', () => {
+test('Command Registry 允许直接调用 Git 可执行程序', () => {
   expect(() =>
     validateLocalCommand({
       id: 'git-status',
@@ -159,7 +160,7 @@ test('Command Registry 不允许直接调用 Git 可执行程序', () => {
       executable: 'git',
       args: ['status'],
     }),
-  ).toThrow('GIT_TOOL_REQUIRED')
+  ).not.toThrow()
 })
 
 /** 网络断开时清空审批队列；旧审批 ID 不能再次批准。 */

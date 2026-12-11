@@ -76,8 +76,26 @@ test('内置和登记任务免普通审批，但明确禁止及敏感规则优�
   expect(commandDecision(w, { command: 'test' }).requiresApproval).toBe(false)
   expect(commandDecision(w, { command: 'custom-check' }).requiresApproval).toBe(false)
   expect(commandDecision(w, { command: 'custom-publish' }).requiresApproval).toBe(true)
-  expect(() => commandDecision(w, { command: 'custom-delete' })).toThrow('FILE_TOOL_REQUIRED')
+  expect(commandDecision(w, { command: 'custom-delete' }).requiresApproval).toBe(true)
 })
+
+test.each(['fileRead', 'fileWrite', 'gitRead', 'gitWrite'] as const)(
+  '%s 限制同时约束登记和临时命令',
+  async (key) => {
+    const w = workspace()
+    const inputs = [{ command: 'test' }, { executable: 'node', args: ['--version'] }]
+    w.policies[key] = 'deny'
+    for (const input of inputs) {
+      expect(() => commandDecision(w, input)).toThrow('POLICY_DENIED')
+      await expect(runCheckedCommand(w, input)).rejects.toThrow('POLICY_DENIED')
+    }
+    w.policies[key] = 'approval'
+    for (const input of inputs) {
+      expect(commandDecision(w, input).requiresApproval).toBe(true)
+      await expect(runCheckedCommand(w, input)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+    }
+  },
+)
 
 test('审批指纹仍绑定固定命令及根清单变化', async () => {
   const input = { executable: 'pnpm', args: ['run', 'verify'] }

@@ -24,28 +24,4 @@ export const GitHistoryDefinitions = {
     approvalTitle: 'Git 查看提交详情审批',
     readOnly: true,
   },
-  'git.blame': {
-    permission: 'gitRead',
-    label: '查看逐行提交归属',
-    description: '查询指定提交中文件的逐行归属；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '查询指定提交中文件的逐行归属',
-    approvalTitle: 'Git 查看逐行提交归属审批',
-    readOnly: true,
-  },
-  'git.grep': {
-    permission: 'gitRead',
-    label: '搜索 Git 版本内容',
-    description: '在指定提交的安全文件中搜索固定文本；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '在指定提交的安全文件中搜索固定文本',
-    approvalTitle: '搜索 Git 版本内容审批',
-    readOnly: true,
-  },
-  'git.rev_parse': {
-    permission: 'gitRead',
-    label: '解析 Git 引用',
-    description: '解析安全引用为完整提交 ID；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '解析安全引用为完整提交 ID',
-    approvalTitle: '解析 Git 引用审批',
-    readOnly: true,
-  },
 } as const

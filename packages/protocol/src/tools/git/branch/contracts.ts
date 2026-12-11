@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { workspaceId } from '../../workspace-id.js'
-import { gitListLimit, gitListResult, gitName, gitRef } from '../schema.js'
+import { gitListLimit, gitListResult, gitName } from '../schema.js'
 
 /** git.branch_list 的设备 RPC 输入和原始结果契约。 */
 const gitBranchListInput = z
@@ -24,20 +24,6 @@ const gitBranchListOutput = gitListResult.extend({
   ),
 })
 
-/** git.branch_create 的设备 RPC 输入和原始结果契约。 */
-const gitBranchCreateInput = z.object({ name: gitName, ref: gitRef.default('HEAD') }).strict()
-const gitBranchCreateOutput = z.object({
-  name: z.string().describe('分支名称'),
-  hash: z.string().describe('完整 Git 对象 ID'),
-})
-
-/** git.branch_delete 的设备 RPC 输入和原始结果契约。 */
-const gitBranchDeleteInput = z.object({ name: gitName }).strict()
-const gitBranchDeleteOutput = z.object({
-  name: z.string().describe('分支名称'),
-  deleted: z.literal(true).describe('已成功删除指定引用'),
-})
-
 /** git.switch 的设备 RPC 输入和原始结果契约。 */
 const gitSwitchInput = z.object({ name: gitName }).strict()
 const gitSwitchOutput = z.object({
@@ -52,18 +38,6 @@ export const GitBranchContracts = {
     output: gitBranchListOutput,
     mcpInput: gitBranchListInput.extend({ workspaceId }),
     mcpOutput: gitBranchListOutput,
-  },
-  'git.branch_create': {
-    input: gitBranchCreateInput,
-    output: gitBranchCreateOutput,
-    mcpInput: gitBranchCreateInput.extend({ workspaceId }),
-    mcpOutput: gitBranchCreateOutput,
-  },
-  'git.branch_delete': {
-    input: gitBranchDeleteInput,
-    output: gitBranchDeleteOutput,
-    mcpInput: gitBranchDeleteInput.extend({ workspaceId }),
-    mcpOutput: gitBranchDeleteOutput,
   },
   'git.switch': {
     input: gitSwitchInput,

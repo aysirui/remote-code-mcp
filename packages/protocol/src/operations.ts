@@ -4,11 +4,8 @@ import { FileDefinitions, FilePreviewDefinitions } from './tools/file/definition
 import { GitBranchDefinitions } from './tools/git/branch/definitions.js'
 import { GitConfigDefinitions } from './tools/git/config/definitions.js'
 import { GitHistoryDefinitions } from './tools/git/history/definitions.js'
-import { GitIntegrationDefinitions } from './tools/git/integration/definitions.js'
 import { GitRemoteDefinitions } from './tools/git/remote/definitions.js'
 import { GitStagingDefinitions } from './tools/git/staging/definitions.js'
-import { GitStashDefinitions } from './tools/git/stash/definitions.js'
-import { GitTagDefinitions } from './tools/git/tag/definitions.js'
 import { GitWorktreeDefinitions } from './tools/git/worktree/definitions.js'
 import { TaskDefinitions } from './tools/task/definitions.js'
 import { WorkspaceDefinitions } from './tools/workspace/definitions.js'
@@ -40,9 +37,6 @@ export const OperationDefinitions = {
   ...GitHistoryDefinitions,
   ...GitConfigDefinitions,
   ...GitBranchDefinitions,
-  ...GitTagDefinitions,
-  ...GitStashDefinitions,
-  ...GitIntegrationDefinitions,
   ...GitRemoteDefinitions,
   ...CommandDefinitions,
 } as const satisfies Record<string, OperationDefinition>

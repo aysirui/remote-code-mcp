@@ -130,19 +130,19 @@ Runtime 主动连接 Server，Server 校验身份和工作区归属，Runtime �
 
 ## MCP 工具
 
-| 分类         | 工具                                                                                                                                                                                                                                                                                          | 能力                                  |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| 设备与工作区 | `device_list`、`workspace_list`                                                                                                                                                                                                                                                               | 查询设备和已授权工作区                |
-| 文件查询     | `file_list`、`file_stat`、`file_search`                                                                                                                                                                                                                                                       | 浏览目录、查询属性、搜索文本          |
-| 文件读取     | `file_read`、`file_preview`                                                                                                                                                                                                                                                                   | 文本读取、原文件下载、媒体预览        |
-| 文件修改     | `file_write`、`file_mkdir`、`file_move`、`file_delete`                                                                                                                                                                                                                                        | 写入、创建目录、移动和删除            |
-| Git 查询     | `git_status`、`git_log`、`git_diff`、`git_ls_files`、`git_show`、`git_blame`、`git_grep`、`git_branch_list`、`git_tag_list`、`git_rev_parse`、`git_remote_list`、`git_stash_list`                                                                                                             | 结构化查询、敏感路径过滤              |
-| Git 写入     | `git_add`、`git_commit`、`git_branch_create`、`git_branch_delete`、`git_switch`、`git_restore`、`git_tag_create`、`git_tag_delete`、`git_stash_push`、`git_stash_apply`、`git_stash_pop`、`git_stash_drop`、`git_merge`、`git_cherry_pick`、`git_revert`、`git_fetch`、`git_pull`、`git_push` | 按 Git 修改权限执行，高风险操作须审批 |
-| 开发命令     | `command_list`、`command_run`                                                                                                                                                                                                                                                                 | 查询登记命令、执行登记或临时命令      |
+| 分类         | 工具                                                                                                  | 能力                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 设备与工作区 | `device_list`、`workspace_list`                                                                       | 查询设备和已授权工作区                |
+| 文件查询     | `file_list`、`file_stat`、`file_search`                                                               | 浏览目录、查询属性、搜索文本          |
+| 文件读取     | `file_read`、`file_preview`                                                                           | 文本读取、原文件下载、媒体预览        |
+| 文件修改     | `file_write`、`file_mkdir`、`file_move`、`file_delete`                                                | 写入、创建目录、移动和删除            |
+| Git 查询     | `git_status`、`git_log`、`git_diff`、`git_ls_files`、`git_show`、`git_branch_list`、`git_config_list` | 结构化查询、敏感路径过滤及配置诊断    |
+| Git 写入     | `git_add`、`git_commit`、`git_switch`、`git_restore`、`git_pull`、`git_push`                          | 按 Git 修改权限执行，高影响操作须审批 |
+| 开发命令     | `command_list`、`command_run`                                                                         | 查询登记命令、执行登记或临时命令      |
 
 工作区操作使用 `workspaceId` 标识目标，覆盖已有文件需要提供当前 SHA-256 摘要。文本和原文件流传输的默认上限分别为 512 KiB 和 64 MiB，实际限制以有效运行配置和协议约束为准。一次性下载或上传地址本身是传输凭据，无需 OAuth 请求头，不应共享。
 
-详见 [文件读写](docs/usage.md#文件读写)、[命令执行](docs/usage.md#命令执行) 和 [共享工具契约](packages/protocol/src/mcp-tools.ts)。
+详见 [文件读写](docs/usage.md#文件读写)、[命令执行](docs/usage.md#命令执行) 和 [共享工具契约](packages/protocol/src/tools/index.ts)。
 
 ## 私有化部署
 
@@ -174,7 +174,7 @@ docker compose up -d --build
 - 工作区默认允许文件和 Git 读取。用户可独立设置文件读取、文件修改、Git 读取、Git 修改及命令执行策略。
 - 审批执行逐次确认（内置及本机登记命令除外），完全允许自动执行未命中明确限制的操作，明确敏感命令仍须人工审批。明确禁止的命令和超过目录项上限的递归删除直接拒绝。
 - 本地工作区绝对路径、文件正文、完整命令参数和 AI 对话不作为 Server / Console 持久化业务数据；Server 可接触转发内容，AI 客户端也可能留存工具结果。
-- 命令仅检查明确的安全规则和直接 File/Git 工具边界，未命中规则时按工作区授权执行，不再推断未知程序及项目脚本的安全性。Runtime 命令以所在系统账号权限运行，可能访问工作区外文件和网络。RCM 不是 OS 沙箱，也不是端到端加密方案。
+- Command 是通用程序执行工具，常规 File/Git 操作优先使用专用工具；其他场景可通过 Command 扩展。命令同时受五类权限约束，仅检查少量明确的直接风险请求，不递归解析包装器或项目脚本，也不保证程序遵守专用工具的全部保护。Runtime 命令以所在系统账号权限运行，可能访问工作区外文件和网络。RCM 不是 OS 沙箱，也不是端到端加密方案。
 - 请只连接信任的服务器与客户端，不要公开 Runtime 管理端口或含 Token 的本地管理链接。
 
 详细边界、已知限制及漏洞报告方式见 [SECURITY.md](SECURITY.md)。

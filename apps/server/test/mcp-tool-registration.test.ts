@@ -127,7 +127,7 @@ describe('MCP 输出契约', () => {
   test('客户端可发现所有工具的输出契约，并读取设备和工作区列表', async () => {
     const { tools } = await client.listTools()
     const gitOperations = Operations.filter(isGitOperation)
-    expect(tools).toHaveLength(47)
+    expect(tools).toHaveLength(29)
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       Object.keys(McpToolDefinitions)
         .map((operation) => operation.replace('.', '_'))

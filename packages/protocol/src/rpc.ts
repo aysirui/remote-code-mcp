@@ -86,8 +86,6 @@ export const RpcPublicErrorCodes = [
   'INVALID_COMMAND',
   'INVALID_COMMAND_TIMEOUT',
   'SHELL_EXECUTABLE_DENIED',
-  'GIT_TOOL_REQUIRED',
-  'FILE_TOOL_REQUIRED',
   'WORKSPACE_NOT_DIRECTORY',
   'COMMAND_START_FAILED',
   ...CommandResultErrorCodeSchema.options,

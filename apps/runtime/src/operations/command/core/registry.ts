@@ -21,7 +21,7 @@ const builtinTasks = {
   check: { name: '综合检查', timeoutKey: 'typecheckTimeoutMs' },
 } as const
 
-/** 只允许固定的包管理器及项目脚本组合；Git 操作仍由独立工具处理。 */
+/** 内置任务使用固定包管理器及项目脚本组合；其他程序通过通用执行授权处理。 */
 const packageManagers = ['pnpm', 'npm', 'yarn', 'bun'] as const
 const builtins: Record<string, LocalCommand> = {}
 const builtinTimeoutKeys: Record<string, keyof RuntimeSettings> = {}
@@ -78,10 +78,9 @@ export function validateLocalCommand(input: unknown, existing = false): LocalCom
     !args.every((arg) => typeof arg === 'string' && arg.length <= 500 && !/[\r\n\0]/.test(arg))
   )
     throw Error('INVALID_COMMAND')
-  // 禁止直接调用 Shell 和 Git；禁止 Windows 可能重新解释的尾部字符。
+  // 禁止直接调用 Shell；禁止 Windows 可能重新解释的尾部字符。
   const base = path.win32.basename(executable.trim()).toLowerCase()
   if (!base || /[.\s:]$/.test(base)) throw Error('INVALID_COMMAND')
-  if (/^git(?:\.exe|\.cmd|\.bat)?$/.test(base)) throw Error('GIT_TOOL_REQUIRED')
   if (
     /\.(?:bat|cmd|ps1|sh)$/i.test(base) ||
     /^(?:sh|bash|zsh|fish|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)$/.test(base)

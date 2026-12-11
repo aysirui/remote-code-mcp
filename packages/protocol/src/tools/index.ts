@@ -8,11 +8,8 @@ import { FileContracts, FilePreviewContract } from './file/contracts.js'
 import { GitBranchContracts } from './git/branch/contracts.js'
 import { GitConfigContracts } from './git/config/contracts.js'
 import { GitHistoryContracts } from './git/history/contracts.js'
-import { GitIntegrationContracts } from './git/integration/contracts.js'
 import { GitRemoteContracts } from './git/remote/contracts.js'
 import { GitStagingContracts } from './git/staging/contracts.js'
-import { GitStashContracts } from './git/stash/contracts.js'
-import { GitTagContracts } from './git/tag/contracts.js'
 import { GitWorktreeContracts } from './git/worktree/contracts.js'
 import { TaskContracts } from './task/contracts.js'
 import { WorkspaceContracts } from './workspace/contracts.js'
@@ -41,9 +38,6 @@ const contracts = {
   ...GitHistoryContracts,
   ...GitConfigContracts,
   ...GitBranchContracts,
-  ...GitTagContracts,
-  ...GitStashContracts,
-  ...GitIntegrationContracts,
   ...GitRemoteContracts,
   ...CommandContracts,
 } satisfies Record<

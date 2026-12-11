@@ -7,7 +7,7 @@ export const WorkspacePoliciesSchema = z.object({
   fileWrite: AccessPolicySchema.describe('创建目录、写入、复制目标、移动和删除的策略'),
   gitRead: AccessPolicySchema.describe('Git 状态、历史、文件清单及引用等读取操作的策略'),
   gitWrite: AccessPolicySchema.describe('Git 暂存、提交、分支、储藏及远程同步等修改操作的策略'),
-  command: AccessPolicySchema.describe('命令清单及执行的策略'),
+  command: AccessPolicySchema.describe('命令清单及执行的策略；执行同时受文件和 Git 读写策略约束'),
 })
 /** 无有效授权的工作区默认全部禁止。 */
 export const deniedWorkspacePolicies = {

@@ -19,7 +19,7 @@ const { rows, page, pageSize, total, resize } = useLocalPage(workspaces)
 <template>
   <div class="notice">
     工作区的启用状态和五类权限策略统一在对应设备的 Runtime
-    中设置，此处展示最近同步的状态，并可独立调整工具运行限制。
+    中设置，此处展示最近同步的状态，并可独立调整工具运行限制。命令执行同时受全部五项权限约束；当前不具备系统级进程隔离。
   </div>
   <div class="card table-wrap">
     <el-table :data="rows" style="width: 100%">

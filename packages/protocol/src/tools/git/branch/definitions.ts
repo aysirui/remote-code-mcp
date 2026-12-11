@@ -8,22 +8,6 @@ export const GitBranchDefinitions = {
     approvalTitle: 'Git 查看分支列表审批',
     readOnly: true,
   },
-  'git.branch_create': {
-    permission: 'gitWrite',
-    label: '创建分支',
-    description: '创建本地分支（不切换）；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '创建本地分支（不切换）',
-    approvalTitle: 'Git 创建分支审批',
-    readOnly: false,
-  },
-  'git.branch_delete': {
-    permission: 'gitWrite',
-    label: '删除分支',
-    description: '删除已合并的本地分支（不强制）；遵循本机 Git 权限、安全规则和资源限制',
-    summary: '删除已合并的本地分支（不强制）',
-    approvalTitle: 'Git 删除分支审批',
-    readOnly: false,
-  },
   'git.switch': {
     permission: 'gitWrite',
     label: '切换分支',

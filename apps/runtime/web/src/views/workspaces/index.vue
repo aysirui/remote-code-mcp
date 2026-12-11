@@ -47,7 +47,7 @@ const permissions = [
   { key: 'fileWrite', name: '文件修改', description: '创建、写入、移动与删除' },
   { key: 'gitRead', name: 'Git 读取', description: '状态、差异与提交历史' },
   { key: 'gitWrite', name: 'Git 修改', description: '暂存与本地提交' },
-  { key: 'command', name: '命令执行', description: '查看清单与运行命令' },
+  { key: 'command', name: '命令执行', description: '运行命令受全部五项权限约束；当前无系统级隔离' },
 ] as const
 
 type Workspace = (typeof workspaces.value)[number]

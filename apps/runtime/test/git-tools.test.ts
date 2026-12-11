@@ -73,7 +73,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-test('结构化文件清单、历史查询、逐行归属、文本搜索及引用解析', async () => {
+test('结构化文件清单与历史查询', async () => {
   await put('.env', 'SECRET_CANARY needle')
   git('add', '-f', '.env')
   git('commit', '-m', 'Private fixture')
@@ -88,72 +88,32 @@ test('结构化文件清单、历史查询、逐行归属、文本搜索及引�
     truncated: true,
     fileCount: 1,
   })
-  await expect(call('git.rev_parse')).resolves.toMatchObject({ hash: git('rev-parse', 'HEAD') })
   const shown = await call('git.show')
   expect(shown).toMatchObject({ complete: false, skippedCount: 1 })
   expect(JSON.stringify(shown)).not.toContain('SECRET_CANARY')
   await expect(call('git.show', { ref: git('rev-parse', 'HEAD~1') })).resolves.toMatchObject({
     diff: expect.stringContaining('ordinary needle'),
   })
-  await expect(call('git.blame', { path: 'README.md', limit: 1 })).resolves.toMatchObject({
-    lines: [{ line: 1, text: 'ordinary needle', author: 'Runtime Test' }],
-  })
-  await expect(call('git.blame', { path: 'README.md' })).resolves.toMatchObject({
-    lines: [{ line: 1 }, { line: 2 }],
-  })
-  await expect(call('git.blame', { path: 'README.md', startLine: 3 })).resolves.toMatchObject({
-    lines: [],
-  })
-  const matches = await call('git.grep', { query: 'needle' })
-  expect(matches).toMatchObject({
-    matches: [{ path: 'README.md', line: 1, text: 'ordinary needle' }],
-    skippedCount: 1,
-  })
-  expect(JSON.stringify(matches)).not.toContain('SECRET_CANARY')
-  await expect(call('git.blame', { path: '.env' })).rejects.toThrow()
   expect(ToolInputs['git.show'].safeParse({ ref: 'HEAD:README.md' }).success).toBe(false)
   expect(ToolInputs['git.ls_files'].safeParse({ patterns: [':(exclude)*'] }).success).toBe(false)
 })
 
-test('分支及标签创建、列表、切换、删除；禁止删除当前分支和非快进删除', async () => {
+test('分支列表及切换保留结构化结果', async () => {
   const hash = git('rev-parse', 'HEAD')
-  await expect(call('git.branch_create', { name: 'feature/test' })).resolves.toMatchObject({
-    name: 'feature/test',
-    hash,
-  })
+  git('branch', 'feature/test')
   await expect(call('git.branch_list')).resolves.toMatchObject({
     branches: expect.arrayContaining([
       { name: 'main', hash, current: true },
       { name: 'feature/test', hash, current: false },
     ]),
   })
-  await expect(call('git.tag_create', { name: 'v1.0.0' })).resolves.toMatchObject({
-    name: 'v1.0.0',
-    hash,
-  })
-  await expect(call('git.tag_list')).resolves.toMatchObject({ tags: [{ name: 'v1.0.0', hash }] })
   await expect(call('git.switch', { name: 'feature/test' })).resolves.toMatchObject({
     branch: 'feature/test',
     hash,
   })
-  await expect(call('git.branch_delete', { name: 'feature/test' })).rejects.toThrow(
-    'GIT_OPERATION_IN_PROGRESS',
-  )
-  await put('README.md', 'feature change\n')
-  git('add', 'README.md')
-  git('commit', '-m', 'Feature')
-  await call('git.switch', { name: 'main' })
-  await expect(call('git.branch_delete', { name: 'feature/test' })).rejects.toThrow(
-    'GIT_NON_FAST_FORWARD',
-  )
-  await call('git.merge', { ref: 'feature/test' })
-  await expect(call('git.branch_delete', { name: 'feature/test' })).resolves.toMatchObject({
-    deleted: true,
-  })
-  await expect(call('git.tag_delete', { name: 'v1.0.0' })).resolves.toMatchObject({ deleted: true })
 })
 
-test('恢复、储藏、应用及删除使用普通路径与审批状态快照', async () => {
+test('恢复操作使用普通路径与审批状态快照', async () => {
   await put('README.md', 'modified\n')
   git('add', 'README.md')
   await call('git.restore', { paths: ['README.md'] })
@@ -176,40 +136,11 @@ test('恢复、储藏、应用及删除使用普通路径与审批状态快照',
   ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
   await call('git.restore', { paths: ['README.md'], target: 'worktree' })
   expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('ordinary needle')
-  await put('README.md', 'stash value\n')
-  await call('git.stash_push', { message: 'runtime stash' })
-  await expect(call('git.stash_list')).resolves.toMatchObject({
-    stashes: [{ index: 0, subject: expect.stringContaining('runtime stash') }],
-  })
-  await call('git.stash_apply')
-  expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('stash value')
-  await call('git.restore', { paths: ['README.md'], target: 'worktree' })
-  await call('git.stash_pop')
-  expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('stash value')
-  await call('git.stash_push')
-  await call('git.stash_drop')
-  await expect(call('git.stash_list')).resolves.toMatchObject({ stashes: [] })
 })
 
-test('cherry-pick 和 revert 对干净工作树执行单提交操作', async () => {
-  git('switch', '-c', 'feature')
-  await put('README.md', 'feature change\n')
-  git('add', 'README.md')
-  git('commit', '-m', 'Feature')
-  const hash = git('rev-parse', 'HEAD')
-  git('switch', 'main')
-  await call('git.cherry_pick', { ref: hash })
-  expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('feature change')
-  await call('git.revert', { ref: git('rev-parse', 'HEAD') })
-  expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('ordinary needle')
-})
-
-test('远程清单和审批不泄露 URL 凭据；已有历史由用户审批确认而不是扫描拦截', async () => {
+test('远程审批不泄露 URL 凭据；已有历史由用户审批确认而不是扫描拦截', async () => {
   git('remote', 'add', 'origin', 'https://user:CANARY@example.invalid/private/repo.git')
-  expect(await call('git.remote_list')).toMatchObject({
-    remotes: [{ name: 'origin', url: 'https://example.invalid/…' }],
-  })
-  const approval = await operationApprovalContext(ws(), 'git.fetch', { branch: 'main' }, settings)
+  const approval = await operationApprovalContext(ws(), 'git.pull', { branch: 'main' }, settings)
   expect(approval.preview).toContain('https://example.invalid/private/repo.git')
   expect(JSON.stringify(approval)).not.toContain('CANARY')
   await put('.env', 'SECRET_CANARY')
@@ -224,7 +155,7 @@ test('远程清单和审批不泄露 URL 凭据；已有历史由用户审批确
 })
 
 test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工具审批独立于通用命令', async () => {
-  await expect(requiresApproval(ws(), request('git.branch_create', { name: 'new' }))).resolves.toBe(
+  await expect(requiresApproval(ws(), request('git.add', { paths: ['README.md'] }))).resolves.toBe(
     false,
   )
   await expect(
@@ -239,10 +170,10 @@ test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工�
   await expect(
     execute(
       { ...ws(), policies: { ...ws().policies, gitWrite: 'deny' } },
-      request('git.branch_create', { name: 'new' }),
+      request('git.add', { paths: ['README.md'] }),
     ),
   ).rejects.toThrow('POLICY_DENIED')
-  await call('git.branch_create', { name: 'feature' })
+  git('branch', 'feature')
   await put('README.md', 'dirty')
   await expect(call('git.switch', { name: 'feature' })).rejects.toThrow('GIT_DIRTY_WORKTREE')
   git('config', 'filter.test.clean', 'unsafe')
@@ -307,9 +238,8 @@ test('统一 Git 配置校验允许已隔离的 hooks 和普通配置，诊断�
   git('config', 'http.proxy', 'http://127.0.0.1:12345')
   git('config', 'filter.example.required', 'false')
   await expect(call('git.status')).resolves.toEqual(expect.any(String))
-  await expect(call('git.rev_parse')).resolves.toMatchObject({ hash: git('rev-parse', 'HEAD') })
   git('config', 'include.path', 'PRIVATE_CONFIG_CANARY')
-  for (const op of ['git.status', 'git.rev_parse'] as const)
+  for (const op of ['git.status', 'git.log'] as const)
     await expect(call(op)).rejects.toMatchObject({
       message: 'GIT_UNSAFE_CONFIGURATION',
       options: ['include.path'],
@@ -347,12 +277,9 @@ test.each([
   expect(displayRemoteAddress(url)).toBe(display)
 })
 
-test('SSH 远程清单脱敏、fetch/pull/push 审批及 pushurl 变更复核', async () => {
+test('SSH pull/push 审批及 pushurl 变更复核', async () => {
   git('remote', 'add', 'origin', 'git@example.invalid:private/project.git')
-  expect(await call('git.remote_list')).toMatchObject({
-    remotes: [{ name: 'origin', url: 'ssh://example.invalid/…' }],
-  })
-  for (const op of ['git.fetch', 'git.pull', 'git.push'] as const) {
+  for (const op of ['git.pull', 'git.push'] as const) {
     expect(await requiresApproval(ws(), request(op, { branch: 'main' }))).toBe(true)
     expect(await operationApprovalContext(ws(), op, { branch: 'main' }, settings)).toMatchObject({
       fingerprint: expect.any(String),
@@ -405,7 +332,6 @@ test('远程同步使用原生远程名称、明确 refspec，不单独处理 SS
   })
   try {
     await expect(call('git.push', { branch: 'main' })).resolves.toMatchObject({ hash })
-    await expect(call('git.fetch', { branch: 'main' })).resolves.toMatchObject({ hash })
     await expect(call('git.pull', { branch: 'main' })).resolves.toMatchObject({ hash })
     const fetch = [
       'fetch',
@@ -431,7 +357,6 @@ test('远程同步使用原生远程名称、明确 refspec，不单独处理 SS
         'origin',
         hash + ':refs/heads/main',
       ],
-      fetch,
       fetch,
     ])
   } finally {

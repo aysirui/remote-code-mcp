@@ -238,11 +238,7 @@ export async function handleGatewayMessage(
         workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
       )
-    else if (
-      stage === 'execution' &&
-      req.operation === 'command.run' &&
-      !['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(code)
-    )
+    else if (stage === 'execution' && req.operation === 'command.run')
       context.notifications?.emit('commandFailed', 'RCM · 命令执行失败', workspaceName, req.id)
     logger.error('rpc.failed', {
       ...logContext,

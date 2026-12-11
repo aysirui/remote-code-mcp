@@ -22,19 +22,19 @@ export class CommandSafetyError extends Error {
 /**
  * 统一命令授权决策，供审批队列和执行器复用。
  * 禁止策略优先拒绝；明确禁止规则不可审批；敏感操作始终审批。
- * 其他命令在审批执行模式下仅临时命令需要确认，完全允许模式直接执行。
+ * File/Git 权限共同约束通用执行；任一领域要求审批时，登记命令也不能免审批。
  */
 export function commandDecision(w: LocalWorkspace, input: unknown) {
   const policy = policyForOperation(w, 'command.run')
   if (policy === 'deny') throw Error('POLICY_DENIED')
+  const domainApproval = [
+    w.policies.fileRead,
+    w.policies.fileWrite,
+    w.policies.gitRead,
+    w.policies.gitWrite,
+  ].includes('approval')
   const resolved = resolveCommandRequest(w, input)
   const risk = evaluateCommandRisk(resolved.command, resolved.registered)
-  // 普通工具选择错误与安全拦截分开处理，避免产生无意义的安全告警。
-  if (
-    risk.level === 'critical' &&
-    ['FILE_TOOL_REQUIRED', 'GIT_TOOL_REQUIRED'].includes(risk.ruleId)
-  )
-    throw Error(risk.ruleId)
   if (risk.level === 'critical')
     throw new CommandSafetyError(
       formatApprovalCommand(resolved.command.executable, resolved.command.args),
@@ -51,7 +51,8 @@ export function commandDecision(w: LocalWorkspace, input: unknown) {
     ...resolved,
     risk,
     target,
-    requiresApproval: risk.level === 'high' || (policy === 'approval' && !resolved.registered),
+    requiresApproval:
+      risk.level === 'high' || domainApproval || (policy === 'approval' && !resolved.registered),
   }
 }
 

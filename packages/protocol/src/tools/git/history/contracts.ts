@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { runtimeSettingDefinitions } from '../../../settings.js'
 import { workspaceId } from '../../workspace-id.js'
-import { gitCommitMetadata, gitListLimit, gitListResult, gitPath, gitRef } from '../schema.js'
+import { gitCommitMetadata, gitListResult, gitPath, gitRef } from '../schema.js'
 
 /** git.commit 的设备 RPC 输入和原始结果契约。 */
 const gitCommitInput = z.object({
@@ -46,69 +46,6 @@ const gitShowOutput = gitListResult.extend({
   files: z.array(z.string()).describe('允许公开的工作区相对文件路径列表'),
 })
 
-/** git.blame 的设备 RPC 输入和原始结果契约。 */
-const gitBlameInput = z
-  .object({
-    path: gitPath,
-    ref: gitRef.default('HEAD'),
-    startLine: z
-      .number()
-      .int()
-      .min(1)
-      .max(1000000)
-      .default(1)
-      .describe('起始行号，从 1 开始，默认 1'),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(500)
-      .default(100)
-      .describe('最多返回的行数，默认 100，最大 500'),
-  })
-  .strict()
-const gitBlameOutput = gitListResult.extend({
-  lines: z.array(
-    z.object({
-      line: z.number().int().describe('从 1 开始的行号'),
-      hash: z.string().describe('完整 Git 对象 ID'),
-      author: z.string().describe('提交作者名称'),
-      text: z.string().describe('匹配或归属的行文本'),
-    }),
-  ),
-})
-
-/** git.grep 的设备 RPC 输入和原始结果契约。 */
-const gitGrepInput = z
-  .object({
-    query: z
-      .string()
-      .min(1)
-      .max(200)
-      .regex(/^[^\r\n\0]+$/)
-      .describe('固定搜索文本，区分大小写，不支持正则或换行'),
-    ref: gitRef.default('HEAD'),
-    path: gitPath.default('.'),
-    limit: gitListLimit,
-  })
-  .strict()
-const gitGrepOutput = gitListResult.extend({
-  matches: z.array(
-    z.object({
-      path: z.string().describe('工作区相对文件路径'),
-      line: z.number().int().describe('从 1 开始的行号'),
-      text: z.string().describe('匹配或归属的行文本'),
-    }),
-  ),
-})
-
-/** git.rev_parse 的设备 RPC 输入和原始结果契约。 */
-const gitRevParseInput = z.object({ ref: gitRef.default('HEAD') }).strict()
-const gitRevParseOutput = z.object({
-  ref: z.string().describe('已解析的 Git 引用'),
-  hash: z.string().describe('完整 Git 对象 ID'),
-})
-
 /** 该业务子领域的设备 RPC 与公开 MCP 契约就近定义。 */
 export const GitHistoryContracts = {
   'git.commit': {
@@ -128,23 +65,5 @@ export const GitHistoryContracts = {
     output: gitShowOutput,
     mcpInput: gitShowInput.extend({ workspaceId }),
     mcpOutput: gitShowOutput,
-  },
-  'git.blame': {
-    input: gitBlameInput,
-    output: gitBlameOutput,
-    mcpInput: gitBlameInput.extend({ workspaceId }),
-    mcpOutput: gitBlameOutput,
-  },
-  'git.grep': {
-    input: gitGrepInput,
-    output: gitGrepOutput,
-    mcpInput: gitGrepInput.extend({ workspaceId }),
-    mcpOutput: gitGrepOutput,
-  },
-  'git.rev_parse': {
-    input: gitRevParseInput,
-    output: gitRevParseOutput,
-    mcpInput: gitRevParseInput.extend({ workspaceId }),
-    mcpOutput: gitRevParseOutput,
   },
 } as const

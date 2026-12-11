@@ -25,13 +25,6 @@ export const gitRemoteName = z
   .max(64)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
   .describe('已在仓库中配置的远程名称，不接受 URL')
-export const gitStashIndex = z
-  .number()
-  .int()
-  .min(0)
-  .max(200)
-  .default(0)
-  .describe('储藏序号，默认最新一条')
 export const gitListLimit = z
   .number()
   .int()

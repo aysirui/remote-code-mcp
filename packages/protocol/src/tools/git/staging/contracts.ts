@@ -9,7 +9,7 @@ const gitAddInput = z.object({
     .array(z.string().min(1).max(500))
     .min(1)
     .max(runtimeSettingDefinitions.gitAddMaxFiles.max)
-    .describe('待暂存文件的工作区相对路径列表，最大数量由工作区配置限制'),
+    .describe('待暂存的普通文件相对路径列表，支持已删除的跟踪文件，最大数量由工作区配置限制'),
 })
 const gitAddOutput = z.object({
   staged: z.array(z.string()).describe('已暂存文件的工作区相对路径列表'),

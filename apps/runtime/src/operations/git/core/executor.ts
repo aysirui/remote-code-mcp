@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { assertWorkspaceRoot } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 import { GitSafetyError, validateGitConfiguration } from './config-policy'
@@ -94,7 +94,7 @@ const inside = (root: string, item: string) => item === root || item.startsWith(
 
 /** 检查授权根目录及独立仓库元数据，不加载仓库配置。 */
 export async function assertGitMetadata(workspace: LocalWorkspace) {
-  const root = await resolveSafe(workspace, '.')
+  const root = await assertWorkspaceRoot(workspace)
   const metadata = path.join(root, '.git')
   const stat = await fs.lstat(metadata).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined

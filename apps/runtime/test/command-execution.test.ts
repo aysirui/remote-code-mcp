@@ -415,6 +415,15 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
     { executable: 'python3', args: ['-m', 'pytest', '-p', 'plugin'] },
     { executable: 'npm', args: ['config', 'get', 'registry'] },
     { executable: 'curl', args: ['--version'] },
+    { executable: 'systemctl', args: ['list-timers', '--all'] },
+    { executable: 'systemctl', args: ['cat', 'example.service'] },
+    { executable: 'sc', args: ['qfailure', 'example'] },
+    { executable: 'reg', args: ['compare', 'HKCU\\Example', 'HKCU\\Other'] },
+    { executable: 'icacls', args: ['example.txt', '/T', '/C'] },
+    { executable: 'npm', args: ['config', '--help'] },
+    { executable: 'npx', args: ['--no-install', 'eslint', 'src'] },
+    { executable: 'env', args: ['NODE_ENV=test', 'node', '--version'] },
+    { executable: 'nohup', args: ['node', '--version'] },
   ]
   for (const input of operations) {
     expect(commandDecision(workspace('allow'), input).requiresApproval).toBe(false)
@@ -436,6 +445,8 @@ test('动态执行、外部工具、配置写入和服务变更在 allow 下仍�
     { executable: 'reg', args: ['delete', 'HKCU\\Example'] },
     { executable: 'systemctl', args: ['--type', 'service', 'restart', 'example.service'] },
     { executable: 'sc', args: ['stop', 'example'] },
+    { executable: 'env', args: ['NODE_ENV=test', 'node', '-e', '1+1'] },
+    { executable: 'npx', args: ['eslint', 'src'] },
   ]
   for (const input of operations) {
     for (const policy of ['approval', 'allow'] as const) {

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { execute } from '../src/operations/executors'
-import { resolveSafe } from '../src/workspace/filesystem/path-safety'
+import { resolveContentPath } from '../src/workspace/filesystem/path-safety'
 
 let dir: string
 const ws = () => ({
@@ -28,7 +28,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 test('blocks path traversal', async () => {
-  await expect(resolveSafe(ws(), '../outside')).rejects.toThrow('HARD_DENY_PATH_SEGMENT')
+  await expect(resolveContentPath(ws(), '../outside')).rejects.toThrow('HARD_DENY_PATH_SEGMENT')
 })
 test('reads and hashes file', async () => {
   const r = await execute(ws(), {

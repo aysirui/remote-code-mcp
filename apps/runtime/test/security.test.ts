@@ -15,7 +15,13 @@ import { inspectDeleteTarget } from '../src/operations/file/tools/delete/snapsho
 import { gitCommit } from '../src/operations/git/tools/history/commit'
 import { gitAdd } from '../src/operations/git/tools/staging/add'
 import { gitStatus } from '../src/operations/git/tools/worktree/status'
-import { resolveSafe } from '../src/workspace/filesystem/path-safety'
+import {
+  assertWorkspaceRoot,
+  inspectWorkspacePath,
+  resolveContentPath,
+  resolveExistingPath,
+  resolveWriteTarget,
+} from '../src/workspace/filesystem/path-safety'
 
 let workspaceRoot: string
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -60,7 +66,7 @@ test('rejects directory traversal and absolute paths', async () => {
     '.npmrc',
     'nested/.env.production',
   ]) {
-    await expect(resolveSafe(ws(), requested)).rejects.toThrow()
+    await expect(resolveContentPath(ws(), requested)).rejects.toThrow()
   }
 })
 
@@ -69,7 +75,7 @@ test('rejects symlink pointing outside authorized directory', async () => {
   try {
     await writeFile(path.join(outside, 'secret.txt'), 'secret')
     await symlink(outside, path.join(workspaceRoot, 'link'), 'junction')
-    await expect(resolveSafe(ws(), 'link/secret.txt')).rejects.toThrow('HARD_DENY_SYMLINK')
+    await expect(resolveContentPath(ws(), 'link/secret.txt')).rejects.toThrow('HARD_DENY_SYMLINK')
     await expect(execute(ws(), rpc('file.read', { path: 'link/secret.txt' }))).rejects.toThrow()
   } finally {
     await rm(outside, { recursive: true, force: true })
@@ -221,7 +227,7 @@ test('目录内容在审批等待期间变化时，删除执行必须拒绝旧�
   await expect(
     deleteChecked(ws(true), 'approved', true, undefined, snapshot.fingerprint),
   ).rejects.toThrow('DELETE_TARGET_CHANGED_DURING_APPROVAL')
-  await expect(resolveSafe(ws(), 'approved')).resolves.toBe(batch)
+  await expect(resolveContentPath(ws(), 'approved')).resolves.toBe(batch)
 })
 
 test('递归删除工作区根目录始终被 Hard Deny 拒绝', async () => {
@@ -231,13 +237,13 @@ test('递归删除工作区根目录始终被 Hard Deny 拒绝', async () => {
 test('allow 策略下单文件与 20 项以内的小目录删除无需额外审批', async () => {
   const fileHash = sha('original')
   await deleteChecked(ws(true), 'README.md', false, fileHash)
-  await expect(resolveSafe(ws(), 'README.md')).rejects.toThrow()
+  await expect(resolveContentPath(ws(), 'README.md')).rejects.toThrow()
 
   const small = path.join(workspaceRoot, 'small-delete')
   await mkdir(small)
   await writeFile(path.join(small, 'one.txt'), 'one')
   await deleteChecked(ws(true), 'small-delete', true)
-  await expect(resolveSafe(ws(), 'small-delete')).rejects.toThrow()
+  await expect(resolveContentPath(ws(), 'small-delete')).rejects.toThrow()
 })
 
 test('审批快照拒绝同长度内容改写，即使恢复修改时间', async () => {
@@ -307,4 +313,44 @@ test('公开环境模板支持读取、修改、列表与搜索，真实配置�
   )
   expect(matches).toContain('PORT=3001')
   expect(matches).not.toContain('PORT=secret')
+})
+
+test('路径检查返回明确的存在状态，各操作自行决定是否允许缺失', async () => {
+  expect(await assertWorkspaceRoot(ws())).toBe(workspaceRoot)
+  expect(await inspectWorkspacePath(ws(), 'README.md')).toMatchObject({
+    path: path.join(workspaceRoot, 'README.md'),
+    parentExists: true,
+  })
+  expect((await inspectWorkspacePath(ws(), 'README.md')).stat?.isFile()).toBe(true)
+  const missing = await inspectWorkspacePath(ws(), 'new.txt')
+  expect(missing.stat).toBeUndefined()
+  expect(missing.parentExists).toBe(true)
+  const nested = await inspectWorkspacePath(ws(), 'missing/child.txt')
+  expect(nested.stat).toBeUndefined()
+  expect(nested.parentExists).toBe(false)
+  await expect(resolveExistingPath(ws(), 'new.txt')).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(resolveContentPath(ws(), 'new.txt')).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(resolveWriteTarget(ws(), 'new.txt')).resolves.toBe(missing.path)
+  await expect(resolveWriteTarget(ws(), 'missing/child.txt')).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+  await expect(inspectWorkspacePath(ws(), '.env/missing.txt')).rejects.toThrow(
+    'SENSITIVE_PATH_DENIED',
+  )
+  await expect(inspectWorkspacePath(ws(), 'README.md/child.txt')).rejects.toThrow('NOT_DIRECTORY')
+})
+
+test('不存在的链接后代仍不能被视为普通缺失路径', async () => {
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'rcm-missing-'))
+  try {
+    await symlink(outside, path.join(workspaceRoot, 'linked'), 'junction')
+    await expect(inspectWorkspacePath(ws(), 'linked/missing.txt')).rejects.toThrow(
+      'HARD_DENY_SYMLINK',
+    )
+    await expect(resolveWriteTarget(ws(), 'linked/missing.txt')).rejects.toThrow(
+      'HARD_DENY_SYMLINK',
+    )
+  } finally {
+    await rm(outside, { recursive: true, force: true })
+  }
 })

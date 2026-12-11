@@ -10,7 +10,7 @@ import { deniedWorkspacePolicies, WorkspacePoliciesSchema } from '@rcm/protocol'
 import { validateLocalCommand } from '../operations/command/core/registry'
 import { evaluateCommandRisk } from '../operations/command/risk'
 import type { WriteApprovalQueue } from '../requests/write-approvals'
-import { resolveSafe } from '../workspace/filesystem/path-safety'
+import { assertWorkspaceRoot } from '../workspace/filesystem/path-safety'
 import {
   activeServer,
   authorizeWorkspace,
@@ -61,7 +61,7 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
       const server = requireActiveServer(req.body.serverId)
       const root = await fs.realpath(String(req.body.root || ''))
       if (!(await fs.stat(root)).isDirectory()) throw Error('目录不存在')
-      await resolveSafe({ root }, '.')
+      await assertWorkspaceRoot({ root })
       if ([os.homedir(), path.parse(root).root].includes(root))
         throw Error('不能授权整个用户目录或磁盘根目录')
       let workspace = config.workspaces.find((item) =>

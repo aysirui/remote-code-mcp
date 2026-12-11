@@ -333,10 +333,10 @@ test('自定义 Runtime 数据目录按真实路径保护，不能通过重命�
     if (previous === undefined) delete process.env.RUNTIME_DATA_DIR
     else process.env.RUNTIME_DATA_DIR = previous
   }
-  await expect(safety.resolveSafe(workspace(), 'custom-runtime-data/config.json')).rejects.toThrow(
-    'HARD_DENY_RUNTIME_DATA',
-  )
-  await expect(safety.resolveSafe({ ...workspace(), root: custom }, '.')).rejects.toThrow(
+  await expect(
+    safety.resolveContentPath(workspace(), 'custom-runtime-data/config.json'),
+  ).rejects.toThrow('HARD_DENY_RUNTIME_DATA')
+  await expect(safety.resolveContentPath({ ...workspace(), root: custom }, '.')).rejects.toThrow(
     'HARD_DENY_RUNTIME_DATA',
   )
 })

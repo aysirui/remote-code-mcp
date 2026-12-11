@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
-import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
 import {
+  assertSafeHardlinks,
   assertSafeRelativePath,
+  inspectWorkspacePath,
   isSensitive,
-  resolveSafe,
 } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
@@ -82,28 +82,12 @@ export async function gitDiff(
     skippedFileCount++
     if (warnings.length < 100) warnings.push({ ...(sensitive ? {} : { path: file }), code })
   }
-  /** 删除文件可能连同父目录一起消失；向上核对最近存在的安全目录。 */
+  /** 工作树差异读取正文才检查硬链接；已删除路径不需要文件存在。 */
   async function validateCandidate(file: string) {
-    try {
-      const absolute = await resolveSafe(workspace, file)
-      if (!(await fs.lstat(absolute)).isFile()) throw Error('GIT_DIFF_NOT_REGULAR_FILE')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      let parent = path.posix.dirname(file)
-      for (;;) {
-        remaining()
-        try {
-          const absolute = await resolveSafe(workspace, parent)
-          if (!(await fs.lstat(absolute)).isDirectory())
-            throw Error('NOT_DIRECTORY', { cause: error })
-          return
-        } catch (parentError) {
-          if ((parentError as NodeJS.ErrnoException).code !== 'ENOENT' || parent === '.')
-            throw parentError
-          parent = path.posix.dirname(parent)
-        }
-      }
-    }
+    const item = await inspectWorkspacePath(workspace, file)
+    if (!item.stat) return
+    if (!item.stat.isFile()) throw Error('GIT_DIFF_NOT_REGULAR_FILE')
+    await assertSafeHardlinks(workspace, item.path, item.stat)
   }
   const safe: string[] = []
   for (const file of candidates) {

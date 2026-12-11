@@ -67,7 +67,6 @@ export const evaluateFilesystemRisk: CommandRiskRule = ({ program, args, lower }
       )
     )
       return risk('high', 'ACL_MUTATION', '可能修改或导出文件访问控制信息')
-    if (lower.length === 1 || lower.includes('/verify')) return normal
-    return risk('high', 'ACL_UNKNOWN_ACTION', '无法确定访问控制操作')
+    // 未匹配明确的 ACL 修改参数时按工作区策略执行。
   }
 }

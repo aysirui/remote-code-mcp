@@ -503,3 +503,43 @@ test('本地文件和外部 helper 由 Git 自身协议限制拒绝，不需要�
   }
   expect(session.root).toBe(root)
 })
+
+test('Git 暂存支持同时新增、修改及删除跟踪文件（包括已删除的父目录）', async () => {
+  await mkdir(path.join(root, 'obsolete'))
+  await put('obsolete/old.txt', 'old')
+  git('add', '--', 'obsolete/old.txt')
+  git('commit', '-m', 'Track obsolete file')
+  await rm(path.join(root, 'obsolete'), { recursive: true })
+  await put('README.md', 'updated')
+  await put('new.txt', 'new')
+  const paths = ['README.md', 'new.txt', 'obsolete/old.txt']
+  const approval = await operationApprovalContext(ws(), 'git.add', { paths }, settings)
+  expect(approval.preview).toContain('obsolete/old.txt（删除）')
+  await expect(call('git.add', { paths })).resolves.toMatchObject({
+    staged: expect.arrayContaining(paths),
+  })
+  const changes = git('diff', '--cached', '--name-status')
+  expect(changes).toContain('M\tREADME.md')
+  expect(changes).toContain('A\tnew.txt')
+  expect(changes).toContain('D\tobsolete/old.txt')
+  await expect(call('git.add', { paths: ['never-existed.txt'] })).rejects.toThrow('FILE_NOT_FOUND')
+})
+
+test('已删除文件审批指纹在文件恢复后失效，并拒绝将整个缺失目录当作单文件暂存', async () => {
+  await mkdir(path.join(root, 'obsolete'))
+  await put('obsolete/old.txt', 'original')
+  git('add', '--', 'obsolete/old.txt')
+  git('commit', '-m', 'Track obsolete file')
+  await rm(path.join(root, 'obsolete'), { recursive: true })
+  await expect(call('git.add', { paths: ['obsolete'] })).rejects.toThrow('FILE_NOT_FOUND')
+  const payload = { paths: ['obsolete/old.txt'] }
+  const approval = await operationApprovalContext(ws(), 'git.add', payload, settings)
+  await mkdir(path.join(root, 'obsolete'))
+  await put('obsolete/old.txt', 'restored')
+  await expect(
+    operationHandler('git.add').execute(ws(), payload, settings, {
+      expectedFingerprint: approval.fingerprint,
+    }),
+  ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
+  expect(git('diff', '--cached', '--name-only')).toBe('')
+})

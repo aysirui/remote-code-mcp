@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveContentPath, resolveExistingPath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationApprovalContext } from '../../operation'
 
@@ -11,12 +11,8 @@ export async function fileApprovalFingerprint(
   requested: string,
   metadataOnly = false,
 ) {
-  const target = await resolveSafe(
-    workspace,
-    requested,
-    false,
-    metadataOnly ? 'metadata' : 'content',
-  )
+  const resolvePath = metadataOnly ? resolveExistingPath : resolveContentPath
+  const target = await resolvePath(workspace, requested)
   const stat = await fs.lstat(target, { bigint: true })
   return createHash('sha256')
     .update(

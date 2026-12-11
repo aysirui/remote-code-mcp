@@ -3,7 +3,7 @@ import { Readable } from 'node:stream'
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs, type ToolOutput } from '@rcm/protocol'
 
 import { writeFileStream } from '../../../workspace/filesystem/io'
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveWriteTarget } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { type FileTransferContext, transferUrl } from '../core/transfer'
@@ -66,7 +66,7 @@ export const fileWriteOperation = {
     if (p.size !== undefined && p.size > settings.fileBinaryLimitBytes)
       throw Error('FILE_TOO_LARGE')
     if (p.encoding === 'stream' && !p.transfer) throw Error('INVALID_TOOL_ARGUMENTS')
-    await resolveSafe(w, p.path, true)
+    await resolveWriteTarget(w, p.path)
   },
   approval(_w, raw) {
     const p = ToolInputs['file.write'].parse(raw)

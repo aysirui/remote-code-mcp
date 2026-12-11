@@ -1,6 +1,8 @@
 import { commandPrefix } from '../normalize'
 import { type CommandRiskRule, normal, risk } from '../types'
 
+import { explicitChild } from './package-manager'
+
 /** systemctl 的已知带值前置选项，用于定位实际服务操作。 */
 const systemctlOptions = new Set([
   '-H',
@@ -38,7 +40,8 @@ const serviceMutations = new Set([
 ])
 
 /** 系统服务、磁盘、进程、Shell 及外部执行器风险规则。 */
-export const evaluateSystemRisk: CommandRiskRule = ({ program, args, lower }) => {
+export const evaluateSystemRisk: CommandRiskRule = (context) => {
+  const { program, args, lower } = context
   if (
     /^(?:mkfs(?:\..+)?|diskpart|format|fdisk|parted|shutdown|reboot|halt|poweroff|sudo|runas|dd)$/.test(
       program,
@@ -58,6 +61,9 @@ export const evaluateSystemRisk: CommandRiskRule = ({ program, args, lower }) =>
       '当前执行接口不支持直接 Shell，保留参数数组执行边界',
     )
 
+  // 透明包装器能够识别明确子命令时，由子命令的规则决定，不重复提升风险。
+  if (['env', 'busybox', 'nohup'].includes(program) && explicitChild(context)) return
+
   if (/^(?:kill|taskkill|xargs|env|busybox|wsl|ssh|nohup|timeout|nice|stdbuf)$/.test(program)) {
     const infoOnly =
       args.length === 1 &&
@@ -74,8 +80,41 @@ export const evaluateSystemRisk: CommandRiskRule = ({ program, args, lower }) =>
 
   if (program === 'reg' || program === 'sc') {
     const action = lower[program === 'sc' && lower[0]?.startsWith('\\\\') ? 1 : 0]
-    if (['query', 'queryex', 'qc', 'qdescription'].includes(action)) return normal
-    return risk('high', 'SYSTEM_CONFIG_MUTATION', '可能修改系统注册表或服务配置')
+    const mutations =
+      program === 'reg'
+        ? [
+            'add',
+            'delete',
+            'copy',
+            'restore',
+            'load',
+            'unload',
+            'import',
+            'export',
+            'save',
+            'flags',
+          ]
+        : [
+            'create',
+            'delete',
+            'config',
+            'description',
+            'failure',
+            'failureflag',
+            'start',
+            'stop',
+            'pause',
+            'continue',
+            'sdset',
+            'privs',
+            'sidtype',
+            'triggerinfo',
+            'interrogate',
+            'control',
+          ]
+    if (mutations.includes(action))
+      return risk('high', 'SYSTEM_CONFIG_MUTATION', '可能修改或导出系统注册表或服务配置')
+    return
   }
   if (program === 'systemctl' || program === 'service') {
     const action =
@@ -84,13 +123,7 @@ export const evaluateSystemRisk: CommandRiskRule = ({ program, args, lower }) =>
       return risk('critical', 'SYSTEM_POWER_ACTION', '禁止改变系统运行状态')
     if (serviceMutations.has(action))
       return risk('high', 'SERVICE_MUTATION', '可能改变系统服务状态或配置')
-    if (
-      ['status', 'show', 'list-units', 'list-unit-files', 'is-active', 'is-enabled'].includes(
-        action,
-      )
-    )
-      return normal
-    return risk('high', 'SERVICE_UNKNOWN_ACTION', '无法确定服务管理行为')
+    // 未命中服务变更或电源操作时不推断风险。
   }
 
   if (/^(?:mshta|rundll32|regsvr32|cscript|wscript|eval|exec)$/.test(program))

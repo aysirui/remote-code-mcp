@@ -38,7 +38,9 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await rm(workspaceRoot, { recursive: true, force: true })
+  // Windows 的 Git 子进程在输出超限被终止后可能短暂占用测试目录。
+  // 使用 Node 原生有限重试，仅清理测试夹具；持续占用仍视为测试失败。
+  await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 test('shared sensitive-name rules recognize secret file extensions regardless of case', () => {

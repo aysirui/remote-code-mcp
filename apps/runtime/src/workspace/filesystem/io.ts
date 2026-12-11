@@ -9,7 +9,7 @@ import { filetypemime } from 'magic-bytes.js'
 import { logger, summarizeError } from '../../logger'
 import type { LocalWorkspace } from '../state'
 
-import { assertSafeHardlinks, resolveSafe } from './path-safety'
+import { assertSafeHardlinks, resolveExistingPath, resolveWriteTarget } from './path-safety'
 
 /** 同一目标在本机 Runtime 内按顺序写入，避免并发请求通过同一个旧版本校验。 */
 const pendingWrites = new Map<string, Promise<void>>()
@@ -31,7 +31,7 @@ export async function* readFileChunks(
   relative: string,
   maxBytes: number,
 ): AsyncGenerator<Buffer> {
-  const filename = await resolveSafe(workspace, relative, false, 'metadata')
+  const filename = await resolveExistingPath(workspace, relative)
   const fd = await fs.open(
     filename,
     constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0),
@@ -41,7 +41,7 @@ export async function* readFileChunks(
     await assertSafeHardlinks(workspace, filename, before)
     if (!before.isFile()) throw Error('NOT_REGULAR_FILE')
     if (before.size > maxBytes) throw Error('FILE_TOO_LARGE')
-    const named = await fs.stat(await resolveSafe(workspace, relative, false, 'metadata'))
+    const named = await fs.stat(await resolveExistingPath(workspace, relative))
     if (named.dev !== before.dev || named.ino !== before.ino) throw Error('FILE_CHANGED')
 
     // Node 原生流负责分块读取与背压；仍检查字节上限及前后文件身份。
@@ -52,7 +52,7 @@ export async function* readFileChunks(
       yield chunk as Buffer
     }
     const after = await fd.stat()
-    const finalStat = await fs.lstat(await resolveSafe(workspace, relative, false, 'metadata'))
+    const finalStat = await fs.lstat(await resolveExistingPath(workspace, relative))
     await assertSafeHardlinks(workspace, filename, after)
     if (before.nlink !== after.nlink || after.nlink !== finalStat.nlink) throw Error('FILE_CHANGED')
     if (
@@ -125,7 +125,7 @@ export async function writeFileStream(
 ): Promise<string> {
   const { maxBytes, size, expectedSha256, signal, assertActive } = options
   if (size !== undefined && size > maxBytes) throw Error('FILE_TOO_LARGE')
-  const target = await resolveSafe(workspace, relative, true)
+  const target = await resolveWriteTarget(workspace, relative)
   const key =
     process.platform === 'win32' || process.platform === 'darwin'
       ? target.normalize('NFC').toLowerCase()
@@ -140,7 +140,7 @@ export async function writeFileStream(
   try {
     /** 再次解析路径并核对原始字节摘要，防止排队或写临时文件期间目标改变。 */
     async function assertVersion() {
-      await resolveSafe(workspace, relative, true)
+      await resolveWriteTarget(workspace, relative)
       let currentSha256: string | undefined
       try {
         if (expectedSha256 === undefined) await fs.lstat(target)

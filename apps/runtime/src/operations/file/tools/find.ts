@@ -4,7 +4,7 @@ import { Minimatch } from 'minimatch'
 
 import { type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveExistingPath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { filePathApproval } from '../approval/context'
@@ -16,7 +16,7 @@ async function findPaths(
   input: ReturnType<(typeof ToolInputs)['file.find']['parse']>,
   settings: RuntimeSettings,
 ) {
-  await resolveSafe(w, input.path, false, 'metadata')
+  await resolveExistingPath(w, input.path)
   const pattern = input.pattern.replace(/[[\]]/g, '\\$&')
   const matcher = new Minimatch(pattern, {
     nocase: !input.caseSensitive,
@@ -45,7 +45,7 @@ async function findPaths(
 
 export const fileFindOperation = {
   async validate(w, raw) {
-    await resolveSafe(w, ToolInputs['file.find'].parse(raw).path, false, 'metadata')
+    await resolveExistingPath(w, ToolInputs['file.find'].parse(raw).path)
   },
   approval(w, raw) {
     const p = ToolInputs['file.find'].parse(raw)

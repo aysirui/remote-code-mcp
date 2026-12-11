@@ -3,7 +3,10 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, resolveSafe } from '../../../workspace/filesystem/path-safety'
+import {
+  assertSafeRelativePath,
+  resolveContentPath,
+} from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { fileApprovalFingerprint } from '../approval/context'
@@ -20,7 +23,7 @@ export async function moveChecked(
   assertSafeRelativePath(from)
   assertSafeRelativePath(to)
   if (from === to) throw Error('INVALID_MOVE')
-  const source = await resolveSafe(w, from)
+  const source = await resolveContentPath(w, from)
   if (source === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const target = await safeDestination(w, to)
   if (target === source || target.startsWith(source + path.sep)) throw Error('INVALID_MOVE')
@@ -40,8 +43,8 @@ export const fileMoveOperation = {
     const p = ToolInputs['file.move'].parse(raw)
     assertSafeRelativePath(p.from)
     assertSafeRelativePath(p.to)
-    await resolveSafe(w, p.from)
-    await resolveSafe(w, p.to, true)
+    await resolveContentPath(w, p.from)
+    await safeDestination(w, p.to)
   },
   async approval(w, raw) {
     const p = ToolInputs['file.move'].parse(raw)

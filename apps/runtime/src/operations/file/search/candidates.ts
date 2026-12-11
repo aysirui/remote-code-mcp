@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import type { RuntimeSettings } from '@rcm/protocol'
 
-import { isSensitive, resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { inspectWorkspacePath, isSensitive } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 export interface SearchCandidate {
@@ -37,8 +37,13 @@ export class SearchScope {
     let target: string
     let stat: Stats
     try {
-      target = await resolveSafe(w, relative, false, 'metadata')
-      stat = await fs.lstat(target)
+      const item = await inspectWorkspacePath(w, relative)
+      if (!item.stat) {
+        this.skip()
+        return
+      }
+      target = item.path
+      stat = item.stat
     } catch (error) {
       if (error instanceof Error && error.message === 'HARD_DENY_WORKSPACE_ROOT_CHANGED')
         throw error

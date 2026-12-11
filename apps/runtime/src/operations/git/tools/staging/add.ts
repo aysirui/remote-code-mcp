@@ -1,28 +1,46 @@
 import { createHash } from 'node:crypto'
-import fs from 'node:fs/promises'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
 import { measureFile } from '../../../../workspace/filesystem/io'
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
+import {
+  assertSafeRelativePath,
+  inspectWorkspacePath,
+} from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
 import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
 
-/** 暂存前读取普通文件内容并计算 SHA-256，作为审批期间的资源指纹。 */
+/** 暂存普通文件内容或已删除的跟踪文件；审批指纹区分内容变更与删除。 */
 async function addSnapshot(workspace: LocalWorkspace, files: string[], settings: RuntimeSettings) {
   if (!Array.isArray(files) || files.length < 1 || files.length > settings.gitAddMaxFiles)
     throw Error('GIT_TOO_MANY_FILES')
   const root = await assertWorkspaceGitRoot(workspace)
   const seen = new Set<string>()
   let totalBytes = 0
-  const entries: Array<{ path: string; size: number; sha256: string }> = []
+  const entries: Array<
+    { path: string; size: number; sha256: string } | { path: string; deleted: true; index: string }
+  > = []
   for (const file of files) {
     assertSafeRelativePath(file)
     if (seen.has(file)) throw Error('DUPLICATE_GIT_ADD_PATH')
     seen.add(file)
-    const absolute = await resolveSafe(workspace, file)
-    const stat = await fs.lstat(absolute)
+    const { stat } = await inspectWorkspacePath(workspace, file)
+    if (!stat) {
+      // 工作树已明确缺失，只需查询索引是否仍跟踪该普通文件；不读取不存在的内容。
+      const { stdout } = await exec(
+        'git',
+        [...gitArgs, '--literal-pathspecs', 'ls-files', '--stage', '-z', '--', file],
+        { cwd: root, env: gitEnv(), timeout: settings.gitAddTimeoutMs, maxBuffer: 64 * 1024 },
+      )
+      const index = stdout.split('\0').filter(Boolean)
+      const match =
+        index.length === 1 &&
+        /^(100644|100755) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([\s\S]+)$/.exec(index[0])
+      if (!match || match[3] !== file) throw Error('FILE_NOT_FOUND')
+      entries.push({ path: file, deleted: true, index: index[0] })
+      continue
+    }
     if (!stat.isFile() || stat.isSymbolicLink()) throw Error('GIT_ADD_REGULAR_FILES_ONLY')
     if (stat.size > settings.gitAddFileLimitBytes) throw Error('GIT_ADD_FILE_TOO_LARGE')
     totalBytes += stat.size
@@ -47,13 +65,17 @@ export async function gitAddApproval(
   return {
     path: snapshot.entries.map((entry) => entry.path).join(', '),
     preview:
-      `暂存以下普通文件（单文件最大 ${settings.gitAddFileLimitBytes} 字节，总计最大 ${settings.gitAddTotalLimitBytes} 字节）：\n` +
-      snapshot.entries.map((entry) => entry.path + ' (' + entry.size + ' bytes)').join('\n'),
+      `暂存以下文件变更（单文件最大 ${settings.gitAddFileLimitBytes} 字节，总计最大 ${settings.gitAddTotalLimitBytes} 字节）：\n` +
+      snapshot.entries
+        .map((entry) =>
+          'deleted' in entry ? entry.path + '（删除）' : entry.path + ' (' + entry.size + ' bytes)',
+        )
+        .join('\n'),
     fingerprint: snapshot.fingerprint,
   }
 }
 
-/** 将指定的普通文件加入暂存区；不接受目录、路径通配符或 Git pathspec magic。 */
+/** 暂存指定普通文件的新增、修改和删除；不接受目录、通配符或调用方 pathspec magic。 */
 export async function gitAdd(
   workspace: LocalWorkspace,
   files: string[],
@@ -63,7 +85,7 @@ export async function gitAdd(
   const snapshot = await addSnapshot(workspace, files, settings)
   if (expectedFingerprint && snapshot.fingerprint !== expectedFingerprint)
     throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
-  // Windows 的命令行容量是平台硬限制，长路径时须分次暂存，避免仅按文件数判断。
+  // 避免超过 Windows 原生命令行容量；超限时由调用方分批暂存。
   if (
     process.platform === 'win32' &&
     files.reduce((total, file) => total + file.length * 2 + 4, 0) > 30_000
@@ -71,7 +93,13 @@ export async function gitAdd(
     throw Error('GIT_TOO_MANY_FILES')
   const { stdout, stderr } = await exec(
     'git',
-    [...gitArgs, 'add', '--', ...snapshot.entries.map((entry) => entry.path)],
+    [
+      ...gitArgs,
+      '--literal-pathspecs',
+      'add',
+      '--',
+      ...snapshot.entries.map((entry) => entry.path),
+    ],
     {
       cwd: snapshot.root,
       env: gitEnv(),
@@ -95,7 +123,7 @@ export const gitAddOperation = {
     const result = await gitAddApproval(workspace, paths, settings)
     return {
       ...result,
-      externalDetails: '路径：' + paths.join('、'),
+      externalDetails: result.preview,
       ...(paths.length === 1 && /^[A-Za-z0-9_./-]{1,45}$/.test(paths[0])
         ? { quickApprovalText: 'git add -- ' + paths[0] }
         : {}),

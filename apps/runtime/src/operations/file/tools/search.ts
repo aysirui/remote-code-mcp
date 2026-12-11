@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveContentPath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { fileApprovalFingerprint } from '../approval/context'
@@ -19,7 +19,7 @@ export async function searchChecked(
 
 export const fileSearchOperation = {
   async validate(w, raw) {
-    await resolveSafe(w, ToolInputs['file.search'].parse(raw).path)
+    await resolveContentPath(w, ToolInputs['file.search'].parse(raw).path)
   },
   async approval(w, raw) {
     const p = ToolInputs['file.search'].parse(raw)

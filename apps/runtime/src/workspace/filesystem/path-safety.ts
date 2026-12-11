@@ -251,57 +251,89 @@ export async function assertSafeHardlinks(
 }
 
 /**
- * 校验工作区内的相对路径及当前可见的符号链接。
- * 重要：该校验并非 OS 级沙箱；无法单独消除父目录被并发替换的竞态风险。
- * Runtime 仍应以最小操作系统权限运行。
+ * 校验授权根目录本身，不涉及文件存在状态、内容读取或具体操作策略。
+ * 授权保存的是规范化路径，根目录或其祖先被替换为链接时不得重新解释授权边界。
  */
-export async function resolveSafe(
-  w: Pick<LocalWorkspace, 'root'>,
-  requested: string,
-  mayCreate = false,
-  access: 'content' | 'metadata' = 'content',
-) {
-  assertSafeRelativePath(requested, true)
+export async function assertWorkspaceRoot(w: Pick<LocalWorkspace, 'root'>) {
   const root = await fs.realpath(w.root)
-  const normalizeRoot = (value: string) =>
-    process.platform === 'win32' ? value.toLowerCase() : value
-  // 授权时已保存规范化路径；祖先目录被替换为链接时不能重新解释授权边界。
-  if (normalizeRoot(root) !== normalizeRoot(path.resolve(w.root)))
+  const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
+  if (normalize(root) !== normalize(path.resolve(w.root)))
     throw Error('HARD_DENY_WORKSPACE_ROOT_CHANGED')
-  const rootStat = await fs.lstat(w.root)
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw Error('HARD_DENY_SYMLINK')
+  const stat = await fs.lstat(w.root)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error('HARD_DENY_SYMLINK')
   if (root.split(path.sep).some(isSensitive)) throw Error('SENSITIVE_PATH_DENIED')
-  const target = path.resolve(root, requested)
-  // 同一次解析只计算一次 Runtime 数据目录边界，避免逐路径重复 realpath。
-  await assertNotRuntimeData(root, target)
-  if (!inside(root, target)) throw Error('HARD_DENY_OUTSIDE_WORKSPACE')
+  await assertNotRuntimeData(root)
+  return root
+}
 
-  // 检查每一级现存路径组件，拒绝符号链接与非目录父级。
-  let current = root
+/**
+ * 检查路径边界与当前可见的路径组件，只获取元数据。
+ * 缺失路径是正常状态，不是安全异常。stat 缺失表示目标不存在，
+ * parentExists 表示直接父目录是否存在；missingError 保留原始 IO 错误供必须存在的操作记录本地日志。
+ * 由业务决定是否允许缺失、文件类型及硬链接。
+ * 该检查不是 OS 沙箱，无法消除外部进程并发替换路径的竞态。
+ */
+export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
+  assertSafeRelativePath(requested, true)
+  const root = await assertWorkspaceRoot(w)
+  const target = path.resolve(root, requested)
+  if (!inside(root, target)) throw Error('HARD_DENY_OUTSIDE_WORKSPACE')
   const parts = path.relative(root, target).split(path.sep).filter(Boolean)
+  let current = root
+  let stat: Stats | undefined = await fs.lstat(root)
+  let existingParts = 0
+  let missingError: NodeJS.ErrnoException | undefined
   for (const [index, part] of parts.entries()) {
-    current = path.join(current, part)
-    try {
-      const stat = await fs.lstat(current)
-      if (stat.isSymbolicLink()) throw Error('HARD_DENY_SYMLINK')
-      if (access === 'content' && stat.isFile()) await assertSafeHardlinks(w, current, stat)
-      if (index < parts.length - 1 && !stat.isDirectory()) throw Error('NOT_DIRECTORY')
-      if (index === parts.length - 1 && mayCreate && !stat.isFile()) throw Error('NOT_REGULAR_FILE')
-    } catch (error) {
-      if (
-        (error as NodeJS.ErrnoException).code === 'ENOENT' &&
-        mayCreate &&
-        index === parts.length - 1
-      )
-        break
-      throw error
+    const next = path.join(current, part)
+    const item = await fs.lstat(next).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+      missingError = error
+      return undefined
+    })
+    if (!item) {
+      stat = undefined
+      break
     }
+    if (item.isSymbolicLink()) throw Error('HARD_DENY_SYMLINK')
+    if (index < parts.length - 1 && !item.isDirectory()) throw Error('NOT_DIRECTORY')
+    current = next
+    stat = item
+    existingParts++
   }
-  const checked =
-    target === root ? root : await fs.realpath(mayCreate ? path.dirname(target) : target)
-  if (!inside(root, checked)) throw Error('HARD_DENY_SYMLINK_ESCAPE')
-  if (checked !== root && checked !== target) await assertNotRuntimeData(checked)
-  if (path.relative(root, checked).split(path.sep).some(isSensitive))
+  // 核对实际路径及缺失后缀，覆盖 Windows 路径别名和自定义 Runtime 数据目录。
+  const actual = await fs.realpath(current)
+  const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
+  if (!inside(normalize(root), normalize(actual))) throw Error('HARD_DENY_SYMLINK_ESCAPE')
+  const actualTarget = path.join(actual, ...parts.slice(existingParts))
+  if (path.relative(root, actualTarget).split(path.sep).some(isSensitive))
     throw Error('SENSITIVE_PATH_DENIED')
-  return target
+  await assertNotRuntimeData(target, actualTarget)
+  return { path: target, stat, parentExists: existingParts >= parts.length - 1, missingError }
+}
+
+/** 已存在的路径用于元数据、目录查询等；不读取正文，也不扫描硬链接。 */
+export async function resolveExistingPath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
+  const item = await inspectWorkspacePath(w, requested)
+  if (!item.stat) throw item.missingError ?? Error('FILE_NOT_FOUND')
+  return item.path
+}
+
+/** 内容访问增加硬链接关联校验；文件类型、大小及具体 IO 由调用方处理。 */
+export async function resolveContentPath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
+  const item = await inspectWorkspacePath(w, requested)
+  if (!item.stat) throw item.missingError ?? Error('FILE_NOT_FOUND')
+  await assertSafeHardlinks(w, item.path, item.stat)
+  return item.path
+}
+
+/** 文件写入允许末端缺失，但必须存在父目录，且不能覆盖目录、链接或特殊文件。 */
+export async function resolveWriteTarget(w: Pick<LocalWorkspace, 'root'>, requested: string) {
+  assertSafeRelativePath(requested)
+  const item = await inspectWorkspacePath(w, requested)
+  if (!item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
+  if (item.stat) {
+    if (!item.stat.isFile()) throw Error('NOT_REGULAR_FILE')
+    await assertSafeHardlinks(w, item.path, item.stat)
+  }
+  return item.path
 }

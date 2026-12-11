@@ -18,7 +18,7 @@ import {
   readFileBytes,
   readFileChunks,
 } from '../../../workspace/filesystem/io'
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveContentPath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { filePathApproval } from '../approval/context'
@@ -153,7 +153,7 @@ export const fileReadOperation = {
   async validate(w, raw) {
     const p = ToolInputs['file.read'].parse(raw)
     if (p.encoding !== 'utf8' && !p.transfer) throw Error('INVALID_TOOL_ARGUMENTS')
-    await resolveSafe(w, p.path)
+    await resolveContentPath(w, p.path)
   },
   approval(w, raw) {
     const p = ToolInputs['file.read'].parse(raw)

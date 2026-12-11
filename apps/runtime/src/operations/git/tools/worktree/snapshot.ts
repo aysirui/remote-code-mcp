@@ -2,7 +2,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { measureFile } from '../../../../workspace/filesystem/io'
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
+import {
+  assertSafeRelativePath,
+  inspectWorkspacePath,
+} from '../../../../workspace/filesystem/path-safety'
 import { regularMode } from '../../core/pathspec'
 import { digest, exists, type GitSession, objectId, splitNul } from '../../core/session'
 
@@ -26,25 +29,11 @@ export async function indexFingerprint(session: GitSession) {
 
 /** Git 工作树写入比元数据查询严格：不能修改任何链接，也不能覆盖未跟踪路径。 */
 async function inspectPath(session: GitSession, file: string, tracked: boolean) {
-  assertSafeRelativePath(file)
-  const filename = path.join(session.root, file)
-  let candidate = file
-  for (;;) {
-    try {
-      const target = await resolveSafe(session.workspace, candidate, false, 'metadata')
-      const stat = await fs.lstat(target)
-      if (candidate !== file) {
-        if (!stat.isDirectory()) throw Error('GIT_UNSAFE_TREE')
-        return undefined
-      }
-      if (!tracked || !stat.isFile() || stat.isSymbolicLink() || stat.nlink > 1)
-        throw Error('GIT_UNSAFE_TREE')
-      return { filename, size: stat.size }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || candidate === '.') throw error
-      candidate = path.posix.dirname(candidate)
-    }
-  }
+  const { path: filename, stat } = await inspectWorkspacePath(session.workspace, file)
+  if (!stat) return undefined
+  // 修改工作树不能覆盖未跟踪文件或任何硬链接。
+  if (!tracked || !stat.isFile() || stat.nlink > 1) throw Error('GIT_UNSAFE_TREE')
+  return { filename, size: stat.size }
 }
 
 export async function worktreeSnapshot(

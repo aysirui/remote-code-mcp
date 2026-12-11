@@ -2,7 +2,10 @@ import fs from 'node:fs/promises'
 
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, resolveSafe } from '../../../workspace/filesystem/path-safety'
+import {
+  assertSafeRelativePath,
+  inspectWorkspacePath,
+} from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { safeDestination } from '../core/mutation-path'
@@ -20,13 +23,11 @@ export async function mkdirChecked(w: LocalWorkspace, requested: string, recursi
   let created = false
   for (const part of parts) {
     relative = relative ? relative + '/' + part : part
-    const target = await safeDestination(w, relative)
-    try {
-      const st = await fs.lstat(target)
-      if (st.isSymbolicLink() || !st.isDirectory()) throw Error('NOT_DIRECTORY')
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
-      await fs.mkdir(target)
+    const item = await inspectWorkspacePath(w, relative)
+    if (item.stat) {
+      if (!item.stat.isDirectory()) throw Error('NOT_DIRECTORY')
+    } else {
+      await fs.mkdir(item.path)
       created = true
     }
   }
@@ -37,22 +38,9 @@ export const fileMkdirOperation = {
   async validate(w, raw) {
     const p = ToolInputs['file.mkdir'].parse(raw)
     assertSafeRelativePath(p.path)
-    const parts = p.path.split('/')
-    if (!p.recursive) {
-      await resolveSafe(w, parts.slice(0, -1).join('/') || '.')
-      return
-    }
-    // 递归创建只允许从最近一个真实存在且已验证的父目录向下创建。
-    for (let length = parts.length - 1; length >= 0; length--) {
-      const parent = parts.slice(0, length).join('/') || '.'
-      try {
-        await resolveSafe(w, parent)
-        return
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
-    }
-    throw Error('HARD_DENY_INVALID_PARENT')
+    const item = await inspectWorkspacePath(w, p.path)
+    if (!p.recursive && !item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
+    if (item.stat && !item.stat.isDirectory()) throw Error('NOT_DIRECTORY')
   },
   approval(_w, raw) {
     const p = ToolInputs['file.mkdir'].parse(raw)

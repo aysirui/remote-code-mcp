@@ -50,15 +50,26 @@ export function explicitChild({ program, args }: CommandRiskContext): string[] |
 
 /** 只对明确的外部执行、发布和配置变更强制审批；安装依赖按用户授权处理。 */
 export const evaluatePackageManagerRisk: CommandRiskRule = ({ program, args }) => {
-  if (program === 'npx' || program === 'bunx')
-    return risk('high', 'PACKAGE_EXTERNAL_INSTALL', '外部执行器可能下载并执行软件包')
+  if (program === 'npx' || program === 'bunx') {
+    // 明确禁止下载的执行请求不因使用包装器而额外审批。
+    const prefix = commandPrefix(args, valueOptions).options
+    if (
+      !prefix.some((arg) => arg === '--no-install' || (program === 'npx' && arg === '--no')) &&
+      !prefix.includes('--help') &&
+      !prefix.includes('--version')
+    )
+      return risk('high', 'PACKAGE_EXTERNAL_INSTALL', '外部执行器可能下载并执行软件包')
+    return
+  }
   if (!managers.has(program)) return
   const [action, ...rest] = operands(program, args)
   if (['publish', 'unpublish', 'deprecate'].includes(action))
     return risk('high', 'PACKAGE_PUBLICATION', '将修改远程软件包或发布状态')
   if (
     action === 'config' &&
-    !['get', 'list', 'ls'].includes(commandPrefix(rest, valueOptions).operands[0])
+    ['set', 'delete', 'unset', 'edit', 'add', 'remove'].includes(
+      commandPrefix(rest, valueOptions).operands[0],
+    )
   )
     return risk('high', 'PACKAGE_CONFIG_MUTATION', '可能修改包管理器配置')
   if (

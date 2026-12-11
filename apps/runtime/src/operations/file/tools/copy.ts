@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import { type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
 import { measureFile } from '../../../workspace/filesystem/io'
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { resolveContentPath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { fileApprovalFingerprint } from '../approval/context'
@@ -13,7 +13,7 @@ import { safeDestination } from '../core/mutation-path'
 
 /** 复制仅支持已授权普通文件，不覆盖目标。 */
 async function copyPaths(w: LocalWorkspace, from: string, to: string, settings: RuntimeSettings) {
-  const source = await resolveSafe(w, from)
+  const source = await resolveContentPath(w, from)
   const stat = await fs.lstat(source)
   if (!stat.isFile()) throw Error('NOT_REGULAR_FILE')
   if (stat.size > settings.fileBinaryLimitBytes) throw Error('FILE_TOO_LARGE')

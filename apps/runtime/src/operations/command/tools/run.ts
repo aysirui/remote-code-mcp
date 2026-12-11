@@ -14,7 +14,7 @@ import {
 } from '@rcm/protocol'
 
 import { logger, summarizeError } from '../../../logger'
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import { assertWorkspaceRoot } from '../../../workspace/filesystem/path-safety'
 import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { commandDecision, commandFingerprint, commandRequiresApproval } from '../approval/policy'
@@ -52,7 +52,7 @@ export async function runCheckedCommand(
 ) {
   if (!w.enabled) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
-  const root = await resolveSafe(w, '.')
+  const root = await assertWorkspaceRoot(w)
   const decision = commandDecision(w, input)
   const { command: selected, requiresApproval, source, target } = decision
   const cwd = root
@@ -156,7 +156,7 @@ export const commandRunOperation = {
   },
   async requiresApproval(w, raw) {
     if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
-    await resolveSafe(w, '.')
+    await assertWorkspaceRoot(w)
     return commandRequiresApproval(w, raw)
   },
   approval(w, raw) {

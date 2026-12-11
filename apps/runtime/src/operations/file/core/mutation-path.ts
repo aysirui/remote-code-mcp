@@ -4,25 +4,17 @@ import path from 'node:path'
 import {
   assertNotRuntimeData,
   assertSafeRelativePath,
+  inspectWorkspacePath,
   isSensitive,
-  resolveSafe,
 } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
-/**
- * 验证新建/移动目标。与 resolveSafe 的区别是允许末端尚不存在或为目录，
- * 但父目录必须存在且所有已存在路径段不得是符号链接。
- */
+/** 新建或移动允许目标缺失或为目录，但要求直接父目录存在。 */
 export async function safeDestination(w: LocalWorkspace, requested: string) {
   assertSafeRelativePath(requested)
-  const parts = requested.split('/')
-  const parent = parts.slice(0, -1).join('/') || '.'
-  const parentPath = await resolveSafe(w, parent)
-  if (!(await fs.lstat(parentPath)).isDirectory()) throw Error('NOT_DIRECTORY')
-  const target = path.join(parentPath, parts[parts.length - 1])
-  await assertNotRuntimeData(target)
-  // 父目录已通过授权解析，末段已校验为单一安全名称，无须再次解析工作区根目录。
-  return target
+  const item = await inspectWorkspacePath(w, requested)
+  if (!item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
+  return item.path
 }
 
 /** 拒绝破坏性操作处理链接、敏感路径、以及超大目录树。 */

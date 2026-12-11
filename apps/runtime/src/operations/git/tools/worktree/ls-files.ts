@@ -1,8 +1,9 @@
-import path from 'node:path'
-
 import { ToolInputs } from '@rcm/protocol'
 
-import { assertSafeRelativePath, resolveSafe } from '../../../../workspace/filesystem/path-safety'
+import {
+  assertSafeRelativePath,
+  inspectWorkspacePath,
+} from '../../../../workspace/filesystem/path-safety'
 import { safePath } from '../../core/pathspec'
 import { bounded } from '../../core/result'
 import type { GitSession } from '../../core/session'
@@ -51,17 +52,8 @@ export async function gitLsFiles(session: GitSession, raw: unknown) {
       continue
     }
     try {
-      // 列表只查询元数据；删除的文件验证最近存在的父目录。
-      let candidate = file
-      for (;;) {
-        try {
-          await resolveSafe(session.workspace, candidate, false, 'metadata')
-          break
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || candidate === '.') throw error
-          candidate = path.posix.dirname(candidate)
-        }
-      }
+      // 列表只读取 Git 元数据，缺失文件不影响索引记录的展示。
+      await inspectWorkspacePath(session.workspace, file)
       files.push(file)
     } catch (error) {
       if ((error as Error).message === 'HARD_DENY_WORKSPACE_ROOT_CHANGED') throw error

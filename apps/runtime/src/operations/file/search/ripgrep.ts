@@ -5,7 +5,11 @@ import { promisify } from 'node:util'
 import type { RuntimeSettings } from '@rcm/protocol'
 
 import { decodeUtf8, readFileBytes } from '../../../workspace/filesystem/io'
-import { assertSafeHardlinks, resolveSafe } from '../../../workspace/filesystem/path-safety'
+import {
+  assertSafeHardlinks,
+  assertWorkspaceRoot,
+  resolveContentPath,
+} from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 import { type SearchCandidate, SearchScope } from './candidates'
@@ -91,8 +95,8 @@ export async function searchWithRipgrep(
   settings: RuntimeSettings,
   deadline = Date.now() + 60_000,
 ) {
-  const root = await resolveSafe(w, '.', false, 'metadata')
-  await resolveSafe(w, relative)
+  const root = await assertWorkspaceRoot(w)
+  await resolveContentPath(w, relative)
   const scope = new SearchScope(settings)
   const matches: { path: string; line: number; text: string }[] = []
   let batch: SearchCandidate[] = []

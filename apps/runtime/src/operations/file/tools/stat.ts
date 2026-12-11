@@ -1,8 +1,9 @@
-import fs from 'node:fs/promises'
-
 import { ToolInputs, type ToolOutput } from '@rcm/protocol'
 
-import { resolveSafe } from '../../../workspace/filesystem/path-safety'
+import {
+  inspectWorkspacePath,
+  resolveExistingPath,
+} from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { filePathApproval } from '../approval/context'
@@ -12,7 +13,8 @@ export async function statWorkspaceFile(
   w: LocalWorkspace,
   relative: string,
 ): Promise<ToolOutput<'file.stat'>> {
-  const stat = await fs.lstat(await resolveSafe(w, relative, false, 'metadata'))
+  const { stat, missingError } = await inspectWorkspacePath(w, relative)
+  if (!stat) throw missingError ?? Error('FILE_NOT_FOUND')
   if (stat.isDirectory()) return { path: relative, type: 'directory' }
   if (!stat.isFile()) throw Error('NOT_REGULAR_FILE')
   return { path: relative, type: 'file', size: stat.size }
@@ -21,7 +23,7 @@ export async function statWorkspaceFile(
 export const fileStatOperation = {
   async validate(w, raw) {
     const { path } = ToolInputs['file.stat'].parse(raw)
-    await resolveSafe(w, path, false, 'metadata')
+    await resolveExistingPath(w, path)
   },
   approval(w, raw) {
     const { path } = ToolInputs['file.stat'].parse(raw)

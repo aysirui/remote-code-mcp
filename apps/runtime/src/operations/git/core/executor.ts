@@ -12,8 +12,9 @@ export const exec = promisify(execFile)
 const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null'
 
 /**
- * 固定 Git 配置：禁用外部 diff、fsmonitor、hooks 和签名。
- * 所有 Git 工具只调用内置子命令，不接受任意参数或 Shell。
+ * 保留影响工具结果、工作区范围及自动执行的必要约束。
+ * 不覆盖用户的身份、认证、SSH、代理、TLS、签名之外的普通开发配置。
+ * hooks 可能执行工作区内被修改的脚本，因此 RCM 的专用 Git 工具不触发 hooks。
  */
 export const gitArgs = [
   '--no-optional-locks',
@@ -25,19 +26,15 @@ export const gitArgs = [
   '-c',
   'diff.trustExitCode=false',
   '-c',
+  'diff.submodule=short',
+  '-c',
   'core.hooksPath=' + nullDevice,
   '-c',
   'commit.gpgSign=false',
   '-c',
+  'tag.gpgSign=false',
+  '-c',
   'log.showSignature=false',
-  '-c',
-  'diff.submodule=short',
-  '-c',
-  'core.attributesFile=' + nullDevice,
-  '-c',
-  'core.excludesFile=' + nullDevice,
-  '-c',
-  'core.untrackedCache=false',
   '-c',
   'color.ui=false',
   '-c',
@@ -57,41 +54,41 @@ export const gitArgs = [
   '-c',
   'rerere.enabled=false',
   '-c',
-  'tag.gpgSign=false',
-  '-c',
   'gc.auto=0',
   '-c',
   'maintenance.auto=false',
-  '-c',
-  'protocol.allow=never',
-  '-c',
-  'protocol.https.allow=always',
-  '-c',
-  'http.followRedirects=false',
-  '-c',
-  'http.sslVerify=true',
-  '-c',
-  'credential.helper=',
 ]
-export const gitEnv = () => ({
-  PATH: process.env.PATH,
-  Path: process.env.Path,
-  SystemRoot: process.env.SystemRoot,
-  TEMP: process.env.TEMP,
-  TMP: process.env.TMP,
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: nullDevice,
-  GIT_OPTIONAL_LOCKS: '0',
-  GIT_PAGER: 'cat',
-  LC_ALL: 'C',
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_ATTR_NOSYSTEM: '1',
-  GIT_NO_REPLACE_OBJECTS: '1',
-  GIT_NO_LAZY_FETCH: '1',
-  GIT_EDITOR: 'false',
-  GIT_SEQUENCE_EDITOR: 'false',
-  GIT_MERGE_AUTOEDIT: 'no',
-})
+
+/**
+ * 使用 Runtime 账号已有的开发环境，由 Git 处理 SSH、HTTPS 认证与用户配置。
+ * 清除会改变实际仓库、索引、对象目录或注入额外 Git 参数的环境变量。
+ * 允许标准网络传输，禁止 file、ext 及任意自定义 remote helper；不自行解析 SSH。
+ */
+export function gitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (
+      /^GIT_/i.test(key) &&
+      !/^GIT_(?:SSH(?:_COMMAND|_VARIANT)?|ASKPASS|CONFIG_GLOBAL|CONFIG_SYSTEM|CONFIG_NOSYSTEM|SSL_CAINFO|SSL_CAPATH)$/i.test(
+        key,
+      )
+    )
+      delete env[key]
+  }
+  return {
+    ...env,
+    GIT_ALLOW_PROTOCOL: 'https:ssh:http:git',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_PAGER: 'cat',
+    LC_ALL: 'C',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_EDITOR: 'false',
+    GIT_SEQUENCE_EDITOR: 'false',
+    GIT_MERGE_AUTOEDIT: 'no',
+  }
+}
 
 const inside = (root: string, item: string) => item === root || item.startsWith(root + path.sep)
 

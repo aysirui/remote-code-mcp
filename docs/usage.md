@@ -174,7 +174,7 @@ Git 操作独立于通用命令工具。`command_run` 不接受 Git 可执行程
 | 本地修改   | `git_add`、`git_commit`、`git_branch_create`、`git_branch_delete`、`git_switch`、`git_restore`、`git_tag_create`、`git_tag_delete` | 不强制删除未合并分支；切换要求干净工作树；恢复默认仅取消暂存 |
 | 储藏       | `git_stash_push`、`git_stash_apply`、`git_stash_pop`、`git_stash_drop`                                                             | 仅跟踪文件；应用要求干净工作树，不接受含未跟踪文件的储藏     |
 | 集成       | `git_merge`、`git_cherry_pick`、`git_revert`                                                                                       | 仅快进合并、单个非合并提交拣选或撤销；冲突需要本机处理       |
-| 远程同步   | `git_fetch`、`git_pull`、`git_push`                                                                                                | 已配置的 HTTPS 远程与指定分支；pull 仅快进，push 禁止强推    |
+| 远程同步   | `git_fetch`、`git_pull`、`git_push`                                                                                                | 已配置的网络远程与指定分支；pull 仅快进，push 禁止强推       |
 
 查询图标资源示例（`git_ls_files`）：
 
@@ -186,7 +186,7 @@ Git 操作独立于通用命令工具。`command_run` 不接受 Git 可执行程
 }
 ```
 
-列表与内容查询返回结构化结果，`complete: false` 表示有安全排除或截断，不应将返回内容视为全部结果。`git_show` 对合并提交按第一父提交生成差异；`git_grep` 和 `git_blame` 默认读取 HEAD 中的内容，而非未提交修改。远程同步不接收 URL 或凭据，不加载全局/系统配置、凭据助手和外部执行器；需要认证的 HTTPS 远程可能无法使用，应由本机用户处理。远程推送审批前检查可达历史路径，但无法保证普通文件正文不含秘密，须确认内容及目的地。Git 工具拒绝外置 Git 元数据、未审核的仓库配置、危险路径；涉及工作树修改时检查普通文件与快照，受现有 Git 文件数、体积、超时和输出上限约束。Git 读取和修改权限不会因通用命令权限而改变。不提供强制切换、硬重置、清理、强推或全局配置修改。
+列表与内容查询返回结构化结果，`complete: false` 表示有安全排除或截断，不应将返回内容视为全部结果。`git_show` 对合并提交按第一父提交生成差异；`git_grep` 和 `git_blame` 默认读取 HEAD 中的内容，而非未提交修改。远程同步仅接受已配置的远程名称和分支，不接受调用方传入 URL 或凭据。由 Git 原生解析有效地址、pushurl 和 URL 重写；使用 Runtime 账号已有的 Git 全局/系统配置、SSH 配置、agent、HTTPS 凭据助手和代理，保留 Git 非交互式终端策略。允许 HTTPS、SSH、HTTP、Git 网络传输（HTTP/Git 明文传输请谨慎使用），由 Git 拒绝 file、本地路径及任意外部 remote helper。远程同步始终审批，审批绑定实际有效地址和指定提交或引用，不允许多目标推送或强推。推送已存在的 Git 历史不再逐文件扫描拦截；请核对完整可达历史与目的地，不包含不应公开的内容。普通仓库配置默认允许，仅拦截可能改变仓库边界、引入未经检查的 include 或执行仓库指定程序的配置。专用工具仍禁用 hooks、fsmonitor、签名等会产生额外执行或交互的能力；正常本机 Git/SSH 用户配置由用户负责，可能运行外部程序，不属于 OS 沙箱隔离范围。Git 工具拒绝外置 Git 元数据、明确危险的仓库配置、危险路径；涉及工作树修改时检查普通文件与快照，受现有 Git 文件数、体积、超时和输出上限约束。Git 读取和修改权限不会因通用命令权限而改变。不提供强制切换、硬重置、清理、强推或全局配置修改。
 
 ### 命令授权与执行边界
 

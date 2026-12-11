@@ -19,7 +19,7 @@ export async function exists(filename: string) {
     return undefined
   }
 }
-/** Git 会话仅处理独立普通仓库，禁止外置元数据、替换对象及未经审查的本地配置。 */
+/** Git 会话仅处理独立普通仓库，禁止外置元数据、替换对象及明确危险的仓库配置。 */
 export async function openGitSession(
   workspace: LocalWorkspace,
   settings: RuntimeSettings,
@@ -44,6 +44,7 @@ export class GitSession {
     if (ms <= 0) throw Error('GIT_READ_TIMEOUT')
     return ms
   }
+  /** 使用同一本机 Git 环境执行固定参数，保留超时、输出上限和配置复核。 */
   async run(args: string[], maxBuffer = 4 * 1024 * 1024, acceptExitOne = false) {
     if (digest(await fs.readFile(path.join(this.metadata, 'config'))) !== this.configHash)
       throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')

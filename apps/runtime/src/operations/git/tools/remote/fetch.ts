@@ -12,7 +12,7 @@ export async function planFetch(context: MutationContext, raw: unknown) {
   return plan(
     remote + '/' + branch,
     '远程：' +
-      target.url +
+      target.display +
       '\n分支：' +
       branch +
       '\n只获取指定分支并更新远程跟踪引用，不修改工作树。',

@@ -25,9 +25,13 @@ export function displayConfigKey(key: string) {
   return [safe(parts[0]), ...(parts.length > 2 ? ['*'] : []), safe(parts.at(-1)!)].join('.')
 }
 
-/** 仅允许已审查的普通配置和执行器确实覆盖的配置；未知执行能力继续默认拒绝。 */
+/**
+ * 默认允许普通 Git 配置，只拒绝会改变工作区边界、加载未检查的仓库配置或
+ * 让专用 Git 工具间接执行仓库指定程序的选项。用户级 Git/SSH 配置由本机用户管理。
+ * hooks、fsmonitor、签名等已由执行器固定覆盖，无需重复拒绝。
+ */
 export function safeConfigKey(key: string) {
-  return /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|symlinks|autocrlf|longpaths|safecrlf|precomposeunicode|quotepath|editor|eol|hookspath|fsmonitor|attributesfile|excludesfile|untrackedcache)|user\.(?:name|email|signingkey)|remote\.[\w.-]+\.(?:url|fetch|pushurl|tagopt)|branch\..+\.(?:remote|merge|description|vscode-merge-base|rebase)|extensions\.objectformat|(?:commit|tag)\.gpgsign|pull\.(?:rebase|ff)|push\.(?:default|autosetupremote)|fetch\.prune|init\.defaultbranch|gui\.wmstate|color\.(?:ui|branch|diff|status)|diff\.(?:algorithm|external|trustexitcode)|merge\.conflictstyle)$/i.test(
+  return !/^(?:include\.path|includeif\..+\.path|core\.(?:worktree|sshcommand|gitproxy)|extensions\.(?:worktreeconfig|partialclone)|filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:command|textconv)|merge\..+\.driver|credential(?:\..+)?\.helper|remote\..+\.(?:uploadpack|receivepack|vcs|promisor))$/i.test(
     key,
   )
 }
@@ -65,8 +69,8 @@ export async function validateGitConfiguration(root: string, env: NodeJS.Process
     const filters = blocked.some((key) => /^filter\./i.test(key))
     const options = [...new Set(blocked.map(displayConfigKey))]
     const reason = filters
-      ? '仓库配置包含可能执行外部程序的过滤器或其他未经审查的配置'
-      : '仓库存在未经过安全审查或可能引入外部执行的配置'
+      ? '仓库配置包含可能执行外部程序的过滤器'
+      : '仓库配置可能改变授权边界或引入外部执行'
     throw new GitSafetyError(
       filters ? 'GIT_FILTERS_NOT_ALLOWED' : 'GIT_UNSAFE_CONFIGURATION',
       reason + (options.length > 12 ? `（共 ${options.length} 项，展示前 12 项）` : ''),

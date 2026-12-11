@@ -16,7 +16,7 @@ export async function planPull(context: MutationContext, raw: unknown) {
   return plan(
     remote + '/' + targetBranch,
     '远程：' +
-      target.url +
+      target.display +
       '\n分支：' +
       targetBranch +
       '\n先获取远端分支，再校验安全路径并仅快进合并；失败时获取的远程引用可能已更新。',

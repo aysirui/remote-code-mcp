@@ -13,6 +13,9 @@ import {
 
 import { operationApprovalContext, operationHandler } from '../src/operations/dispatch'
 import { execute } from '../src/operations/executors'
+import * as gitExecutor from '../src/operations/git/core/executor'
+import { GitSession, openGitSession } from '../src/operations/git/core/session'
+import { displayRemoteAddress } from '../src/operations/git/tools/remote/target'
 import { requiresApproval } from '../src/requests/approval-policy'
 
 jest.setTimeout(60000)
@@ -201,32 +204,23 @@ test('cherry-pick 和 revert 对干净工作树执行单提交操作', async () 
   expect(await readFile(path.join(root, 'README.md'), 'utf8')).toContain('ordinary needle')
 })
 
-test('远程清单不泄露凭据；拒绝非 HTTPS 地址及敏感历史，网络操作不实际发起', async () => {
+test('远程清单和审批不泄露 URL 凭据；已有历史由用户审批确认而不是扫描拦截', async () => {
   git('remote', 'add', 'origin', 'https://user:CANARY@example.invalid/private/repo.git')
-  const result = await call('git.remote_list')
-  expect(result).toMatchObject({ remotes: [{ name: 'origin', url: 'https://example.invalid/…' }] })
-  expect(JSON.stringify(result)).not.toContain('CANARY')
-  await expect(
-    operationApprovalContext(ws(), 'git.fetch', { branch: 'main' }, settings),
-  ).rejects.toThrow('GIT_UNSUPPORTED_REMOTE')
-  git('remote', 'set-url', 'origin', 'https://example.invalid/repo.git')
-  await expect(
-    operationApprovalContext(ws(), 'git.fetch', { branch: 'main' }, settings),
-  ).resolves.toHaveProperty('fingerprint')
-  await expect(
-    operationApprovalContext(ws(), 'git.pull', { branch: 'main' }, settings),
-  ).resolves.toHaveProperty('fingerprint')
-  await expect(
-    operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings),
-  ).resolves.toHaveProperty('fingerprint')
+  expect(await call('git.remote_list')).toMatchObject({
+    remotes: [{ name: 'origin', url: 'https://example.invalid/…' }],
+  })
+  const approval = await operationApprovalContext(ws(), 'git.fetch', { branch: 'main' }, settings)
+  expect(approval.preview).toContain('https://example.invalid/private/repo.git')
+  expect(JSON.stringify(approval)).not.toContain('CANARY')
   await put('.env', 'SECRET_CANARY')
   git('add', '-f', '.env')
   git('commit', '-m', 'Secret fixture')
   git('rm', '.env')
   git('commit', '-m', 'Remove secret fixture')
-  await expect(
-    operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings),
-  ).rejects.toThrow()
+  const push = await operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings)
+  expect(push.preview).toContain('完整历史')
+  expect(push.preview).toContain(git('rev-parse', 'HEAD'))
+  expect(JSON.stringify(push)).not.toContain('SECRET_CANARY')
 })
 
 test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工具审批独立于通用命令', async () => {
@@ -309,6 +303,9 @@ test('统一 Git 配置校验允许已隔离的 hooks 和普通配置，诊断�
   git('config', 'core.fsmonitor', 'DO_NOT_EXECUTE')
   git('config', 'push.autoSetupRemote', 'true')
   git('config', 'color.ui', 'auto')
+  git('config', 'custom.developerSetting', 'ordinary')
+  git('config', 'http.proxy', 'http://127.0.0.1:12345')
+  git('config', 'filter.example.required', 'false')
   await expect(call('git.status')).resolves.toEqual(expect.any(String))
   await expect(call('git.rev_parse')).resolves.toMatchObject({ hash: git('rev-parse', 'HEAD') })
   git('config', 'include.path', 'PRIVATE_CONFIG_CANARY')
@@ -322,6 +319,9 @@ test('统一 Git 配置校验允许已隔离的 hooks 和普通配置，诊断�
     entries: expect.arrayContaining([
       { key: 'include.path', status: 'blocked' },
       { key: 'core.hookspath', status: 'allowed' },
+      { key: 'custom.developersetting', status: 'allowed' },
+      { key: 'http.proxy', status: 'allowed' },
+      { key: 'filter.*.required', status: 'allowed' },
     ]),
     blockedCount: 1,
   })
@@ -332,4 +332,174 @@ test('统一 Git 配置校验允许已隔离的 hooks 和普通配置，诊断�
       request('git.config_list', {}),
     ),
   ).rejects.toThrow('POLICY_DENIED')
+})
+
+test.each([
+  ['git@example.invalid:owner/project.git', 'ssh://example.invalid/…'],
+  ['ssh://git@example.invalid:2222/owner/project.git', 'ssh://example.invalid:2222/…'],
+  ['git@[::1]:owner/project.git', 'ssh://[::1]/…'],
+  ['ssh://git@[::1]:2222/owner/project.git', 'ssh://[::1]:2222/…'],
+  ['example.invalid:owner/project.git', 'ssh://example.invalid/…'],
+  ['https://user:secret@example.invalid/repo?token=secret', 'https://example.invalid/…'],
+  ['file:///tmp/repo', '本地或自定义远程（地址已隐藏）'],
+  ['ext::ssh example.invalid', '本地或自定义远程（地址已隐藏）'],
+])('远程地址仅展示脱敏信息 %s', (url, display) => {
+  expect(displayRemoteAddress(url)).toBe(display)
+})
+
+test('SSH 远程清单脱敏、fetch/pull/push 审批及 pushurl 变更复核', async () => {
+  git('remote', 'add', 'origin', 'git@example.invalid:private/project.git')
+  expect(await call('git.remote_list')).toMatchObject({
+    remotes: [{ name: 'origin', url: 'ssh://example.invalid/…' }],
+  })
+  for (const op of ['git.fetch', 'git.pull', 'git.push'] as const) {
+    expect(await requiresApproval(ws(), request(op, { branch: 'main' }))).toBe(true)
+    expect(await operationApprovalContext(ws(), op, { branch: 'main' }, settings)).toMatchObject({
+      fingerprint: expect.any(String),
+      preview: expect.stringContaining('ssh://example.invalid/private/project.git'),
+    })
+  }
+  git(
+    'remote',
+    'set-url',
+    '--push',
+    'origin',
+    'ssh://git@push.example.invalid:2222/owner/project.git',
+  )
+  const approval = await operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings)
+  expect(approval.preview).toContain('ssh://push.example.invalid:2222/owner/project.git')
+  git('remote', 'set-url', '--push', 'origin', 'git@other.example.invalid:owner/project.git')
+  await expect(
+    operationHandler('git.push').execute(ws(), { branch: 'main' }, settings, {
+      expectedFingerprint: approval.fingerprint,
+    }),
+  ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
+  git('config', '--add', 'remote.origin.pushurl', 'git@example.invalid:other.git')
+  await expect(
+    operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings),
+  ).rejects.toThrow('GIT_UNSUPPORTED_REMOTE')
+  git('config', 'core.sshCommand', 'DO_NOT_EXECUTE')
+  await expect(call('git.status')).rejects.toMatchObject({
+    message: 'GIT_UNSAFE_CONFIGURATION',
+    options: ['core.sshcommand'],
+  })
+})
+
+test('远程同步使用原生远程名称、明确 refspec，不单独处理 SSH', async () => {
+  git('remote', 'add', 'origin', 'git@example.invalid:owner/project.git')
+  const hash = git('rev-parse', 'HEAD')
+  const original = GitSession.prototype.run
+  const calls: string[][] = []
+  const run = jest.spyOn(GitSession.prototype, 'run').mockImplementation(async function (
+    this: GitSession,
+    args,
+    maxBuffer,
+    acceptExitOne,
+  ) {
+    if (args[0] === 'fetch' || args[2] === 'push') {
+      calls.push(args)
+      if (args[0] === 'fetch') git('update-ref', 'refs/remotes/origin/main', hash)
+      return ''
+    }
+    return original.call(this, args, maxBuffer, acceptExitOne)
+  })
+  try {
+    await expect(call('git.push', { branch: 'main' })).resolves.toMatchObject({ hash })
+    await expect(call('git.fetch', { branch: 'main' })).resolves.toMatchObject({ hash })
+    await expect(call('git.pull', { branch: 'main' })).resolves.toMatchObject({ hash })
+    const fetch = [
+      'fetch',
+      '--no-tags',
+      '--no-prune',
+      '--no-prune-tags',
+      '--refmap=',
+      '--no-recurse-submodules',
+      '--no-write-fetch-head',
+      '--no-auto-maintenance',
+      'origin',
+      'refs/heads/main:refs/remotes/origin/main',
+    ]
+    expect(calls).toEqual([
+      [
+        '-c',
+        'remote.origin.mirror=false',
+        'push',
+        '--porcelain',
+        '--no-verify',
+        '--no-follow-tags',
+        '--recurse-submodules=no',
+        'origin',
+        hash + ':refs/heads/main',
+      ],
+      fetch,
+      fetch,
+    ])
+  } finally {
+    run.mockRestore()
+  }
+})
+
+test('使用用户 Git 配置及原生 URL 重写规则，审批后目的地变化则拒绝', async () => {
+  const old = process.env.GIT_CONFIG_GLOBAL
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'rcm-git-global-'))
+  const config = path.join(folder, 'config')
+  try {
+    process.env.GIT_CONFIG_GLOBAL = config
+    await writeFile(config, '[url "ssh://git@first.example.invalid/"]\n insteadOf = alias:\n')
+    git('remote', 'add', 'origin', 'alias:owner/project.git')
+    const approval = await operationApprovalContext(ws(), 'git.push', { branch: 'main' }, settings)
+    expect(approval.preview).toContain('ssh://first.example.invalid/owner/project.git')
+    await writeFile(config, '[url "ssh://git@second.example.invalid/"]\n insteadOf = alias:\n')
+    await expect(
+      operationHandler('git.push').execute(ws(), { branch: 'main' }, settings, {
+        expectedFingerprint: approval.fingerprint,
+      }),
+    ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
+  } finally {
+    if (old === undefined) delete process.env.GIT_CONFIG_GLOBAL
+    else process.env.GIT_CONFIG_GLOBAL = old
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('原生 Git 使用本机 SSH、凭据环境，但不继承仓库重定向及协议覆盖变量', async () => {
+  const old = process.env
+  process.env = {
+    ...old,
+    SSH_AUTH_SOCK: 'test-agent',
+    GIT_SSH_COMMAND: 'ssh -F user-config',
+    GIT_CONFIG_GLOBAL: 'user-config',
+    GIT_DIR: 'outside',
+    GIT_WORK_TREE: 'outside',
+    GIT_CONFIG_COUNT: '1',
+    GIT_ALLOW_PROTOCOL: 'ext:file',
+  }
+  try {
+    const env = gitExecutor.gitEnv()
+    expect(env).toMatchObject({
+      SSH_AUTH_SOCK: 'test-agent',
+      GIT_SSH_COMMAND: 'ssh -F user-config',
+      GIT_CONFIG_GLOBAL: 'user-config',
+      GIT_ALLOW_PROTOCOL: 'https:ssh:http:git',
+      GIT_TERMINAL_PROMPT: '0',
+    })
+    expect(env.GIT_DIR).toBeUndefined()
+    expect(env.GIT_WORK_TREE).toBeUndefined()
+    expect(env.GIT_CONFIG_COUNT).toBeUndefined()
+  } finally {
+    process.env = old
+  }
+})
+
+test('本地文件和外部 helper 由 Git 自身协议限制拒绝，不需要自研地址校验', async () => {
+  const session = await openGitSession(ws(), settings)
+  for (const url of ['file:///tmp/remote.git', 'ext::echo NEVER_EXECUTE']) {
+    git('remote', 'add', 'origin', url)
+    const current = await openGitSession(ws(), settings)
+    await expect(current.run(['fetch', '--no-tags', 'origin', 'refs/heads/main'])).rejects.toThrow(
+      /transport .* not allowed/,
+    )
+    git('remote', 'remove', 'origin')
+  }
+  expect(session.root).toBe(root)
 })

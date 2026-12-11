@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/aysirui/remote-code-mcp/compare/v0.13.0...v0.13.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **notification:** 优化系统通知权限诊断展示 ([47d0b1d](https://github.com/aysirui/remote-code-mcp/commit/47d0b1d353f6b6b196773f28b64c1fd26a485615))
+* **runtime:** 优化项目脚本风险分析，减少正常开发命令误审批 ([cf5b471](https://github.com/aysirui/remote-code-mcp/commit/cf5b471fb1ef789b2f1841e8d8897b2a49fe0220))
+
 ## [0.13.0](https://github.com/aysirui/remote-code-mcp/compare/v0.12.0...v0.13.0) (2026-12-10)
 
 

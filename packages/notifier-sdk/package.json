@@ -1,6 +1,6 @@
 {
   "name": "@rcm/notifier-sdk",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Windows、macOS 原生系统通知与交互 SDK",
   "private": true,
   "license": "AGPL-3.0-only",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/aysirui/remote-code-mcp/compare/v0.14.0...v0.15.0) (2026-12-12)
+
+
+### Features
+
+* **git:** 优化远程操作审批通知及错误诊断 ([a66fb48](https://github.com/aysirui/remote-code-mcp/commit/a66fb488496845003a1276fcde5ceb81994c0438))
+
 ## [0.14.0](https://github.com/aysirui/remote-code-mcp/compare/v0.13.1...v0.14.0) (2026-12-11)
 
 

@@ -21,6 +21,7 @@ import { CommandSafetyError } from '../operations/command/approval/policy'
 import { CommandResultError } from '../operations/command/execution/result-error'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
 import { GitSafetyError } from '../operations/git/core/config-policy'
+import { GitRemoteError } from '../operations/git/tools/remote/remote-error'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
 import { requiresApproval } from './approval-policy'
@@ -235,7 +236,7 @@ export async function handleGatewayMessage(
       context.notifications?.emit(
         'approvalResult',
         'RCM · 审批操作执行失败',
-        workspaceName + ' · ' + operationDescription(req.operation),
+        workspaceName + ' · ' + operationDescription(req.operation) + '\n错误：' + code,
         req.id,
       )
     else if (stage === 'execution' && req.operation === 'command.run')
@@ -249,6 +250,7 @@ export async function handleGatewayMessage(
       exitCode: result?.exitCode,
       truncated: result?.truncated,
       ...(error instanceof CommandSafetyError ? { risk: error.risk } : {}),
+      ...(error instanceof GitRemoteError ? { output: error.diagnostic } : {}),
       error: summarizeError(error),
     })
     return {

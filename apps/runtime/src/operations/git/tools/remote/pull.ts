@@ -5,7 +5,7 @@ import { assertAncestor } from '../../core/references'
 import { definePlannedMutation } from '../../core/session-operation'
 import { indexFingerprint, type worktreeSnapshot } from '../worktree/snapshot'
 
-import { fetchBranch, resolveRemoteTarget } from './target'
+import { fetchBranch, remoteApprovalDetails, resolveRemoteTarget } from './target'
 
 export async function planPull(context: MutationContext, raw: unknown) {
   const { session, state, plan, head, branch, snapshot } = context
@@ -15,7 +15,9 @@ export async function planPull(context: MutationContext, raw: unknown) {
   await snapshot([])
   return plan(
     remote + '/' + targetBranch,
-    '远程：' +
+    '远程仓库：' +
+      remote +
+      '\n目标仓库：' +
       target.display +
       '\n分支：' +
       targetBranch +
@@ -32,6 +34,7 @@ export async function planPull(context: MutationContext, raw: unknown) {
       await session.run(['merge', '--ff-only', '--no-edit', '--no-overwrite-ignore', hash])
       return { remote, branch: targetBranch, hash }
     },
+    remoteApprovalDetails(target),
   )
 }
 

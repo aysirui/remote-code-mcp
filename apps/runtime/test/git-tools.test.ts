@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
+  type ApprovalEvent,
   DEFAULT_SETTINGS,
   type GitOperation,
   type RpcRequest,
@@ -11,12 +12,14 @@ import {
   ToolOutputs,
 } from '@rcm/protocol'
 
+import { approvalMessage } from '../src/notifications/notification-policy'
 import { operationApprovalContext, operationHandler } from '../src/operations/dispatch'
 import { execute } from '../src/operations/executors'
 import * as gitExecutor from '../src/operations/git/core/executor'
 import { GitSession, openGitSession } from '../src/operations/git/core/session'
 import { displayRemoteAddress } from '../src/operations/git/tools/remote/target'
 import { requiresApproval } from '../src/requests/approval-policy'
+import { WriteApprovalQueue } from '../src/requests/write-approvals'
 
 jest.setTimeout(60000)
 let root: string
@@ -152,6 +155,51 @@ test('远程审批不泄露 URL 凭据；已有历史由用户审批确认而不
   expect(push.preview).toContain('完整历史')
   expect(push.preview).toContain(git('rev-parse', 'HEAD'))
   expect(JSON.stringify(push)).not.toContain('SECRET_CANARY')
+})
+
+test('远程审批卡展示实际 pushurl、别名、分支及提交，不公开凭据', async () => {
+  git('remote', 'add', 'origin', 'git@example.invalid:owner/fetch.git')
+  git(
+    'remote',
+    'set-url',
+    '--push',
+    'origin',
+    'https://user:PRIVATE_CANARY@example.invalid/owner/push.git?token=QUERY_CANARY',
+  )
+  const queue = new WriteApprovalQueue()
+  const events: ApprovalEvent[] = []
+  const req: RpcRequest = { ...request('git.push', { branch: 'main' }), notifyApproval: true }
+  let sent!: () => void
+  const delivered = new Promise<void>((resolve) => {
+    sent = resolve
+  })
+  const pending = queue.request(req, ws(), (event) => {
+    events.push(event)
+    sent()
+  })
+  try {
+    await delivered
+    const notice = events[0]
+    expect(notice).toMatchObject({
+      kind: 'approval-notice',
+      summary: expect.stringContaining(
+        '远程仓库：origin\n目标仓库：https://example.invalid/owner/push.git\n分支：main',
+      ),
+    })
+    expect(JSON.stringify(notice)).toContain(git('rev-parse', 'HEAD').slice(0, 12))
+    expect(JSON.stringify(notice)).not.toMatch(/PRIVATE_CANARY|QUERY_CANARY|owner\/fetch.git/)
+    const approval = queue.list()[0]
+    const native = approvalMessage(approval, true, true)
+    expect(native.body).toContain('远程仓库：origin')
+    expect(native.body).toContain('分支：main')
+    expect(native.body).toContain('owner/push.git')
+    expect(native.body).not.toMatch(/PRIVATE_CANARY|QUERY_CANARY/)
+    expect(native.actions).not.toContain('approve')
+    expect(approvalMessage(approval, true, false).body).not.toContain('owner/push.git')
+  } finally {
+    queue.cancelAll()
+    await pending
+  }
 })
 
 test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工具审批独立于通用命令', async () => {

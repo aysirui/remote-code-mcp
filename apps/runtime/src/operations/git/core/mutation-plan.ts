@@ -8,6 +8,8 @@ export type MutationPlan = {
   fingerprint: string
   path: string
   preview: string
+  /** 由领域显式提供的外部审批摘要，不复用本机完整预览。 */
+  externalDetails?: string
   execute: () => Promise<unknown>
 }
 
@@ -16,11 +18,17 @@ export async function createMutationContext(session: GitSession, operation: GitO
   const head = await session.ref('HEAD')
   const branch = await session.currentBranch()
   const state: Record<string, unknown> = { head, branch, config: session.configHash }
-  const plan = (path: string, detail: string, execute: () => Promise<unknown>): MutationPlan => ({
+  const plan = (
+    path: string,
+    detail: string,
+    execute: () => Promise<unknown>,
+    externalDetails?: string,
+  ): MutationPlan => ({
     path,
     preview: OperationDefinitions[operation].summary + '\n' + detail,
     fingerprint: digest(JSON.stringify(state)),
     execute,
+    externalDetails,
   })
   const snapshot = async (targets: string[], clean = true, selected?: string[]) => {
     state.worktree = await worktreeSnapshot(session, targets, { clean, selected })

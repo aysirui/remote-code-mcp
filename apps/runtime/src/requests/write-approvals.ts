@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import {
   type ApprovalEvent,
   type ApprovalNotice,
+  operationLabel,
   RPC_APPROVAL_TIMEOUT_MS,
   type RpcRequest,
 } from '@rcm/protocol'
@@ -21,6 +22,8 @@ export interface WriteApprovalInfo {
   operation: string
   bytes: number
   preview: string
+  /** 领域提供的安全通知摘要；完整预览仍仅在本机显示。 */
+  externalDetails?: string
   truncated: boolean
   /** 目录删除影响条目数；可包含在通知摘要中。 */
   itemCount: number
@@ -87,6 +90,7 @@ export class WriteApprovalQueue {
         operation,
         bytes,
         preview,
+        externalDetails,
         truncated,
         itemCount,
         quickApprovalText,
@@ -101,6 +105,7 @@ export class WriteApprovalQueue {
         operation,
         bytes,
         preview,
+        externalDetails,
         truncated,
         itemCount,
         quickApprovalText,
@@ -162,7 +167,7 @@ export class WriteApprovalQueue {
     )
     const source = [
       `工作区：${workspace.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() || '未命名工作区'}`,
-      `操作：${req.operation}`,
+      `操作：${operationLabel(req.operation)}`,
     ].join('\n')
     const details = externalDetails || preview
     const summary = details ? source + '\n' + details : source
@@ -193,6 +198,7 @@ export class WriteApprovalQueue {
         operation: req.operation,
         bytes,
         preview,
+        externalDetails: externalDetails || undefined,
         truncated: previewTruncated,
         itemCount,
         quickApprovalText,

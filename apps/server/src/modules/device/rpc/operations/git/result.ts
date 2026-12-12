@@ -4,6 +4,10 @@ import { DeviceRpcError } from '../../errors'
 import type { RpcOperationHandler } from '../context'
 
 export const gitResultHandler: RpcOperationHandler = {
+  failure(context, error, authorized) {
+    // Git 原始错误仅留本机；向发起调用者返回关联编号以定位 Runtime 日志。
+    return authorized ? new DeviceRpcError(error.message, undefined, context.operationId) : error
+  },
   result(context, result) {
     const { operation } = context
     const parsed = ToolOutputs[operation].safeParse(result)

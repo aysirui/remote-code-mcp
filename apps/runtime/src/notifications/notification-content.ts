@@ -45,6 +45,16 @@ export function approvalContent(approval: WriteApprovalInfo, showDetails: boolea
     identifiable = true
   } else if (!showDetails) {
     lines.push('操作：' + description, '审批详情已隐藏，请查看后决定')
+  } else if (approval.operation === 'git.push' || approval.operation === 'git.pull') {
+    lines.push('操作：' + description)
+    const details = approval.externalDetails?.split('\n') ?? []
+    const fields = details.filter((line) => /^(?:远程仓库|目标仓库|分支|提交)：/.test(line))
+    if (fields.length && !fields.some(sensitive)) {
+      lines.push(...fields.map((field) => notificationText(field, 100)))
+      identifiable = fields.every((field) => notificationText(field, 100) === field)
+    } else lines.push('请查看目标仓库及分支后审批')
+    // 远程同步影响提交历史，仍须进入完整审批页，不开放快捷批准。
+    lines.push('请核对完整操作后审批')
   } else {
     let detail = ''
     const isCommand = approval.operation === 'command.run'

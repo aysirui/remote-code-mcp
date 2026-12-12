@@ -2,6 +2,8 @@ import type { MutationContext } from '../../core/mutation-plan'
 import { exactRef } from '../../core/references'
 import type { GitSession } from '../../core/session'
 
+import { runRemote } from './remote-error'
+
 /** 仅用于展示脱敏地址，不承担 Git 地址合法性校验。 */
 export function displayRemoteAddress(value: string, localPreview = false) {
   try {
@@ -52,6 +54,32 @@ export async function resolveRemoteTarget(
   }
 }
 
+/** 外部审批只显示远程别名、分支及脱敏后的仓库地址，不发送原始 URL 或本机路径。 */
+export function remoteApprovalDetails(
+  target: Awaited<ReturnType<typeof resolveRemoteTarget>>,
+  hash?: string,
+) {
+  // 仅公开常见 owner/repo 仓库路径；非常规路径（可能包含认证参数）仅显示主机。
+  const hostOnly = displayRemoteAddress(target.url)
+  const safeHost = /^(?:https?|ssh|git):\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?\/…$/i.test(
+    hostOnly,
+  )
+  const display = !safeHost
+    ? '地址已隐藏，请在本机核对'
+    : /^(?:https?|ssh|git):\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?\/[\w.-]+\/[\w.-]+$/i.test(
+          target.display,
+        )
+      ? target.display
+      : hostOnly
+  return [
+    '远程仓库：' + target.remote,
+    '目标仓库：' + display,
+    '分支：' + target.branch,
+    ...(hash ? ['提交：' + hash.slice(0, 12)] : []),
+    hash ? '普通推送（非强推），请核对完整提交历史。' : '仅快进拉取，请核对目标仓库。',
+  ].join('\n')
+}
+
 /** 执行前复核 Git 实际解析出的目的地，避免用户配置变化后使用未经批准的地址。 */
 export async function assertRemoteTarget(
   session: GitSession,
@@ -68,20 +96,22 @@ export async function fetchBranch(
   target: Awaited<ReturnType<typeof resolveRemoteTarget>>,
 ) {
   await assertRemoteTarget(session, target)
-  await session.run(
-    [
-      'fetch',
-      '--no-tags',
-      '--no-prune',
-      '--no-prune-tags',
-      '--refmap=',
-      '--no-recurse-submodules',
-      '--no-write-fetch-head',
-      '--no-auto-maintenance',
-      target.remote,
-      target.source + ':' + target.tracking,
-    ],
-    128 * 1024,
+  await runRemote(() =>
+    session.run(
+      [
+        'fetch',
+        '--no-tags',
+        '--no-prune',
+        '--no-prune-tags',
+        '--refmap=',
+        '--no-recurse-submodules',
+        '--no-write-fetch-head',
+        '--no-auto-maintenance',
+        target.remote,
+        target.source + ':' + target.tracking,
+      ],
+      128 * 1024,
+    ),
   )
   return exactRef(session, target.tracking)
 }

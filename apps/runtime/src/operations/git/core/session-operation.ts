@@ -91,7 +91,7 @@ export function definePlannedMutation(
         path: plan.path,
         preview: plan.preview,
         fingerprint: plan.fingerprint,
-        externalDetails,
+        externalDetails: plan.externalDetails ?? externalDetails,
       }
     },
     async execute(workspace, raw, settings, { expectedFingerprint, deadline }) {

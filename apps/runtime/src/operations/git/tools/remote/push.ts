@@ -4,7 +4,8 @@ import type { MutationContext } from '../../core/mutation-plan'
 import { exactRef } from '../../core/references'
 import { definePlannedMutation } from '../../core/session-operation'
 
-import { assertRemoteTarget, resolveRemoteTarget } from './target'
+import { runRemote } from './remote-error'
+import { assertRemoteTarget, remoteApprovalDetails, resolveRemoteTarget } from './target'
 
 export async function planPush(context: MutationContext, raw: unknown) {
   const { session, state, plan } = context
@@ -14,7 +15,9 @@ export async function planPush(context: MutationContext, raw: unknown) {
   state.source = hash
   return plan(
     remote + '/' + branch,
-    '远程：' +
+    '远程仓库：' +
+      remote +
+      '\n目标仓库：' +
       target.display +
       '\n分支：' +
       branch +
@@ -23,22 +26,25 @@ export async function planPush(context: MutationContext, raw: unknown) {
       '\n普通推送可达提交及对象，不允许强制推送。请确认完整历史与目标仓库，不包含秘密。',
     async () => {
       await assertRemoteTarget(session, target, true)
-      await session.run(
-        [
-          '-c',
-          'remote.' + remote + '.mirror=false',
-          'push',
-          '--porcelain',
-          '--no-verify',
-          '--no-follow-tags',
-          '--recurse-submodules=no',
-          target.remote,
-          hash + ':' + target.source,
-        ],
-        128 * 1024,
+      await runRemote(() =>
+        session.run(
+          [
+            '-c',
+            'remote.' + remote + '.mirror=false',
+            'push',
+            '--porcelain',
+            '--no-verify',
+            '--no-follow-tags',
+            '--recurse-submodules=no',
+            target.remote,
+            hash + ':' + target.source,
+          ],
+          128 * 1024,
+        ),
       )
       return { remote, branch, hash }
     },
+    remoteApprovalDetails(target, hash),
   )
 }
 

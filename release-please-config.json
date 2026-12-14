@@ -70,7 +70,7 @@
         {
           "type": "refactor",
           "section": "Refactoring",
-          "hidden": true
+          "hidden": false
         }
       ]
     }

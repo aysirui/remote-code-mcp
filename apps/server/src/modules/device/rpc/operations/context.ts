@@ -33,7 +33,7 @@ export interface RpcContext {
 
 export interface RpcOperationHandler {
   validate?(context: RpcContext, settings: RuntimeSettings): void
-  timeout?(settings: RuntimeSettings): number
+  timeout?(settings: RuntimeSettings, operation: RpcRequest['operation']): number
   result?(context: RpcContext, result: unknown): unknown
   failure?(context: RpcContext, error: DeviceRpcError, authorized: boolean): DeviceRpcError
   completed?(context: RpcContext, channels: BotResultService, logger: Logger): void

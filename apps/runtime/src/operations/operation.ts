@@ -2,6 +2,7 @@ import type {
   CommandAudit,
   CommandExecutionInfo,
   GitCommitReceipt,
+  GitRemoteProgress,
   RpcRequest,
   RuntimeSettings,
 } from '@rcm/protocol'
@@ -47,6 +48,8 @@ export interface ExecutionContext {
   notifyResult?: boolean
   /** 成功提交后向调用方提供实际提交回执。 */
   onGitCommitReceipt?: (receipt: GitCommitReceipt) => void
+  /** 远程拉取已确认的执行阶段，仅供结果通知与诊断。 */
+  onGitRemoteProgress?: (progress: GitRemoteProgress) => void
 }
 
 /** 所有 Runtime RPC 操作共用生命周期；领域各自实现安全和业务规则。 */

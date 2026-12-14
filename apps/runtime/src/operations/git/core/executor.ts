@@ -3,10 +3,13 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { DEFAULT_SETTINGS } from '@rcm/protocol'
+
 import { assertWorkspaceRoot } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 import { GitSafetyError, validateGitConfiguration } from './config-policy'
+import { gitRemaining, withGitTimeout } from './timeout'
 
 export const exec = promisify(execFile)
 const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null'
@@ -170,20 +173,21 @@ export async function assertGitMetadata(workspace: LocalWorkspace) {
 }
 
 /** 初始化 Git 仓库执行上下文，校验授权边界、元数据和配置，返回规范化根目录及配置快照。 */
-export async function openGitRepository(workspace: LocalWorkspace) {
+export async function openGitRepository(
+  workspace: LocalWorkspace,
+  deadline = Date.now() + DEFAULT_SETTINGS.gitReadTimeoutMs,
+) {
   const root = await assertGitMetadata(workspace)
-  const bytes = await validateGitConfiguration(root, gitEnv())
+  const bytes = await validateGitConfiguration(root, gitEnv(), deadline)
   // rev-parse 可同时输出工作树和 Git 元数据位置，无须启动两个子进程。
-  const { stdout } = await exec(
-    'git',
-    [...gitArgs, 'rev-parse', '--show-toplevel', '--absolute-git-dir'],
-    {
+  const { stdout } = await withGitTimeout('rev-parse', () =>
+    exec('git', [...gitArgs, 'rev-parse', '--show-toplevel', '--absolute-git-dir'], {
       cwd: root,
       env: gitEnv(),
-      timeout: 5000,
+      timeout: gitRemaining(deadline, 'rev-parse'),
       maxBuffer: 16 * 1024,
       windowsHide: true,
-    },
+    }),
   )
   const [top, gitDir] = stdout.trimEnd().split(/\r?\n/)
   const repositoryRoot = await fs.realpath(top)
@@ -199,6 +203,6 @@ export async function openGitRepository(workspace: LocalWorkspace) {
   return { root, configBytes: bytes }
 }
 
-export async function assertWorkspaceGitRoot(workspace: LocalWorkspace) {
-  return (await openGitRepository(workspace)).root
+export async function assertWorkspaceGitRoot(workspace: LocalWorkspace, deadline?: number) {
+  return (await openGitRepository(workspace, deadline)).root
 }

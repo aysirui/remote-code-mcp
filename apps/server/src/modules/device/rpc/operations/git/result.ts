@@ -1,9 +1,19 @@
-import { operationOutcome, PARTIAL_RESULT_CODE, ToolInputs, ToolOutputs } from '@rcm/protocol'
+import {
+  gitRpcTimeoutMs,
+  isGitOperation,
+  operationOutcome,
+  PARTIAL_RESULT_CODE,
+  ToolInputs,
+  ToolOutputs,
+} from '@rcm/protocol'
 
 import { DeviceRpcError } from '../../errors'
 import type { RpcOperationHandler } from '../context'
 
 export const gitResultHandler: RpcOperationHandler = {
+  timeout(settings, operation) {
+    return isGitOperation(operation) ? gitRpcTimeoutMs(operation, settings) : settings.rpcTimeoutMs
+  },
   failure(context, error, authorized) {
     // Git 原始错误仅留本机；向发起调用者返回关联编号以定位 Runtime 日志。
     return authorized ? new DeviceRpcError(error.message, undefined, context.operationId) : error
@@ -52,6 +62,8 @@ export const gitResultHandler: RpcOperationHandler = {
         status: gitOutcome,
         approved: gitApproved,
         durationMs: gitExecution?.durationMs,
+        remoteProgress: operation === 'git.pull' ? gitExecution?.remoteProgress : undefined,
+        timeoutStep: gitExecution?.timeoutStep,
         errorCode: errorCode === PARTIAL_RESULT_CODE ? undefined : errorCode,
         safetyReason: gitExecution?.safetyReason,
         blockedOptions: gitExecution?.blockedOptions,

@@ -39,6 +39,8 @@ interface LogDetails {
   code?: string
   durationMs?: number
   /** 失败命令的退出码与输出截断状态，不包含输出正文。 */
+  gitRemoteProgress?: string
+  gitTimeoutStep?: string
   exitCode?: number | null
   truncated?: boolean
   closeCode?: number

@@ -99,7 +99,7 @@ export const RpcPublicErrorCodes = [
   'GIT_REPOSITORY_OUTSIDE_WORKSPACE',
   'GIT_FILTERS_NOT_ALLOWED',
   'GIT_TOO_MANY_FILES',
-  'GIT_READ_TIMEOUT',
+  'GIT_OPERATION_TIMEOUT',
   'HARD_DENY_INVALID_PATH',
   'HARD_DENY_PATH_SEGMENT',
   'HARD_DENY_SYMLINK',
@@ -185,7 +185,7 @@ export function rpcErrorCategory(
       'FILE_TOO_LARGE',
       'TOO_MANY_ENTRIES',
       'DELETE_SNAPSHOT_TOO_LARGE',
-      'GIT_READ_TIMEOUT',
+      'GIT_OPERATION_TIMEOUT',
       'REQUEST_EXPIRED',
       'COMMAND_TIMEOUT',
       'GIT_DIFF_OUTPUT_LIMIT',
@@ -285,11 +285,20 @@ export const GitCommitReceiptSchema = z.object({
 })
 export type GitCommitReceipt = z.infer<typeof GitCommitReceiptSchema>
 
+/** 仅报告已确认的远程拉取执行进度，不推断失败的子进程是否有副作用。 */
+export const GitRemoteProgressSchema = z.enum(['fetching', 'fetched', 'merging', 'merged'])
+export type GitRemoteProgress = z.infer<typeof GitRemoteProgressSchema>
+
 /** Git 结果通知使用的临时数据，执行耗时从本地进入执行阶段开始计算。 */
 export const GitExecutionInfoSchema = z.object({
   durationMs: z.number().int().nonnegative().describe('Runtime 执行耗时，毫秒'),
   safetyReason: z.string().max(500).optional(),
   blockedOptions: z.array(z.string().max(160)).max(12).optional(),
+  remoteProgress: GitRemoteProgressSchema.optional(),
+  timeoutStep: z
+    .string()
+    .regex(/^[a-z][a-z-]{0,40}$/)
+    .optional(),
   receipt: GitCommitReceiptSchema.optional().describe('成功提交时的实际引用和对象 ID'),
 })
 export type GitExecutionInfo = z.infer<typeof GitExecutionInfoSchema>

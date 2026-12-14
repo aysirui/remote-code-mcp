@@ -1,4 +1,4 @@
-import { type GitOperation, OperationDefinitions } from '@rcm/protocol'
+import { type GitOperation, type GitRemoteProgress, OperationDefinitions } from '@rcm/protocol'
 
 import { worktreeSnapshot } from '../tools/worktree/snapshot'
 
@@ -10,7 +10,7 @@ export type MutationPlan = {
   preview: string
   /** 由领域显式提供的外部审批摘要，不复用本机完整预览。 */
   externalDetails?: string
-  execute: () => Promise<unknown>
+  execute: (onProgress?: (progress: GitRemoteProgress) => void) => Promise<unknown>
 }
 
 export async function createMutationContext(session: GitSession, operation: GitOperation) {
@@ -21,7 +21,7 @@ export async function createMutationContext(session: GitSession, operation: GitO
   const plan = (
     path: string,
     detail: string,
-    execute: () => Promise<unknown>,
+    execute: MutationPlan['execute'],
     externalDetails?: string,
   ): MutationPlan => ({
     path,

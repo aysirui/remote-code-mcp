@@ -165,6 +165,8 @@ Command 提供通用程序执行能力，常规文件和 Git 操作优先使用�
 
 Git 专用工具提供结构化、安全受控的高频开发能力。读取使用 `gitRead`，修改使用 `gitWrite`；禁止策略优先于审批。暂存和提交按工作区策略执行，恢复、切换、拉取、推送须人工审批。其他 Git 子命令通过 `command_run` 执行，并受全部五项权限及基础风险规则约束。
 
+Git 专用工具在 [Console 运行配置](./console.md#运行配置) 中独立设置查询、暂存、提交、本地修改和远程同步超时。默认分别为 30、60、60、60、180 秒，Pull 与 Push 共用远程同步预算（最大 600 秒）。每次实际操作的校验及子进程共享截止时间；审批计划及等待审批与执行预算分开，Server RPC 为这些阶段预留总时间。`GIT_OPERATION_TIMEOUT` 表示 Runtime Git 操作超时，区别于 RPC `EXECUTION_TIMEOUT` 和通用命令 `COMMAND_TIMEOUT`。拉取失败时，仅在确认 fetch 已完成后报告远程获取成功、合并未确认完成；请查看 Git 状态。
+
 | 类别       | 工具                                                 | 行为与边界                                                       |
 | ---------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
 | 工作区查询 | `git_status`、`git_log`、`git_diff`、`git_ls_files`  | 状态、历史、差异、跟踪/未跟踪/修改/删除文件清单                  |
@@ -217,7 +219,7 @@ pnpm run build
 
 按项目实际使用的包管理器选择命令，本机须已安装对应工具，且项目须定义相应脚本。无前缀 ID（如 `build`、`lint`）默认使用 pnpm，以兼容原有调用；已存在的同名自定义命令仍优先使用其原定义，不允许新增与内置 ID 重名的登记项。不自动安装包管理器、不自动切换执行失败的命令，也不自动添加 `--fix`。同一任务的不同包管理器共用 Console 超时配置。
 
-普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。`lint:fix`、`format:check`、`check` 分别复用 lint、format、typecheck 的超时配置。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；其他工具默认等待 5 分钟。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
+普通登记命令和临时命令默认执行时限为 60 秒。内置 `build`、`typecheck`、`test`、`lint` 任务各 10 分钟，`format` 为 2 分钟，与包管理器无关。`lint:fix`、`format:check`、`check` 分别复用 lint、format、typecheck 的超时配置。通过 Runtime 本地管理 API 登记自定义命令时可设置 `timeoutMs`（1,000～1,200,000 毫秒），远程请求不能覆盖。执行计时从启动子进程开始，不包含本机审批等待。命令 RPC 默认最多等待 25 分钟 15 秒；File 等普通 RPC 默认等待 5 分钟；Git 专用工具按审批、预检与实际操作预算自动扩展 RPC 截止时间。运行配置可调整等待预算和内置命令时限，已登记的本机自定义超时仍优先。
 
 Console 将命令无法启动（`COMMAND_START_FAILED`）、非零退出（`COMMAND_EXIT_NONZERO`）、异常终止（`COMMAND_PROCESS_TERMINATED`）和本机执行超时（`COMMAND_TIMEOUT`）记为失败，与 Server 无响应超时（`EXECUTION_TIMEOUT`）分开。审批拒绝和过期分别显示 `APPROVAL_DENIED`、`APPROVAL_EXPIRED`。对于已经启动但未成功完成的命令，MCP 返回 `isError: true`，文本内容为包含 `code`、`requestId`、`command`、`exitCode`、`output` 和 `truncated` 的 JSON。输出默认最多 48 KiB，只返回给发起调用的客户端；进程树清理是尽力措施。
 

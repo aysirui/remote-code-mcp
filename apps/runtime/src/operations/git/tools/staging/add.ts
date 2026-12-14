@@ -10,28 +10,38 @@ import {
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
 import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
+import { gitDeadline, gitRemaining, withGitTimeout } from '../../core/timeout'
 
 /** 暂存普通文件内容或已删除的跟踪文件；审批指纹区分内容变更与删除。 */
-async function addSnapshot(workspace: LocalWorkspace, files: string[], settings: RuntimeSettings) {
+async function addSnapshot(
+  workspace: LocalWorkspace,
+  files: string[],
+  settings: RuntimeSettings,
+  deadline = gitDeadline(settings.gitAddTimeoutMs),
+) {
   if (!Array.isArray(files) || files.length < 1 || files.length > settings.gitAddMaxFiles)
     throw Error('GIT_TOO_MANY_FILES')
-  const root = await assertWorkspaceGitRoot(workspace)
+  const root = await assertWorkspaceGitRoot(workspace, deadline)
   const seen = new Set<string>()
   let totalBytes = 0
   const entries: Array<
     { path: string; size: number; sha256: string } | { path: string; deleted: true; index: string }
   > = []
   for (const file of files) {
+    gitRemaining(deadline, 'snapshot')
     assertSafeRelativePath(file)
     if (seen.has(file)) throw Error('DUPLICATE_GIT_ADD_PATH')
     seen.add(file)
     const { stat } = await inspectWorkspacePath(workspace, file)
     if (!stat) {
       // 工作树已明确缺失，只需查询索引是否仍跟踪该普通文件；不读取不存在的内容。
-      const { stdout } = await exec(
-        'git',
-        [...gitArgs, '--literal-pathspecs', 'ls-files', '--stage', '-z', '--', file],
-        { cwd: root, env: gitEnv(), timeout: settings.gitAddTimeoutMs, maxBuffer: 64 * 1024 },
+      const { stdout } = await withGitTimeout('ls-files', () =>
+        exec('git', [...gitArgs, '--literal-pathspecs', 'ls-files', '--stage', '-z', '--', file], {
+          cwd: root,
+          env: gitEnv(),
+          timeout: gitRemaining(deadline, 'ls-files'),
+          maxBuffer: 64 * 1024,
+        }),
       )
       const index = stdout.split('\0').filter(Boolean)
       const match =
@@ -81,8 +91,10 @@ export async function gitAdd(
   files: string[],
   expectedFingerprint?: string,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
+  rpcDeadline?: number,
 ) {
-  const snapshot = await addSnapshot(workspace, files, settings)
+  const deadline = gitDeadline(settings.gitAddTimeoutMs, rpcDeadline)
+  const snapshot = await addSnapshot(workspace, files, settings, deadline)
   if (expectedFingerprint && snapshot.fingerprint !== expectedFingerprint)
     throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
   // 避免超过 Windows 原生命令行容量；超限时由调用方分批暂存。
@@ -91,21 +103,23 @@ export async function gitAdd(
     files.reduce((total, file) => total + file.length * 2 + 4, 0) > 30_000
   )
     throw Error('GIT_TOO_MANY_FILES')
-  const { stdout, stderr } = await exec(
-    'git',
-    [
-      ...gitArgs,
-      '--literal-pathspecs',
-      'add',
-      '--',
-      ...snapshot.entries.map((entry) => entry.path),
-    ],
-    {
-      cwd: snapshot.root,
-      env: gitEnv(),
-      timeout: settings.gitAddTimeoutMs,
-      maxBuffer: 64 * 1024,
-    },
+  const { stdout, stderr } = await withGitTimeout('add', () =>
+    exec(
+      'git',
+      [
+        ...gitArgs,
+        '--literal-pathspecs',
+        'add',
+        '--',
+        ...snapshot.entries.map((entry) => entry.path),
+      ],
+      {
+        cwd: snapshot.root,
+        env: gitEnv(),
+        timeout: gitRemaining(deadline, 'add'),
+        maxBuffer: 64 * 1024,
+      },
+    ),
   )
   return {
     staged: snapshot.entries.map((entry) => entry.path),
@@ -129,7 +143,13 @@ export const gitAddOperation = {
         : {}),
     }
   },
-  execute(workspace, raw, settings, { expectedFingerprint }) {
-    return gitAdd(workspace, ToolInputs['git.add'].parse(raw).paths, expectedFingerprint, settings)
+  execute(workspace, raw, settings, { expectedFingerprint, deadline }) {
+    return gitAdd(
+      workspace,
+      ToolInputs['git.add'].parse(raw).paths,
+      expectedFingerprint,
+      settings,
+      deadline,
+    )
   },
 } satisfies OperationHandler

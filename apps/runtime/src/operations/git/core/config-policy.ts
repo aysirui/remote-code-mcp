@@ -3,6 +3,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { DEFAULT_SETTINGS } from '@rcm/protocol'
+
+import { gitRemaining, withGitTimeout } from './timeout'
+
 const exec = promisify(execFile)
 const maxConfigBytes = 128 * 1024
 
@@ -37,7 +41,11 @@ export function safeConfigKey(key: string) {
 }
 
 /** 只读取单一仓库配置的键名，不展开 include，也不返回配置值。 */
-export async function inspectGitConfiguration(root: string, env: NodeJS.ProcessEnv) {
+export async function inspectGitConfiguration(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  deadline = Date.now() + DEFAULT_SETTINGS.gitReadTimeoutMs,
+) {
   const filename = path.join(root, '.git', 'config')
   const stat = await fs.lstat(filename)
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink > 1)
@@ -51,10 +59,13 @@ export async function inspectGitConfiguration(root: string, env: NodeJS.ProcessE
     throw new GitSafetyError('GIT_UNSAFE_CONFIGURATION', '仓库配置超过安全读取上限（128 KiB）', [
       '.git/config',
     ])
-  const { stdout } = await exec(
-    'git',
-    ['config', '--file', filename, '--no-includes', '--name-only', '-z', '--list'],
-    { cwd: root, env, timeout: 5000, maxBuffer: maxConfigBytes },
+  const { stdout } = await withGitTimeout('config', () =>
+    exec('git', ['config', '--file', filename, '--no-includes', '--name-only', '-z', '--list'], {
+      cwd: root,
+      env,
+      timeout: gitRemaining(deadline, 'config'),
+      maxBuffer: maxConfigBytes,
+    }),
   )
   const keys = stdout.split('\0').filter(Boolean)
   if (!(await fs.readFile(filename)).equals(bytes)) throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
@@ -62,8 +73,12 @@ export async function inspectGitConfiguration(root: string, env: NodeJS.ProcessE
 }
 
 /** Git 执行入口统一使用该规则；诊断入口可查看拦截项但不执行仓库操作。 */
-export async function validateGitConfiguration(root: string, env: NodeJS.ProcessEnv) {
-  const { bytes, keys } = await inspectGitConfiguration(root, env)
+export async function validateGitConfiguration(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  deadline?: number,
+) {
+  const { bytes, keys } = await inspectGitConfiguration(root, env, deadline)
   const blocked = keys.filter((key) => !safeConfigKey(key))
   if (blocked.length) {
     const filters = blocked.some((key) => /^filter\./i.test(key))

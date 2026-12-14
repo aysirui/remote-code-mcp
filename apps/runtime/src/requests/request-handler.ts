@@ -6,6 +6,7 @@ import {
   type CommandAudit,
   type CommandExecutionInfo,
   type GitCommitReceipt,
+  type GitRemoteProgress,
   isGitOperation,
   operationPolicyKeys,
   rpcErrorCategory,
@@ -21,6 +22,7 @@ import { CommandSafetyError } from '../operations/command/approval/policy'
 import { CommandResultError } from '../operations/command/execution/result-error'
 import { assertRequestAccess, execute, validateOperationSafety } from '../operations/executors'
 import { GitSafetyError } from '../operations/git/core/config-policy'
+import { GitTimeoutError } from '../operations/git/core/timeout'
 import { GitRemoteError } from '../operations/git/tools/remote/remote-error'
 import { type Config, type ServerProfile, serverWorkspaces } from '../workspace/state'
 
@@ -87,11 +89,18 @@ export async function handleGatewayMessage(
   let commandExecution: CommandExecutionInfo | undefined
   let gitCommitReceipt: GitCommitReceipt | undefined
   let gitStartedAt: number | undefined
+  let gitRemoteProgress: GitRemoteProgress | undefined
+  let gitTimeoutStep: string | undefined
   /** 仅向配置通知渠道的 Server 返回 Git 执行耗时及提交回执。 */
   const gitExecution = () =>
     gitStartedAt === undefined
       ? undefined
-      : { durationMs: Math.max(0, Date.now() - gitStartedAt), receipt: gitCommitReceipt }
+      : {
+          durationMs: Math.max(0, Date.now() - gitStartedAt),
+          receipt: gitCommitReceipt,
+          remoteProgress: gitRemoteProgress,
+          timeoutStep: gitTimeoutStep,
+        }
   logger.debug('rpc.received', { ...logContext, payload: logPayload })
   try {
     const workspace = serverWorkspaces(context.config, context.server).find(
@@ -164,6 +173,10 @@ export async function handleGatewayMessage(
       onCommandExecutionInfo: (info) => {
         commandExecution = info
       },
+      onGitRemoteProgress: (progress) => {
+        gitRemoteProgress = progress
+        logger.debug('git.remote.progress', { ...logContext, gitRemoteProgress: progress })
+      },
       onGitCommitReceipt: (receipt) => {
         gitCommitReceipt = receipt
       },
@@ -211,6 +224,7 @@ export async function handleGatewayMessage(
       }
     }
     const gitSafety = error instanceof GitSafetyError ? error : undefined
+    if (error instanceof GitTimeoutError) gitTimeoutStep = error.step
     const safetyReason =
       gitSafety?.reason ??
       (error instanceof CommandSafetyError
@@ -236,7 +250,16 @@ export async function handleGatewayMessage(
       context.notifications?.emit(
         'approvalResult',
         'RCM · 审批操作执行失败',
-        workspaceName + ' · ' + operationDescription(req.operation) + '\n错误：' + code,
+        [
+          workspaceName + ' · ' + operationDescription(req.operation),
+          gitRemoteProgress === 'fetched' || gitRemoteProgress === 'merging'
+            ? '远程获取已完成，本地合并未确认完成'
+            : undefined,
+          gitTimeoutStep ? '超时步骤：' + gitTimeoutStep : undefined,
+          '错误：' + code,
+        ]
+          .filter(Boolean)
+          .join('\n'),
         req.id,
       )
     else if (stage === 'execution' && req.operation === 'command.run')
@@ -248,6 +271,8 @@ export async function handleGatewayMessage(
       code,
       durationMs: Date.now() - startedAt,
       exitCode: result?.exitCode,
+      gitRemoteProgress,
+      gitTimeoutStep,
       truncated: result?.truncated,
       ...(error instanceof CommandSafetyError ? { risk: error.risk } : {}),
       ...(error instanceof GitRemoteError ? { output: error.diagnostic } : {}),
@@ -263,6 +288,7 @@ export async function handleGatewayMessage(
       gitExecution:
         req.notifyApproval && gitSafety
           ? {
+              ...gitExecution(),
               durationMs: gitExecution()?.durationMs ?? 0,
               safetyReason: gitSafety.reason,
               blockedOptions: gitSafety.options,

@@ -12,6 +12,7 @@ import {
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
 import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
+import { gitDeadline, gitRemaining, withGitTimeout } from '../../core/timeout'
 
 /**
  * 按实际差异读取 Git 补丁。索引枚举不读取工作树正文；先隔离危险路径，
@@ -22,10 +23,11 @@ export async function gitDiff(
   workspace: LocalWorkspace,
   settings: RuntimeSettings = DEFAULT_SETTINGS,
   input: { mode?: 'unstaged' | 'staged' | 'all'; paths?: string[] } = {},
+  rpcDeadline?: number,
 ) {
   const mode = input.mode ?? 'unstaged'
-  const deadline = Date.now() + settings.gitReadTimeoutMs
-  const root = await assertWorkspaceGitRoot(workspace)
+  const deadline = gitDeadline(settings.gitReadTimeoutMs, rpcDeadline)
+  const root = await assertWorkspaceGitRoot(workspace, deadline)
   const warnings: Array<{ path?: string; code: string }> = []
   let skippedFileCount = 0
   let truncated = false
@@ -34,19 +36,19 @@ export async function gitDiff(
   const requested = input.paths && new Set(input.paths)
   for (const file of requested ?? []) assertSafeRelativePath(file)
   /** 所有子进程共享操作截止时间，不为每批重置超时。 */
-  function remaining() {
-    const time = deadline - Date.now()
-    if (time <= 0) throw Error('GIT_READ_TIMEOUT')
-    return time
+  function remaining(step = 'diff') {
+    return gitRemaining(deadline, step)
   }
   async function run(args: string[], maxBuffer = 32 * 1024 * 1024) {
     return (
-      await exec('git', [...gitArgs, ...args], {
-        cwd: root,
-        env: gitEnv(),
-        timeout: remaining(),
-        maxBuffer,
-      })
+      await withGitTimeout(args[0], () =>
+        exec('git', [...gitArgs, ...args], {
+          cwd: root,
+          env: gitEnv(),
+          timeout: remaining(args[0]),
+          maxBuffer,
+        }),
+      )
     ).stdout
   }
   const flags = ['--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all']
@@ -216,9 +218,9 @@ export async function gitDiff(
 }
 
 export const gitDiffOperation = {
-  async validate(workspace, raw) {
+  async validate(workspace, raw, settings, deadline) {
     ToolInputs['git.diff'].parse(raw)
-    await assertWorkspaceGitRoot(workspace)
+    await assertWorkspaceGitRoot(workspace, gitDeadline(settings.gitReadTimeoutMs, deadline))
   },
   approval(_workspace, raw) {
     const payload = ToolInputs['git.diff'].parse(raw)
@@ -230,7 +232,7 @@ export const gitDiffOperation = {
       (payload.paths ? '（' + payload.paths.length + ' 个指定文件）' : '')
     return { path: 'Git 工作区 Diff', preview, externalDetails: preview }
   },
-  execute(workspace, raw, settings) {
-    return gitDiff(workspace, settings, ToolInputs['git.diff'].parse(raw))
+  execute(workspace, raw, settings, { deadline }) {
+    return gitDiff(workspace, settings, ToolInputs['git.diff'].parse(raw), deadline)
   },
 } satisfies OperationHandler

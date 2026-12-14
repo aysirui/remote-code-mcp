@@ -1,5 +1,7 @@
 import {
   type GitOperation,
+  gitOperationTimeoutMs,
+  gitPreparationTimeoutMs,
   OperationDefinitions,
   type RuntimeSettings,
   ToolInputs,
@@ -12,6 +14,7 @@ import { gitRequiresApproval } from '../approval/policy'
 
 import { createMutationContext, type MutationContext, type MutationPlan } from './mutation-plan'
 import { type GitSession, openGitSession } from './session'
+import { gitDeadline } from './timeout'
 
 const externalDetails = '请在本机审批页面核对完整 Git 操作参数及影响。'
 
@@ -27,12 +30,12 @@ function sessionFor(
   operation: GitOperation,
   settings: RuntimeSettings,
   deadline?: number,
+  preparing = false,
 ) {
-  const timeout =
-    OperationDefinitions[operation].permission === 'gitRead'
-      ? settings.gitReadTimeoutMs
-      : settings.gitCommitTimeoutMs
-  return openGitSession(workspace, settings, Math.min(deadline ?? Infinity, Date.now() + timeout))
+  const timeout = preparing
+    ? gitPreparationTimeoutMs(operation, settings)
+    : gitOperationTimeoutMs(operation, settings)
+  return openGitSession(workspace, settings, gitDeadline(timeout, deadline))
 }
 
 /** 只读会话共用参数前检、会话预算和审批预览；实际查询留在对应业务文件。 */
@@ -69,8 +72,9 @@ export function definePlannedMutation(
     raw: unknown,
     settings: RuntimeSettings,
     deadline?: number,
+    preparing = false,
   ) {
-    const session = await sessionFor(workspace, operation, settings, deadline)
+    const session = await sessionFor(workspace, operation, settings, deadline, preparing)
     const context = await createMutationContext(session, operation)
     return { session, plan: await prepare(context, raw) }
   }
@@ -86,7 +90,7 @@ export function definePlannedMutation(
     },
     async approval(workspace, raw, settings) {
       const payload = ToolInputs[operation].parse(raw)
-      const { plan } = await planFor(workspace, payload, settings)
+      const { plan } = await planFor(workspace, payload, settings, undefined, true)
       return {
         path: plan.path,
         preview: plan.preview,
@@ -94,12 +98,17 @@ export function definePlannedMutation(
         externalDetails: plan.externalDetails ?? externalDetails,
       }
     },
-    async execute(workspace, raw, settings, { expectedFingerprint, deadline }) {
+    async execute(
+      workspace,
+      raw,
+      settings,
+      { expectedFingerprint, deadline, onGitRemoteProgress },
+    ) {
       const { session, plan } = await planFor(workspace, raw, settings, deadline)
       if (expectedFingerprint && expectedFingerprint !== plan.fingerprint)
         throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
       session.remaining()
-      return plan.execute()
+      return plan.execute(onGitRemoteProgress)
     },
   }
 }

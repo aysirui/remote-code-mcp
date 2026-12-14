@@ -45,7 +45,7 @@ export async function gitLsFiles(session: GitSession, raw: unknown) {
   const files: string[] = []
   let skipped = 0
   for (const file of candidates) {
-    session.remaining()
+    session.remaining('ls-files')
     if (input.path !== '.' && file !== input.path && !file.startsWith(input.path + '/')) continue
     if (!safePath(file)) {
       skipped++

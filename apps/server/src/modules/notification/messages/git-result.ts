@@ -1,5 +1,6 @@
 import {
   type GitCommitReceipt,
+  type GitRemoteProgress,
   type Operation,
   operationLabel,
   type OperationOutcome,
@@ -14,6 +15,8 @@ export type GitResultNotice = {
   status: OperationOutcome
   approved: boolean
   durationMs?: number
+  remoteProgress?: GitRemoteProgress
+  timeoutStep?: string
   safetyReason?: string
   blockedOptions?: string[]
   errorCode?: string
@@ -30,7 +33,12 @@ export function renderGitResult(notice: GitResultNotice) {
     partial: '部分成功',
     blocked: '安全拦截',
     denied: '权限拒绝',
-    failed: rpcErrorCategory(notice.errorCode) === 'resource' ? '资源限制' : '失败',
+    failed:
+      notice.errorCode === 'GIT_OPERATION_TIMEOUT'
+        ? '操作超时'
+        : rpcErrorCategory(notice.errorCode) === 'resource'
+          ? '资源限制'
+          : '失败',
   }[notice.status]
   const title = 'RCM Git ' + result
   const message = notice.message?.split(/\r?\n/).map(clean).join('\n')
@@ -48,6 +56,12 @@ export function renderGitResult(notice: GitResultNotice) {
     ...(notice.fileCount === undefined ? [] : [`文件数：${notice.fileCount}`]),
     ...(notice.skippedFileCount ? [`跳过候选文件：${notice.skippedFileCount}`] : []),
     ...(notice.status === 'partial' ? ['部分结果受安全筛选或输出限制影响，请查看工具结果。'] : []),
+    ...(notice.operation === 'git.pull' &&
+    notice.status !== 'success' &&
+    (notice.remoteProgress === 'fetched' || notice.remoteProgress === 'merging')
+      ? ['远程获取：已完成', '本地合并：未确认完成，请检查 Git 状态。']
+      : []),
+    ...(notice.timeoutStep ? [`超时步骤：${clean(notice.timeoutStep)}`] : []),
     ...(notice.durationMs === undefined ? [] : [`耗时：${notice.durationMs} ms`]),
     ...(notice.safetyReason ? [`拦截原因：${clean(notice.safetyReason)}`] : []),
     ...(notice.blockedOptions?.length

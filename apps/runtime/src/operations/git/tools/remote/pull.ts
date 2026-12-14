@@ -22,8 +22,9 @@ export async function planPull(context: MutationContext, raw: unknown) {
       '\n分支：' +
       targetBranch +
       '\n先获取远端分支，再校验安全路径并仅快进合并；失败时获取的远程引用可能已更新。',
-    async () => {
-      const hash = await fetchBranch(session, target)
+    async (onProgress) => {
+      onProgress?.('fetching')
+      const hash = await fetchBranch(session, target, () => onProgress?.('fetched'))
       if ((await session.ref('HEAD')) !== head || (await session.currentBranch()) !== branch)
         throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
       const old = state.worktree as Awaited<ReturnType<typeof worktreeSnapshot>>
@@ -31,7 +32,9 @@ export async function planPull(context: MutationContext, raw: unknown) {
         throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
       await assertAncestor(session, head, hash)
       await snapshot([hash])
+      onProgress?.('merging')
       await session.run(['merge', '--ff-only', '--no-edit', '--no-overwrite-ignore', hash])
+      onProgress?.('merged')
       return { remote, branch: targetBranch, hash }
     },
     remoteApprovalDetails(target),

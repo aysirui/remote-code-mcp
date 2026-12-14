@@ -17,6 +17,7 @@ import { operationApprovalContext, operationHandler } from '../src/operations/di
 import { execute } from '../src/operations/executors'
 import * as gitExecutor from '../src/operations/git/core/executor'
 import { GitSession, openGitSession } from '../src/operations/git/core/session'
+import { GitTimeoutError } from '../src/operations/git/core/timeout'
 import { displayRemoteAddress } from '../src/operations/git/tools/remote/target'
 import { requiresApproval } from '../src/requests/approval-policy'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
@@ -515,4 +516,67 @@ test('已删除文件审批指纹在文件恢复后失效，并拒绝将整个�
     }),
   ).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
   expect(git('diff', '--cached', '--name-only')).toBe('')
+})
+
+test('远程拉取使用独立执行预算，获取成功后合并超时报告已确认进度', async () => {
+  git('remote', 'add', 'origin', 'git@example.invalid:owner/project.git')
+  const hash = git('rev-parse', 'HEAD')
+  const custom = {
+    ...settings,
+    gitCommitTimeoutMs: 5000,
+    gitMutationTimeoutMs: 5000,
+    gitRemoteTimeoutMs: 180000,
+  }
+  const progress = jest.fn()
+  const original = GitSession.prototype.run
+  const run = jest.spyOn(GitSession.prototype, 'run').mockImplementation(async function (
+    this: GitSession,
+    args,
+    maxBuffer,
+    acceptExitOne,
+  ) {
+    if (args[0] === 'fetch') {
+      expect(this.remaining('fetch')).toBeGreaterThan(120000)
+      git('update-ref', 'refs/remotes/origin/main', hash)
+      return ''
+    }
+    if (args[0] === 'merge') throw new GitTimeoutError('merge')
+    return original.call(this, args, maxBuffer, acceptExitOne)
+  })
+  try {
+    await expect(
+      operationHandler('git.pull').execute(ws(), { branch: 'main' }, custom, {
+        deadline: Date.now() + 240000,
+        onGitRemoteProgress: progress,
+      }),
+    ).rejects.toMatchObject({ message: 'GIT_OPERATION_TIMEOUT', step: 'merge' })
+    expect(progress.mock.calls).toEqual([['fetching'], ['fetched'], ['merging']])
+  } finally {
+    run.mockRestore()
+  }
+})
+
+test('远程获取失败时不误报远程获取成功', async () => {
+  git('remote', 'add', 'origin', 'git@example.invalid:owner/project.git')
+  const progress = jest.fn()
+  const original = GitSession.prototype.run
+  const run = jest.spyOn(GitSession.prototype, 'run').mockImplementation(async function (
+    this: GitSession,
+    args,
+    maxBuffer,
+    acceptExitOne,
+  ) {
+    if (args[0] === 'fetch') throw new GitTimeoutError('fetch')
+    return original.call(this, args, maxBuffer, acceptExitOne)
+  })
+  try {
+    await expect(
+      operationHandler('git.pull').execute(ws(), { branch: 'main' }, settings, {
+        onGitRemoteProgress: progress,
+      }),
+    ).rejects.toMatchObject({ message: 'GIT_OPERATION_TIMEOUT', step: 'fetch' })
+    expect(progress.mock.calls).toEqual([['fetching']])
+  } finally {
+    run.mockRestore()
+  }
 })

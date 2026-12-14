@@ -94,6 +94,7 @@ export async function assertRemoteTarget(
 export async function fetchBranch(
   session: GitSession,
   target: Awaited<ReturnType<typeof resolveRemoteTarget>>,
+  onFetched?: () => void,
 ) {
   await assertRemoteTarget(session, target)
   await runRemote(() =>
@@ -113,5 +114,6 @@ export async function fetchBranch(
       128 * 1024,
     ),
   )
+  onFetched?.()
   return exactRef(session, target.tracking)
 }

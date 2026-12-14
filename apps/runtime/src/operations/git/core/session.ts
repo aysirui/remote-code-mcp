@@ -7,6 +7,14 @@ import type { RuntimeSettings } from '@rcm/protocol'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 import { exec, gitArgs, gitEnv, openGitRepository } from './executor'
+import { gitRemaining, GitTimeoutError } from './timeout'
+
+/** 固定 Git 参数中的子命令，不将路径、URL 或提交说明写入诊断摘要。 */
+function gitSubcommand(args: string[]) {
+  let offset = 0
+  while (args[offset] === '-c') offset += 2
+  return (args[offset] === '--literal-pathspecs' ? args[offset + 1] : args[offset]) ?? 'git'
+}
 
 export const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 export const splitNul = (value: string) => value.split('\0').filter(Boolean)
@@ -25,7 +33,7 @@ export async function openGitSession(
   settings: RuntimeSettings,
   deadline = Date.now() + settings.gitReadTimeoutMs,
 ) {
-  const { root, configBytes } = await openGitRepository(workspace)
+  const { root, configBytes } = await openGitRepository(workspace, deadline)
   const metadata = path.join(root, '.git')
   return new GitSession(workspace, root, metadata, settings, deadline, digest(configBytes))
 }
@@ -39,10 +47,8 @@ export class GitSession {
     readonly deadline: number,
     readonly configHash: string,
   ) {}
-  remaining() {
-    const ms = this.deadline - Date.now()
-    if (ms <= 0) throw Error('GIT_READ_TIMEOUT')
-    return ms
+  remaining(step = 'preparation') {
+    return gitRemaining(this.deadline, step)
   }
   /** 使用同一本机 Git 环境执行固定参数，保留超时、输出上限和配置复核。 */
   async run(args: string[], maxBuffer = 4 * 1024 * 1024, acceptExitOne = false) {
@@ -53,7 +59,7 @@ export class GitSession {
         await exec('git', [...gitArgs, ...args], {
           cwd: this.root,
           env: gitEnv(),
-          timeout: this.remaining(),
+          timeout: this.remaining(gitSubcommand(args)),
           maxBuffer,
           windowsHide: true,
         })
@@ -63,7 +69,7 @@ export class GitSession {
       if (acceptExitOne && e.code === 1) return e.stdout ?? ''
       if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
         throw Error('GIT_OUTPUT_LIMIT', { cause: error })
-      if (e.killed) throw Error('GIT_READ_TIMEOUT', { cause: error })
+      if (e.killed) throw new GitTimeoutError(gitSubcommand(args), error)
       throw error
     }
   }
@@ -91,8 +97,9 @@ export class GitSession {
   async checkName(ref: string) {
     try {
       await this.run(['check-ref-format', ref], 1024)
-    } catch {
-      throw Error('GIT_INVALID_REF')
+    } catch (error) {
+      if (error instanceof GitTimeoutError) throw error
+      throw Error('GIT_INVALID_REF', { cause: error })
     }
   }
   async tree(hash: string) {

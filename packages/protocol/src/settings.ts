@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { GitOperation } from './operations.js'
+
 /** 用户可调整的运行配置：默认值、范围和中文名称统一维护。时间为毫秒，容量为字节。 */
 export const runtimeSettingDefinitions = {
   fileTextLimitBytes: { default: 524288, min: 65536, max: 2 * 1024 * 1024, label: '文本读写上限' },
@@ -54,9 +56,11 @@ export const runtimeSettingDefinitions = {
   gitDiffMaxFiles: { default: 2000, min: 100, max: 5000, label: 'Git Diff 最大差异文件数' },
   gitAddMaxFiles: { default: 50, min: 1, max: 100, label: 'Git Add 单次文件数' },
   gitCommitMaxFiles: { default: 100, min: 1, max: 500, label: 'Git Commit 暂存文件数' },
-  gitReadTimeoutMs: { default: 10000, min: 5000, max: 120000, label: 'Git 读取超时' },
-  gitAddTimeoutMs: { default: 15000, min: 5000, max: 120000, label: 'Git 暂存超时' },
-  gitCommitTimeoutMs: { default: 20000, min: 5000, max: 120000, label: 'Git 提交超时' },
+  gitReadTimeoutMs: { default: 30000, min: 5000, max: 120000, label: 'Git 查询超时' },
+  gitAddTimeoutMs: { default: 60000, min: 5000, max: 180000, label: 'Git 暂存超时' },
+  gitCommitTimeoutMs: { default: 60000, min: 5000, max: 180000, label: 'Git 提交超时' },
+  gitMutationTimeoutMs: { default: 60000, min: 5000, max: 180000, label: 'Git 本地修改超时' },
+  gitRemoteTimeoutMs: { default: 180000, min: 10000, max: 600000, label: 'Git 远程同步超时' },
   gitDiffLimitBytes: { default: 524288, min: 65536, max: 2 * 1024 * 1024, label: 'Git Diff 上限' },
   gitAddFileLimitBytes: {
     default: 5242880,
@@ -121,3 +125,42 @@ export function resolveRuntimeSettings(
 export const RpcRuntimeSettingsSchema = RuntimeSettingsSchema.partial()
   .strip()
   .transform((settings) => resolveRuntimeSettings(settings))
+
+/** Git 操作执行预算：按业务类型区分，不以读写权限代替超时配置。 */
+export function gitOperationTimeoutMs(operation: GitOperation, settings: RuntimeSettings): number {
+  switch (operation) {
+    case 'git.add':
+      return settings.gitAddTimeoutMs
+    case 'git.commit':
+      return settings.gitCommitTimeoutMs
+    case 'git.switch':
+    case 'git.restore':
+      return settings.gitMutationTimeoutMs
+    case 'git.pull':
+    case 'git.push':
+      return settings.gitRemoteTimeoutMs
+    default:
+      return settings.gitReadTimeoutMs
+  }
+}
+
+/** 远程操作的审批计划仅做本地校验，无须占用网络同步预算。 */
+export function gitPreparationTimeoutMs(
+  operation: GitOperation,
+  settings: RuntimeSettings,
+): number {
+  return operation === 'git.pull' || operation === 'git.push'
+    ? settings.gitMutationTimeoutMs
+    : gitOperationTimeoutMs(operation, settings)
+}
+
+/** RPC 覆盖前检、审批等待、审批资源复核及执行，另预留响应时间。 */
+export function gitRpcTimeoutMs(operation: GitOperation, settings: RuntimeSettings): number {
+  return Math.max(
+    settings.rpcTimeoutMs,
+    settings.approvalTimeoutMs +
+      3 * gitPreparationTimeoutMs(operation, settings) +
+      gitOperationTimeoutMs(operation, settings) +
+      15000,
+  )
+}

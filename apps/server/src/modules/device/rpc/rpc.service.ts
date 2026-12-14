@@ -79,7 +79,8 @@ export class DeviceRpcService {
       const settings = settingsSnapshot ?? device.settings
       handler.validate?.(context, settings)
       const timeoutMs =
-        handler.timeout?.(settings) ?? Math.max(settings.rpcTimeoutMs, settings.approvalTimeoutMs)
+        handler.timeout?.(settings, operation) ??
+        Math.max(settings.rpcTimeoutMs, settings.approvalTimeoutMs)
       const recipients = await this.bindings.recipients(userId).catch(() => {
         this.logger.warn({ event: 'approval.recipients_failed', requestId: operationId })
         return []

@@ -28,7 +28,7 @@ test.each([
 })
 
 test('已有安全、状态和超时错误不重新分类，正常结果保持不变', async () => {
-  const error = Error('GIT_READ_TIMEOUT')
+  const error = Error('GIT_OPERATION_TIMEOUT')
   await expect(
     runRemote(async () => {
       throw error

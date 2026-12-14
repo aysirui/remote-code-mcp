@@ -2,9 +2,13 @@ import { BadRequestException, NotFoundException } from '@nestjs/common'
 
 import {
   DEFAULT_SETTINGS,
+  gitOperationTimeoutMs,
+  gitPreparationTimeoutMs,
+  gitRpcTimeoutMs,
   McpToolInputs,
   resolveRuntimeSettings,
   RPC_MESSAGE_LIMIT_BYTES,
+  rpcErrorCategory,
   RpcRuntimeSettingsSchema,
   RuntimeSettingsOverrideSchema,
 } from '@rcm/protocol'
@@ -32,6 +36,44 @@ test('配置继承按系统、用户、工作区逐项覆盖，且不修改系�
     ...DEFAULT_SETTINGS,
     commandTimeoutMs: 90_000,
   })
+})
+
+test('Git 五类执行超时独立配置，远程 RPC 预留审批及校验预算', () => {
+  expect(DEFAULT_SETTINGS).toMatchObject({
+    gitReadTimeoutMs: 30000,
+    gitAddTimeoutMs: 60000,
+    gitCommitTimeoutMs: 60000,
+    gitMutationTimeoutMs: 60000,
+    gitRemoteTimeoutMs: 180000,
+  })
+  const settings = resolveRuntimeSettings(
+    { gitReadTimeoutMs: 20000, gitCommitTimeoutMs: 50000 },
+    {
+      gitAddTimeoutMs: 40000,
+      gitMutationTimeoutMs: 90000,
+      gitRemoteTimeoutMs: 600000,
+      rpcTimeoutMs: 30000,
+      approvalTimeoutMs: 60000,
+    },
+  )
+  expect(gitOperationTimeoutMs('git.status', settings)).toBe(20000)
+  expect(gitOperationTimeoutMs('git.add', settings)).toBe(40000)
+  expect(gitOperationTimeoutMs('git.commit', settings)).toBe(50000)
+  expect(gitOperationTimeoutMs('git.restore', settings)).toBe(90000)
+  expect(gitOperationTimeoutMs('git.switch', settings)).toBe(90000)
+  expect(gitOperationTimeoutMs('git.pull', settings)).toBe(600000)
+  expect(gitOperationTimeoutMs('git.push', settings)).toBe(600000)
+  expect(gitPreparationTimeoutMs('git.pull', settings)).toBe(90000)
+  expect(gitRpcTimeoutMs('git.pull', settings)).toBeGreaterThan(
+    settings.approvalTimeoutMs + settings.gitRemoteTimeoutMs,
+  )
+  expect(RuntimeSettingsOverrideSchema.safeParse({ gitRemoteTimeoutMs: 600001 }).success).toBe(
+    false,
+  )
+  expect(RpcRuntimeSettingsSchema.parse({ gitCommitTimeoutMs: 20000 }).gitRemoteTimeoutMs).toBe(
+    180000,
+  )
+  expect(rpcErrorCategory('GIT_OPERATION_TIMEOUT')).toBe('resource')
 })
 
 test('工作区配置仅允许所属用户修改，非法配置不持久化或审计', async () => {

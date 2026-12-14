@@ -78,7 +78,7 @@ export async function worktreeSnapshot(
   const snapshot: Array<{ path: string; hash?: string }> = []
   let total = 0
   for (const file of files) {
-    session.remaining()
+    session.remaining('snapshot')
     const found = await inspectPath(session, file, tracked.has(file))
     if (!found) {
       snapshot.push({ path: file })

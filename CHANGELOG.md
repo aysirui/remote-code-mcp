@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/aysirui/remote-code-mcp/compare/v0.15.0...v0.15.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **git:** 独立配置操作超时并完善远程同步诊断 ([4caef53](https://github.com/aysirui/remote-code-mcp/commit/4caef533590519f7b623ffb0849b486ebfa4d2b2))
+
 ## [0.15.0](https://github.com/aysirui/remote-code-mcp/compare/v0.14.0...v0.15.0) (2026-12-12)
 
 

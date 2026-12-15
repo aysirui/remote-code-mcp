@@ -97,7 +97,13 @@ export class CardCapability extends BotCapability<CardAdapter> implements CardCl
     const { binding } = this.requireIssued(ref)
     const adapter = this.requireAdapter(ref.botId, 'cards.update')
     if (!adapter.update) throw new UnsupportedCapabilityError('cards.update')
-    await adapter.update(ref, card, binding)
+    try {
+      await adapter.update(ref, card, binding)
+    } catch (error) {
+      // 仅 SDK 定义的公开错误可以进入日志，避免泄露第三方响应正文或凭据。
+      this.context.error(error instanceof BotPlatformError ? error : new Error('卡片主动更新失败'))
+      throw error
+    }
   }
 
   /** 优先主动更新或交给有效点击窗口；两者均不可用时才按需补发结果。 */

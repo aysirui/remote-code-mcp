@@ -207,9 +207,20 @@ test('拒绝脏工作树、不安全 Git 配置及 Git 权限禁用；修改工�
   await expect(requiresApproval(ws(), request('git.add', { paths: ['README.md'] }))).resolves.toBe(
     false,
   )
-  await expect(
-    requiresApproval(ws(), request('git.restore', { paths: ['README.md'] })),
-  ).resolves.toBe(true)
+  for (const [operation, payload] of [
+    ['git.restore', { paths: ['README.md'] }],
+    ['git.switch', { name: 'feature' }],
+    ['git.pull', { branch: 'main' }],
+    ['git.push', { branch: 'main' }],
+  ] as const) {
+    await expect(requiresApproval(ws(), request(operation, payload))).resolves.toBe(false)
+    await expect(
+      requiresApproval(
+        { ...ws(), policies: { ...ws().policies, gitWrite: 'approval' } },
+        request(operation, payload),
+      ),
+    ).resolves.toBe(true)
+  }
   await expect(
     execute(
       { ...ws(), policies: { ...ws().policies, gitRead: 'deny' } },
@@ -329,7 +340,13 @@ test.each([
 test('SSH pull/push 审批及 pushurl 变更复核', async () => {
   git('remote', 'add', 'origin', 'git@example.invalid:private/project.git')
   for (const op of ['git.pull', 'git.push'] as const) {
-    expect(await requiresApproval(ws(), request(op, { branch: 'main' }))).toBe(true)
+    expect(await requiresApproval(ws(), request(op, { branch: 'main' }))).toBe(false)
+    expect(
+      await requiresApproval(
+        { ...ws(), policies: { ...ws().policies, gitWrite: 'approval' } },
+        request(op, { branch: 'main' }),
+      ),
+    ).toBe(true)
     expect(await operationApprovalContext(ws(), op, { branch: 'main' }, settings)).toMatchObject({
       fingerprint: expect.any(String),
       preview: expect.stringContaining('ssh://example.invalid/private/project.git'),

@@ -115,5 +115,5 @@ export async function inspectDeleteTarget(
   return { entryCount, fingerprint, contentHash: entries[0]?.contentHash }
 }
 
-/** 删除审批阈值：递归删除超过 20 个目录项时，即使策略为 allow 也必须人工确认。 */
+/** 递归删除安全上限：超过有效目录项上限时直接拒绝，与审批策略无关。 */
 export const HIGH_RISK_DELETE_THRESHOLD = DEFAULT_SETTINGS.fileDeleteMaxEntries

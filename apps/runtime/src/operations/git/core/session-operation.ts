@@ -8,9 +8,8 @@ import {
 } from '@rcm/protocol'
 
 import { assertSafeRelativePath } from '../../../workspace/filesystem/path-safety'
-import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
+import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
-import { gitRequiresApproval } from '../approval/policy'
 
 import { createMutationContext, type MutationContext, type MutationPlan } from './mutation-plan'
 import { type GitSession, openGitSession } from './session'
@@ -79,11 +78,6 @@ export function definePlannedMutation(
     return { session, plan: await prepare(context, raw) }
   }
   return {
-    requiresApproval(workspace) {
-      return (
-        gitRequiresApproval(operation) || policyForOperation(workspace, operation) === 'approval'
-      )
-    },
     async validate(_workspace, raw) {
       // 完整仓库和业务安全检查在审批计划生成与实际执行时完成，避免重复构造相同计划。
       validatePayload(operation, raw)

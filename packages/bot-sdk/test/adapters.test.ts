@@ -154,6 +154,7 @@ test('钉钉群文字使用群接口，卡片投放使用群模型，IM_GROUP �
   const http = mock.method(globalThis, 'fetch', async (url: string, _init?: RequestInit) => {
     if (url.endsWith('/accessToken')) return Response.json({ accessToken: 'token', expireIn: 7200 })
     if (url.endsWith('/groupMessages/send')) return Response.json({ processQueryKey: 'sent' })
+    if (_init?.method === 'PUT') return Response.json({ success: true, result: true })
     return Response.json({ success: true, result: { deliverResults: [{ success: true }] } })
   })
   const bot = createBot({
@@ -525,7 +526,9 @@ test('同一个钉钉连接使用两套模板，更新和点击各自沿用原�
   const http = mock.method(globalThis, 'fetch', async (url: string, _init?: RequestInit) =>
     url.endsWith('/accessToken')
       ? Response.json({ accessToken: 'token', expireIn: 7200 })
-      : Response.json({ success: true, result: { deliverResults: [{ success: true }] } }),
+      : _init?.method === 'PUT'
+        ? Response.json({ success: true, result: true })
+        : Response.json({ success: true, result: { deliverResults: [{ success: true }] } }),
   )
   const adapter = createDingtalkAdapter({
     id: 'ding',
@@ -641,7 +644,9 @@ test('钉钉真实回调缺少场域字段时仍按原卡识别动作，拒绝�
   const http = mock.method(globalThis, 'fetch', async (url: string, _init?: RequestInit) =>
     url.endsWith('/accessToken')
       ? Response.json({ accessToken: 'token', expireIn: 7200 })
-      : Response.json({ success: true, result: { deliverResults: [{ success: true }] } }),
+      : _init?.method === 'PUT'
+        ? Response.json({ success: true, result: true })
+        : Response.json({ success: true, result: { deliverResults: [{ success: true }] } }),
   )
   const bot = createBot({
     adapter: createDingtalkAdapter({ clientId: 'fake', clientSecret: 'fake', corpId: 'corp' }),
@@ -735,6 +740,7 @@ test('钉钉 OpenAPI 主动投放、Stream 点击回执、主动更新和平台�
   const ack = mock.method(DWClient.prototype, 'socketCallBackResponse', () => undefined)
   let textRejected = false
   let updateSuccess = true
+  let updateResult = true
   let cardResponse = () =>
     Response.json({ success: true, result: { deliverResults: [{ success: true }] } })
   const http = mock.method(globalThis, 'fetch', async (url: string, _init?: RequestInit) => {
@@ -746,7 +752,7 @@ test('钉钉 OpenAPI 主动投放、Stream 点击回执、主动更新和平台�
       )
     return url.endsWith('/createAndDeliver')
       ? cardResponse()
-      : Response.json({ success: updateSuccess })
+      : Response.json({ success: updateSuccess, result: updateResult })
   })
   const adapter = createDingtalkAdapter({
     id: 'ding',
@@ -840,7 +846,7 @@ test('钉钉 OpenAPI 主动投放、Stream 点击回执、主动更新和平台�
           ...card,
           buttons: [card.buttons[0], { id: 'deny', label: '拒绝' }],
         }),
-        /钉钉卡片更新失败/,
+        /钉钉未确认原卡更新成功/,
       )
       updateSuccess = true
     }
@@ -893,6 +899,14 @@ test('钉钉 OpenAPI 主动投放、Stream 点击回执、主动更新和平台�
   assert.ok(cardDiagnostics.every((message) => !/member|elsewhere|私聊内容/.test(message)))
   await cards.update(ref, done)
   assert.equal(http.mock.calls.at(-1)?.arguments[1]?.method, 'PUT')
+  const updated = JSON.parse(http.mock.calls.at(-1)?.arguments[1]?.body as string)
+  assert.equal(updated.cardUpdateOptions.updateCardDataByKey, true)
+  assert.equal(updated.userIdType, 1)
+  assert.equal(updated.cardData.cardParamMap.showFirst, 'false')
+  assert.equal(updated.cardData.cardParamMap.showSecond, 'false')
+  updateResult = false
+  await assert.rejects(cards.update(ref, done), /钉钉未确认原卡更新成功/)
+  updateResult = true
   textRejected = true
   await assert.rejects(text.send(user, '不会投递'), /未接受/)
   cardResponse = () =>
@@ -952,6 +966,73 @@ test('钉钉 OpenAPI 主动投放、Stream 点击回执、主动更新和平台�
       error.message.includes('网络请求失败（ENOTFOUND）') && !error.message.includes('敏感值'),
   )
   await bot.stop()
+})
+
+test('钉钉慢审批先确认 Stream 回调，稍后仍主动更新原卡且不重复回执', async ({ mock }) => {
+  mock.method(DWClient.prototype, 'connect', async function (this: DWClient) {
+    this.connected = true
+  })
+  mock.method(DWClient.prototype, 'disconnect', () => undefined)
+  const ack = mock.method(DWClient.prototype, 'socketCallBackResponse', () => undefined)
+  const http = mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/accessToken')) return Response.json({ accessToken: 'token', expireIn: 7200 })
+    if (init?.method === 'PUT') return Response.json({ success: true, result: true })
+    return Response.json({ success: true, result: { deliverResults: [{ success: true }] } })
+  })
+  const bot = createBot({
+    adapter: createDingtalkAdapter({
+      clientId: 'fake',
+      clientSecret: 'fake',
+      corpId: 'corp',
+      cards: { templateId: 'template' },
+    }),
+  })
+  const cards = bot.cards
+  let approve!: () => void
+  let finished!: () => void
+  const confirmation = new Promise<void>((resolve) => {
+    approve = resolve
+  })
+  const completed = new Promise<void>((resolve) => {
+    finished = resolve
+  })
+  cards.onAction(async (event) => {
+    await confirmation
+    await event.update(done)
+    finished()
+  })
+  await bot.start()
+  try {
+    const ref = await cards.send({ botId: 'dingtalk', userId: 'member' }, card)
+    const client = bot.native
+    client.emit(TOPIC_CARD, {
+      headers: { messageId: 'slow-approval' },
+      data: JSON.stringify({
+        corpId: 'corp',
+        userId: 'member',
+        outTrackId: ref.cardId,
+        content: JSON.stringify({ cardPrivateData: { params: { botSdkAction: 'approve' } } }),
+      }),
+    } as DWClientDownStream)
+    await new Promise<void>((resolve) => setTimeout(resolve, 1600))
+    assert.equal(ack.mock.calls.length, 1)
+    assert.deepEqual(ack.mock.calls[0].arguments, ['slow-approval', {}])
+    assert.equal(
+      http.mock.calls.filter(({ arguments: args }) => args[1]?.method === 'PUT').length,
+      0,
+    )
+    approve()
+    await completed
+    await setImmediate()
+    assert.equal(
+      http.mock.calls.filter(({ arguments: args }) => args[1]?.method === 'PUT').length,
+      1,
+    )
+    assert.equal(ack.mock.calls.length, 1)
+  } finally {
+    approve()
+    await bot.stop()
+  }
 })
 
 test('钉钉自动装配文字和卡片回调，重启不重复注册', async ({ mock }) => {

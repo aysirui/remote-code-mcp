@@ -20,6 +20,7 @@ interface Delivery {
   reference: string
   expiresAt: number
   answer: (approved: boolean) => Promise<boolean>
+  processing?: boolean
 }
 
 /** 原卡结果标题；审批通过只表示批准了请求。 */
@@ -33,6 +34,11 @@ const messages = {
 /** Runtime 返回的审批结论。 */
 type ApprovalStatus = keyof typeof messages
 
+type ClosedDelivery = Pick<Delivery, 'recipient' | 'reference'> & {
+  status: ApprovalStatus
+  forgetAt: number
+}
+
 /**
  * 业务用途：Bot 审批卡片服务，为外部消息渠道提供交互式审批能力。
  *
@@ -44,6 +50,7 @@ type ApprovalStatus = keyof typeof messages
 export class BotCardService {
   private readonly logger = new Logger(BotCardService.name)
   private readonly deliveries = new Map<string, Delivery>()
+  private readonly closed = new Map<string, ClosedDelivery>()
   constructor(
     private readonly registry: BotRegistry,
     private readonly bindings: BotBindingService,
@@ -60,13 +67,17 @@ export class BotCardService {
     if (conversation?.type === 'group') return
     const trace = { channel, cardId }
     this.logger.log({ event: 'approval.callback_received', ...trace })
-    const delivery = this.deliveries.get(channel + ':' + cardId)
-    if (!delivery || delivery.expiresAt <= Date.now()) {
+    const key = channel + ':' + cardId
+    const delivery = this.deliveries.get(key)
+    const closed = this.closed.get(key)
+    const record = delivery ?? closed
+    if (!record || (closed && closed.forgetAt <= Date.now())) {
+      this.closed.delete(key)
       this.logger.warn({ event: 'approval.callback_ignored', ...trace, reason: 'CARD_INACTIVE' })
       return
     }
     if (
-      actorId !== delivery.recipient.platformUserId ||
+      actorId !== record.recipient.platformUserId ||
       (actionId !== 'approve' && actionId !== 'deny')
     ) {
       this.logger.warn({
@@ -76,10 +87,47 @@ export class BotCardService {
       })
       return
     }
-    const confirmed = await delivery.answer(actionId === 'approve')
+    if (!delivery || delivery.expiresAt <= Date.now()) {
+      await this.feedback(record, closed ? messages[closed.status] : messages.expired)
+      return
+    }
+    if (delivery.processing) {
+      await this.feedback(delivery, '审批正在处理，请勿重复点击')
+      return
+    }
+    delivery.processing = true
     const fields = { ...trace, requestId: delivery.requestId, approvalId: delivery.approvalId }
-    if (confirmed) this.logger.log({ event: 'approval.callback_confirmed', ...fields })
-    else this.logger.warn({ event: 'approval.callback_unconfirmed', ...fields })
+    try {
+      const confirmed = await delivery.answer(actionId === 'approve')
+      if (confirmed) this.logger.log({ event: 'approval.callback_confirmed', ...fields })
+      else {
+        this.logger.warn({ event: 'approval.callback_unconfirmed', ...fields })
+        const settled = this.closed.get(key)
+        await this.feedback(
+          delivery,
+          settled ? messages[settled.status] : '审批尚未确认，请查看 Runtime 审批状态',
+        )
+      }
+    } catch {
+      this.logger.warn({ event: 'approval.callback_failed', ...fields })
+      await this.feedback(delivery, '审批处理失败，请查看 Runtime 审批状态')
+    } finally {
+      delivery.processing = false
+    }
+  }
+
+  /** 仅向仍有效的原卡私聊绑定反馈，不修改已经结算的执行结果卡。 */
+  private async feedback(record: Pick<Delivery, 'recipient' | 'reference'>, message: string) {
+    const { recipient, reference } = record
+    try {
+      if (!(await this.bindings.isCurrent(recipient))) return
+      await this.registry.manager?.messages.send(
+        { botId: recipient.channel, userId: recipient.platformUserId },
+        message + '\n' + reference,
+      )
+    } catch {
+      this.logger.warn({ event: 'approval.feedback_failed', channel: recipient.channel })
+    }
   }
 
   /** 私发审批卡；设备显示名由 Server 提供，失败不影响 Runtime 本地审批。 */
@@ -130,8 +178,19 @@ export class BotCardService {
     const key = ref.botId + ':' + ref.cardId
     const delivery = this.deliveries.get(key)
     this.deliveries.delete(key)
+    if (!delivery) return
+    // 保留短期结论供旧按钮反馈，不保留可执行的审批回调或正文。
+    const now = Date.now()
+    for (const [id, item] of this.closed) if (item.forgetAt <= now) this.closed.delete(id)
+    this.closed.set(key, {
+      recipient: delivery.recipient,
+      reference: delivery.reference,
+      status,
+      forgetAt: now + 10 * 60_000,
+    })
+    if (this.closed.size > 1000) this.closed.delete(this.closed.keys().next().value!)
     const cards = this.registry.manager?.cards
-    if (!cards || !delivery) return
+    if (!cards) return
     const title = messages[status]
     const trace = {
       channel: ref.botId,
@@ -142,7 +201,14 @@ export class BotCardService {
     }
     const result = await cards
       .update(ref, { title, body: delivery.body, buttons: [] })
-      .catch(() => 'unavailable' as const)
+      .catch((error: unknown) => {
+        this.logger.warn({
+          event: 'approval.card_update_error',
+          ...trace,
+          errorName: error instanceof Error ? error.name : typeof error,
+        })
+        return 'unavailable' as const
+      })
     // 主动更新抛错与不支持更新均补发结果，避免用户误认为未批准；不恢复已消费的审批。
     if (result === 'unavailable') {
       this.logger.warn({ event: 'approval.card_update_failed', ...trace })

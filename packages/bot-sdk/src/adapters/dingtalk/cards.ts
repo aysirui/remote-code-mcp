@@ -19,6 +19,9 @@ const diagnostics = {
     'param.openSpaceModelInvalid',
     'param.templateNotExist',
     'param.templateUnpublished',
+    'param.cardNotExist',
+    'param.outTrackIdEmpty',
+    'param.cardDataAndPrivateDataBothEmpty',
     'spaces of card is empty',
     'spaceId is illegal',
     'chatbot not exist',
@@ -203,7 +206,7 @@ export function createCardAdapter(
             else if (typeof actionId !== 'string' || !actionId)
               diagnose?.('钉钉卡片回调未匹配按钮组件或有效动作参数。')
             if (config && typeof actionId === 'string' && actionId) {
-              const response = await events.action({
+              const handling = events.action({
                 botId: id,
                 actorId: event.userId,
                 cardId: event.outTrackId,
@@ -219,6 +222,19 @@ export function createCardAdapter(
                     }
                   : {}),
               })
+              // Stream 回执不能被设备审批或 OpenAPI 网络延迟长期阻塞；
+              // 超出回执预算时业务仍继续，最终状态由主动更新原卡交付。
+              let timer: ReturnType<typeof setTimeout> | undefined
+              const response = await Promise.race([
+                handling,
+                new Promise<undefined>((resolve) => {
+                  timer = setTimeout(() => {
+                    diagnose?.('钉钉按钮回执等待超时，业务继续处理。')
+                    resolve(undefined)
+                  }, 1500)
+                }),
+              ]).finally(() => clearTimeout(timer))
+              void handling.catch(() => events.error(new Error('钉钉按钮处理失败')))
               diagnose?.('钉钉卡片按钮已交付业务处理。')
               if (response) {
                 const rendered = renderCard(response.card, config)
@@ -324,10 +340,13 @@ export function createCardAdapter(
         {
           outTrackId: ref.cardId,
           cardData,
+          cardUpdateOptions: { updateCardDataByKey: true },
+          userIdType: 1,
         },
         diagnostics,
-      )) as { success?: boolean }
-      if (!result.success) throw new Error('钉钉卡片更新失败')
+      )) as { success?: boolean; result?: boolean } | undefined
+      if (result?.success !== true || result.result !== true)
+        throw new DingtalkApiError('钉钉未确认原卡更新成功（success/result 未同时为 true）。')
       config.buttonActions = buttonActions
       diagnose?.('钉钉已确认主动更新原卡。')
     },

@@ -99,6 +99,75 @@ test.each([
   expect(cards.send).toHaveBeenCalledTimes(1)
 })
 
+test('旧卡片、并发点击和未确认结果向有效绑定反馈，不重复转发审批', async () => {
+  const service = createBotServices({} as never)
+  const channel = 'dingtalk' as const
+  const ref = { botId: channel, cardId: 'test-card', userId: 'test-user' }
+  const cards = {
+    send: jest.fn().mockResolvedValue(ref),
+    update: jest.fn().mockResolvedValue('updated'),
+  }
+  const sendText = jest.fn().mockResolvedValue(undefined)
+  Object.assign(service.registry, { manager: { cards, messages: { send: sendText } } })
+  const current = jest.spyOn(service.bindings, 'isCurrent').mockResolvedValue(true)
+  const recipient: ApprovalRecipient = {
+    channel,
+    userId: 'owner',
+    appId: 'test-app',
+    platformUserId: 'test-user',
+    revision: 'test-revision',
+    enabled: true,
+  }
+  const notice: ApprovalNotice = {
+    kind: 'approval-notice',
+    approvalId: randomUUID(),
+    requestId: randomUUID(),
+    expiresAt: Date.now() + 60_000,
+    summary: '工作区：项目',
+  }
+  let decide!: (value: boolean) => void
+  const answer = jest.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        decide = resolve
+      }),
+  )
+  await service.cards.deliver(recipient, notice, '测试电脑', answer)
+  const event = {
+    botId: channel,
+    cardId: ref.cardId,
+    actorId: recipient.platformUserId,
+    actionId: 'approve',
+    update: jest.fn(),
+  }
+  const pending = service.cards.handleAction(event)
+  await service.cards.handleAction(event)
+  expect(answer).toHaveBeenCalledTimes(1)
+  expect(sendText).toHaveBeenLastCalledWith(
+    expect.any(Object),
+    expect.stringContaining('审批正在处理'),
+  )
+  decide(false)
+  await pending
+  expect(sendText).toHaveBeenLastCalledWith(
+    expect.any(Object),
+    expect.stringContaining('审批尚未确认'),
+  )
+  await service.cards.close(ref, 'approved')
+  await service.cards.handleAction(event)
+  expect(sendText).toHaveBeenLastCalledWith(
+    expect.any(Object),
+    expect.stringContaining('审批已通过'),
+  )
+  expect(answer).toHaveBeenCalledTimes(1)
+  expect(cards.update).toHaveBeenCalledTimes(1)
+  sendText.mockClear()
+  await service.cards.handleAction({ ...event, actorId: 'other-user' })
+  current.mockResolvedValue(false)
+  await service.cards.handleAction(event)
+  expect(sendText).not.toHaveBeenCalled()
+})
+
 /** 模拟设备侧事件，不连接真实飞书或数据库。 */
 test('多渠道独立投递，绑定变更后旧卡片失效，审批结果同步到所有成功投递的卡片', async () => {
   const binding = {

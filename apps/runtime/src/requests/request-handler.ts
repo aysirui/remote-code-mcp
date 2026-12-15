@@ -194,6 +194,8 @@ export async function handleGatewayMessage(
         'RCM · 审批操作已完成',
         workspaceName + ' · ' + operationDescription(req.operation),
         req.id,
+        undefined,
+        req.operation === 'command.run' ? 'short' : undefined,
       )
     logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
     return {

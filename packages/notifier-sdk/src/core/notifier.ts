@@ -212,10 +212,16 @@ export class Notifier implements NotificationClient {
       ...(message.icon ? { icon: message.icon } : {}),
       ...(buttons.length ? { actions: buttons.map((button) => button.label) } : {}),
       ...(this.platform === 'win32'
-        ? { id, duration: 'long' }
+        ? { id, duration: message.duration ?? 'long' }
         : {
             group: message.id,
-            timeout: Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)),
+            timeout: Math.max(
+              1,
+              Math.min(
+                message.duration === 'short' ? 5 : Infinity,
+                Math.ceil((expiresAt - Date.now()) / 1000),
+              ),
+            ),
           }),
     }
     let settled = false

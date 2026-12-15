@@ -31,6 +31,7 @@ import {
 
 import { LocalEvents } from '../src/local/local-events'
 import { logger } from '../src/logger'
+import type { NotificationService } from '../src/notifications/notification-service'
 import { commandExecutionProvider } from '../src/operations/command/execution/provider'
 import { handleGatewayMessage, type RequestContext } from '../src/requests/request-handler'
 import { WriteApprovalQueue } from '../src/requests/write-approvals'
@@ -767,6 +768,25 @@ test('文件读取失败的绝对路径和系统错误只进入本地日志', as
   }
 })
 
+test('完全允许的高风险命令自动执行，不发出审批事件或成功通知', async () => {
+  const sendApproval = jest.fn()
+  const emit = jest.fn()
+  context.sendApproval = sendApproval
+  context.notifications = { emit } as unknown as NotificationService
+  const request = JSON.parse(
+    rpc('command.run', { executable: 'node', args: ['-e', 'console.log(42)'] }),
+  )
+  request.notifyApproval = true
+  await expect(handleGatewayMessage(JSON.stringify(request), context)).resolves.toMatchObject({
+    success: true,
+    data: { exitCode: 0 },
+    commandExecution: { mode: 'automatic' },
+  })
+  expect(context.approvals.list()).toHaveLength(0)
+  expect(sendApproval).not.toHaveBeenCalled()
+  expect(emit).not.toHaveBeenCalled()
+})
+
 test('接近审批期限批准后，需强制审批的登记命令仍有完整的二十分钟执行预算', async () => {
   jest.useFakeTimers()
   const provider = jest.spyOn(commandExecutionProvider, 'run')
@@ -786,6 +806,8 @@ test('接近审批期限批准后，需强制审批的登记命令仍有完整�
       notifyApproval = resolve
     })
     context.approvals = new WriteApprovalQueue(notifyApproval)
+    const emit = jest.fn()
+    context.notifications = { emit } as unknown as NotificationService
     let notifyExecution!: () => void
     const running = new Promise<void>((resolve) => {
       notifyExecution = resolve
@@ -814,6 +836,14 @@ test('接近审批期限批准后，需强制审批的登记命令仍有完整�
     await jest.advanceTimersByTimeAsync(COMMAND_MAX_TIMEOUT_MS - 1)
     expect(Date.now()).toBeLessThan(request.deadlineAt)
     await expect(pending).resolves.toMatchObject({ success: true, data: { exitCode: 0 } })
+    expect(emit).toHaveBeenCalledWith(
+      'approvalResult',
+      'RCM · 审批操作已完成',
+      expect.any(String),
+      request.id,
+      undefined,
+      'short',
+    )
   } finally {
     provider.mockRestore()
     jest.useRealTimers()

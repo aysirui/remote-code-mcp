@@ -349,7 +349,7 @@ test('底层目录创建和移动也拒绝 Windows ADS 与尾随点', async () =
   }
 })
 
-test('Command allow 策略也必须审批已登记的动态代码入口', async () => {
+test('Command approval 策略必须审批已登记的高风险动态代码入口', async () => {
   const marker = path.join(root, 'command-marker.txt')
   const w = {
     ...workspace(),
@@ -362,6 +362,7 @@ test('Command allow 策略也必须审批已登记的动态代码入口', async 
       },
     ],
   }
+  w.policies.command = 'approval'
   await expect(execute(w, rpc('command.run', { command: 'unsafe' }))).rejects.toThrow(
     'COMMAND_APPROVAL_REQUIRED',
   )

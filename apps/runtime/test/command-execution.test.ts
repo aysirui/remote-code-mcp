@@ -218,13 +218,15 @@ test('命令 ID 与临时程序参数互斥，不允许悄悄覆盖固定参数�
   })
 })
 
-test('本地登记的动态代码也须逐次审批', () => {
-  const w = workspace()
-  w.commands = [{ ...registered, args: ['-e', '1+1'] }]
-  expect(commandDecision(w, { command: registered.id })).toMatchObject({
-    risk: { level: 'high' },
-    requiresApproval: true,
-  })
+test('本地登记的高风险命令仅在审批执行模式下审批', () => {
+  for (const policy of ['allow', 'approval'] as const) {
+    const w = workspace(policy)
+    w.commands = [{ ...registered, args: ['-e', '1+1'] }]
+    expect(commandDecision(w, { command: registered.id })).toMatchObject({
+      risk: { level: 'high' },
+      requiresApproval: policy === 'approval',
+    })
+  }
 })
 
 test.each(['pnpm', 'npm', 'yarn', 'bun'])('内置 %s 支持全部项目任务', (executable) => {
@@ -378,7 +380,7 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
   ).toBe(true)
   expect(
     commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] }),
-  ).toMatchObject({ risk: { level: 'high' }, requiresApproval: true })
+  ).toMatchObject({ risk: { level: 'high' }, requiresApproval: false })
   for (const policy of ['approval', 'allow'] as const) {
     const w = workspace(policy)
     w.commands = [
@@ -387,7 +389,7 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
     ]
     expect(commandDecision(w, { command: 'risk' })).toMatchObject({
       risk: { level: 'high' },
-      requiresApproval: true,
+      requiresApproval: policy === 'approval',
     })
     expect(() => commandDecision(w, { executable: 'rm', args: ['-rf', '/'] })).toThrow(
       'COMMAND_SAFETY_DENIED',
@@ -429,7 +431,7 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
   }
 })
 
-test('动态执行、外部工具、配置写入和服务变更在 allow 下仍须审批', () => {
+test('动态执行、外部工具、配置写入和服务变更遵循工作区审批策略', () => {
   const operations = [
     { executable: 'node', args: ['--eval', '1 + 1'] },
     { executable: 'python3', args: ['-Ic', 'print(1)'] },
@@ -448,7 +450,9 @@ test('动态执行、外部工具、配置写入和服务变更在 allow 下仍�
   ]
   for (const input of operations) {
     for (const policy of ['approval', 'allow'] as const) {
-      expect(commandDecision(workspace(policy), input)).toMatchObject({ requiresApproval: true })
+      expect(commandDecision(workspace(policy), input)).toMatchObject({
+        requiresApproval: policy === 'approval',
+      })
       expect(commandDecision(workspace(policy), input).risk.level).toMatch(/^high$/)
     }
     expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
@@ -480,6 +484,20 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
   expect(record).toHaveBeenCalledWith({ executable: 'node', args: ['--version'] })
   expect(info).toHaveBeenCalledWith({ mode: 'automatic', durationMs: expect.any(Number) })
   await expect(execute(workspace('approval'), request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
+})
+
+test('完全允许模式保留高风险评级并自动执行无害测试命令', async () => {
+  const w = workspace('allow')
+  const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
+  expect(commandDecision(w, input)).toMatchObject({
+    risk: { level: 'high' },
+    requiresApproval: false,
+  })
+  const info = jest.fn()
+  await expect(
+    execute(w, { ...rpc(input), notifyApproval: true }, { onCommandExecutionInfo: info }),
+  ).resolves.toMatchObject({ exitCode: 0, output: expect.stringContaining('42') })
+  expect(info).toHaveBeenCalledWith({ mode: 'automatic', durationMs: expect.any(Number) })
 })
 
 test('安全禁止的命令即使传入审批指纹也不能启动', async () => {
@@ -560,8 +578,8 @@ test('普通项目测试失败或超时仍返回执行结果，不携带完整�
   }
 })
 
-test('完全允许仍强制审批直接动态代码，批准绑定本次参数', async () => {
-  const w = workspace('allow')
+test('审批执行模式下高风险命令的批准绑定本次参数', async () => {
+  const w = workspace('approval')
   const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
   const request = rpc(input)
   const provider = jest.spyOn(commandExecutionProvider, 'run')
@@ -607,14 +625,14 @@ test.each([
 ] as const)('%s %j 分类为 %s', (executable, args, level) => {
   const decision = commandDecision(workspace(), { executable, args: [...args] })
   expect(decision.risk.level).toBe(level)
-  expect(decision.requiresApproval).toBe(level !== 'normal')
+  expect(decision.requiresApproval).toBe(false)
 })
 
 test('规则优先级保留动态代码、路径边界及明确禁止行为', () => {
   const w = workspace('allow')
   expect(commandDecision(w, { executable: 'bun', args: ['eval', '1+1'] })).toMatchObject({
     risk: { level: 'high', ruleId: 'INTERPRETER_INLINE_CODE' },
-    requiresApproval: true,
+    requiresApproval: false,
   })
   expect(commandDecision(w, { executable: 'bun', args: ['run', 'lint'] })).toMatchObject({
     risk: { level: 'normal' },
@@ -671,9 +689,11 @@ test.each([
   ['git', ['restore', 'README.md']],
   ['git', ['stash', 'pop']],
   ['git', ['reset', '--hard']],
-])('直接修改或显式执行器 %s %j 强制审批', (executable, args) => {
+])('直接修改或显式执行器 %s %j 遵循审批策略', (executable, args) => {
   for (const policy of ['allow', 'approval'] as const)
-    expect(commandDecision(workspace(policy), { executable, args }).requiresApproval).toBe(true)
+    expect(commandDecision(workspace(policy), { executable, args }).requiresApproval).toBe(
+      policy === 'approval',
+    )
 })
 
 test.each([

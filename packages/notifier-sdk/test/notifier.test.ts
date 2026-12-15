@@ -433,3 +433,28 @@ test('普通通知原生横幅超时后仍保留原有效期，便于通知中�
     client.dispose()
   }
 })
+
+test.each(['win32', 'darwin'] as const)('短时结果通知 %s 独立于通知有效期', async (platform) => {
+  jest.useFakeTimers()
+  const native = jest.fn((_options: Record<string, unknown>, _callback: NativeCallback) => {})
+  const client = new Notifier({}, platform, '24.15.0', async () => () => ({ notify: native }))
+  try {
+    await client.refresh()
+    const expiresAt = Date.now() + 60000
+    client.notify({ id: 'result', title: '完成', body: 'ok', duration: 'short', expiresAt })
+    expect(native.mock.calls[0][0]).toMatchObject(
+      platform === 'win32' ? { duration: 'short' } : { timeout: 5 },
+    )
+    client.notify({ id: 'approval', title: '审批', body: '待处理', buttons, expiresAt })
+    expect(native.mock.calls[1][0]).toMatchObject(
+      platform === 'win32' ? { duration: 'long' } : { timeout: 60 },
+    )
+    jest.advanceTimersByTime(5000)
+    expect(native).toHaveBeenCalledTimes(2)
+    jest.advanceTimersByTime(55000)
+    expect(native).toHaveBeenCalledTimes(4)
+  } finally {
+    client.dispose()
+    jest.useRealTimers()
+  }
+})

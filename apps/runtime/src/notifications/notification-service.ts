@@ -326,6 +326,7 @@ export class NotificationService {
     body: string,
     id: string = randomUUID(),
     expiresAt = Date.now() + 60000,
+    duration?: 'short' | 'long',
   ) {
     if (!this.enabled(event) || expiresAt <= Date.now() || this.seen.has(id)) return false
     // 高频异常限流，最终任务与审批独立。
@@ -339,6 +340,7 @@ export class NotificationService {
       {
         id,
         ...eventContent(title, body),
+        ...(duration ? { duration } : {}),
         sound: this.settings().sound,
         expiresAt,
       },

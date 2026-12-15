@@ -21,7 +21,7 @@ export class CommandSafetyError extends Error {
 
 /**
  * 统一命令授权决策，供审批队列和执行器复用。
- * 禁止策略优先拒绝；明确禁止规则不可审批；敏感操作始终审批。
+ * 禁止策略优先拒绝；明确禁止规则不可审批；高风险评级仅在审批执行模式下触发审批。
  * File/Git 权限共同约束通用执行；任一领域要求审批时，登记命令也不能免审批。
  */
 export function commandDecision(w: LocalWorkspace, input: unknown) {
@@ -53,7 +53,7 @@ export function commandDecision(w: LocalWorkspace, input: unknown) {
     target,
     sandboxPolicy: w.sandboxPolicy,
     requiresApproval:
-      risk.level === 'high' || domainApproval || (policy === 'approval' && !resolved.registered),
+      domainApproval || (policy === 'approval' && (risk.level === 'high' || !resolved.registered)),
   }
 }
 

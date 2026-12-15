@@ -39,6 +39,8 @@ export interface ExecutionContext {
   /** 已批准的资源指纹，用于执行前复核。 */
   expectedFingerprint?: string
   requestId?: string
+  /** 连接结束或请求截止时取消已启动的沙箱任务。 */
+  commandSignal?: AbortSignal
   fileTransfer?: FileTransferContext
   onCommandExecution?: (command: CommandAudit) => void
   onCommandExecutionInfo?: (info: CommandExecutionInfo) => void

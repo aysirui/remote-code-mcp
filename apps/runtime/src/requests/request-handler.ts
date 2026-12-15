@@ -13,6 +13,7 @@ import {
   rpcPublicErrorCode,
   RpcRequestSchema,
 } from '@rcm/protocol'
+import { SandboxError } from '@rcm/sandbox'
 
 import { LocalEvents } from '../local/local-events'
 import { logger, summarizeError } from '../logger'
@@ -116,7 +117,9 @@ export async function handleGatewayMessage(
     let approvalResourceHash: string | undefined
     const categories = operationPolicyKeys(req.operation)
     const policiesChanged = (current: typeof workspace) =>
-      categories.some((key) => current.policies[key] !== workspace.policies[key])
+      categories.some((key) => current.policies[key] !== workspace.policies[key]) ||
+      (req.operation === 'command.run' &&
+        JSON.stringify(current.sandboxPolicy) !== JSON.stringify(workspace.sandboxPolicy))
     if (await requiresApproval(workspace, req)) {
       // 自动请求由执行入口校验；只有需要展示审批时才提前执行安全检查。
       await validateOperationSafety(workspace, req)
@@ -165,6 +168,10 @@ export async function handleGatewayMessage(
         }
       : undefined
     const data = await execute(currentWorkspace, req, {
+      commandSignal: AbortSignal.any([
+        AbortSignal.timeout(Math.max(1, req.deadlineAt - Date.now())),
+        ...(context.connectionSignal ? [context.connectionSignal] : []),
+      ]),
       expectedFingerprint: approvalResourceHash,
       onCommandExecution: (command) => {
         commandAudit = command
@@ -201,7 +208,9 @@ export async function handleGatewayMessage(
   } catch (error: unknown) {
     // 文件路径可能在校验、审批或读写时消失。统一返回缺失状态，绝对路径和系统异常留在本机日志。
     let code: string
-    if (error instanceof ZodError) {
+    if (error instanceof SandboxError) {
+      code = error.code
+    } else if (error instanceof ZodError) {
       code = 'INVALID_TOOL_ARGUMENTS'
     } else if (
       isFileOperation &&

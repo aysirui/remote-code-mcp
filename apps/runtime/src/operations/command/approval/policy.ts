@@ -51,6 +51,7 @@ export function commandDecision(w: LocalWorkspace, input: unknown) {
     ...resolved,
     risk,
     target,
+    sandboxPolicy: w.sandboxPolicy,
     requiresApproval:
       risk.level === 'high' || domainApproval || (policy === 'approval' && !resolved.registered),
   }
@@ -68,6 +69,7 @@ export function commandFingerprint(decision: ReturnType<typeof commandDecision>)
       JSON.stringify([
         decision.command,
         decision.target,
+        decision.sandboxPolicy,
         fileIdentity(decision.target.executable),
         fileIdentity(path.join(decision.target.cwd, 'package.json')),
         decision.risk.level,

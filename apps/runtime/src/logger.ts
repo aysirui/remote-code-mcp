@@ -74,6 +74,9 @@ interface LogDetails {
   /** 本机命令收集到的 stdout / stderr 合并输出及超时状态。 */
   output?: string
   timedOut?: boolean
+  /** 本地沙箱执行诊断，不进入远程 RPC 响应。 */
+  sandboxWarnings?: readonly string[]
+  sandbox?: { managedDirectories: boolean }
   /** 已捕获错误的业务摘要，不包含堆栈。 */
   error?: unknown
   /** 显式记录原始异常或未处理的拒绝值，只进入本地终端日志。 */

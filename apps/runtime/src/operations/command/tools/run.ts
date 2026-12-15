@@ -12,21 +12,23 @@ import {
   ToolInputs,
   ToolOutputs,
 } from '@rcm/protocol'
+import { SandboxError } from '@rcm/sandbox'
 
 import { logger, summarizeError } from '../../../logger'
 import { assertWorkspaceRoot } from '../../../workspace/filesystem/path-safety'
-import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
+import { dataDir, type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
 import { commandDecision, commandFingerprint, commandRequiresApproval } from '../approval/policy'
 import { builtinCommandTimeoutKey } from '../core/registry'
 import { commandExecutionProvider } from '../execution/provider'
 import { CommandResultError } from '../execution/result-error'
+import { validateRuntimeSandboxPolicy } from '../execution/sandbox-policy'
 
 /** 未设置独立超时的登记项及临时命令默认执行 60 秒。 */
 export const COMMAND_TIMEOUT_MS = DEFAULT_SETTINGS.commandTimeoutMs
 
 /**
- * 以 Runtime 账号权限执行通过本地策略的命令，不提供 OS 隔离。
+ * 执行通过本地审批的命令；配置沙箱时强制执行资源策略。
  *
  * @param w 已授权的本地工作区，命令工作目录为真实工作区根目录
  * @param input 登记命令 ID 或临时程序及参数
@@ -49,6 +51,7 @@ export async function runCheckedCommand(
   settings: RuntimeSettings = DEFAULT_SETTINGS,
   onExecutionInfo?: (info: CommandExecutionInfo) => void,
   notifyResult = false,
+  signal?: AbortSignal,
 ) {
   if (!w.enabled) throw Error('PERMISSION_DENIED')
   if (policyForOperation(w, 'command.run') === 'deny') throw Error('POLICY_DENIED')
@@ -90,10 +93,16 @@ export async function runCheckedCommand(
     GIT_TERMINAL_PROMPT: '0',
     GIT_PAGER: 'cat',
   }
+  // 沙箱配置来自当前本机授权；Runtime 凭据目录绝不允许纳入授权路径。
+  const sandboxPolicy =
+    w.sandboxPolicy === undefined
+      ? undefined
+      : await validateRuntimeSandboxPolicy(w.sandboxPolicy, dataDir, root)
   onExecution?.(sanitizeCommandAudit(selected))
   // 本地日志保留实际执行信息；审计回调仍只接收独立的脱敏对象。
   const logContext = {
     requestId,
+    sandbox: sandboxPolicy ? { managedDirectories: true } : undefined,
     command: {
       id: 'command' in input ? input.command : undefined,
       executable: selected.executable,
@@ -116,17 +125,19 @@ export async function runCheckedCommand(
       args: target.args,
       cwd,
       env,
+      sandboxPolicy,
+      signal,
       timeoutMs: effectiveTimeoutMs,
       outputLimitBytes: settings.commandOutputLimitBytes,
     })
     .catch((cause: unknown) => {
       logger.error('command.start_failed', {
         ...logContext,
-        code: 'COMMAND_START_FAILED',
+        code: cause instanceof SandboxError ? cause.code : 'COMMAND_START_FAILED',
         durationMs: Date.now() - startedAt,
         error: summarizeError(cause),
       })
-      throw Error('COMMAND_START_FAILED', { cause })
+      throw Error(cause instanceof SandboxError ? cause.code : 'COMMAND_START_FAILED', { cause })
     })
     .finally(() =>
       onExecutionInfo?.({
@@ -202,6 +213,7 @@ export const commandRunOperation = {
       settings,
       options.onCommandExecutionInfo,
       options.notifyResult,
+      options.commandSignal,
     )
     const commandResult = ToolOutputs['command.run'].safeParse(result)
     if (!commandResult.success) throw Error('INVALID_TOOL_RESULT')

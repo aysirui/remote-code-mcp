@@ -24,3 +24,7 @@ catalog:
 overrides:
   multer: ^2.5.0
   rollup: npm:@rollup/wasm-node@4.68.0
+
+# MXC 的原生 FFI 依赖需要执行安装脚本（pnpm 10）。
+onlyBuiltDependencies:
+  - koffi

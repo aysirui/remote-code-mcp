@@ -63,6 +63,7 @@ export function useRuntimeConsole(session: LocalSession) {
       writeApprovals.value = []
       pairing.value = null
       commandWorkspace.value = null
+      sandboxWorkspace.value = null
       showAdd.value = false
     }
     status.value = next
@@ -82,6 +83,7 @@ export function useRuntimeConsole(session: LocalSession) {
     writeApprovals.value = []
     pairing.value = null
     commandWorkspace.value = null
+    sandboxWorkspace.value = null
     showAdd.value = false
     showAddServer.value = false
   }
@@ -195,6 +197,18 @@ export function useRuntimeConsole(session: LocalSession) {
     changePolicy,
     changeAllPolicies,
     policyBusy,
+    configureSandbox,
+    sandboxWorkspace,
+    sandboxDraft,
+    sandboxLoading,
+    sandboxSaving,
+    sandboxError,
+    sandboxResources,
+    sandboxDiscovering,
+    discoverSandboxResources,
+    loadSandboxDefaults,
+    closeSandbox,
+    saveSandbox,
     showCommandForm,
     addCommand,
     deleteCommand,
@@ -266,6 +280,18 @@ export function useRuntimeConsole(session: LocalSession) {
     commandName,
     commandExecutable,
     commandArgs,
+    configureSandbox,
+    sandboxWorkspace,
+    sandboxDraft,
+    sandboxLoading,
+    sandboxSaving,
+    sandboxError,
+    sandboxResources,
+    sandboxDiscovering,
+    discoverSandboxResources,
+    loadSandboxDefaults,
+    closeSandbox,
+    saveSandbox,
     showCommandForm,
     addCommand,
     deleteCommand,

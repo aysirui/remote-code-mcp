@@ -2,6 +2,8 @@ import { type Ref, ref } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
 
+import type { SandboxPolicy, SharedPathCandidate, ToolPathCandidate } from '@rcm/sandbox'
+
 import type { CommandView, DirectoryBrowser, RuntimeStatus, WorkspaceView } from '../types/runtime'
 
 /** 工作区、权限策略和固定命令登记仅通过 Runtime 本地 API 管理。 */
@@ -21,6 +23,15 @@ export function useWorkspaces(
   const showAdd = ref(false)
   const browse = ref<DirectoryBrowser | null>(null)
   const commandWorkspace = ref<WorkspaceView | null>(null)
+  const sandboxWorkspace = ref<WorkspaceView | null>(null)
+  const sandboxDraft = ref<SandboxPolicy | null>(null)
+  const sandboxLoading = ref(false)
+  const sandboxSaving = ref(false)
+  const sandboxError = ref('')
+  const sandboxResources = ref<{ sharedPaths: SharedPathCandidate[]; toolPaths: ToolPathCandidate[]; defaultSharedPaths: string[] } | null>(
+    null,
+  )
+  const sandboxDiscovering = ref(false)
   const commandId = ref('')
   const commandName = ref('')
   const commandExecutable = ref('')
@@ -111,7 +122,9 @@ export function useWorkspaces(
     try {
       if (changes.some(([, policy]) => policy === 'allow')) {
         const description = changes.some(([key, policy]) => key === 'command' && policy === 'allow')
-          ? '所选权限下的合法操作将自动执行。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。安全禁止规则仍然生效。'
+          ? w.sandboxPolicy
+            ? '所选权限下的合法操作将自动执行，命令仍受已配置的沙箱限制。安全禁止规则仍然生效。'
+            : '所选权限下的合法操作将自动执行。命令以本机账号权限运行，可访问项目外文件和网络；请仅对可信客户端启用。安全禁止规则仍然生效。'
           : '所选权限下的合法操作将不再逐次确认，安全禁止规则仍然生效。'
         await ElMessageBox.confirm(description, `确认允许 ${w.name} 的操作`, {
           type: 'warning',
@@ -150,6 +163,94 @@ export function useWorkspaces(
       gitWrite: policy,
       command: policy,
     })
+  }
+
+  /** 打开本机沙箱配置。获取默认配置不会触发原生环境检测。 */
+  async function configureSandbox(w: WorkspaceView) {
+    sandboxWorkspace.value = w
+    sandboxDraft.value = w.sandboxPolicy ?? null
+    sandboxLoading.value = false
+    sandboxSaving.value = false
+    sandboxResources.value = null
+    sandboxDiscovering.value = false
+    sandboxError.value = ''
+    if (!sandboxDraft.value) await loadSandboxDefaults()
+  }
+
+  async function loadSandboxDefaults() {
+    const w = sandboxWorkspace.value
+    if (!w || sandboxLoading.value || sandboxSaving.value || sandboxDiscovering.value) return
+    sandboxLoading.value = true
+    sandboxResources.value = null
+    sandboxError.value = ''
+    try {
+      const policy = await api<SandboxPolicy>(
+        'workspaces/' + w.id + '/sandbox-policy?serverId=' + encodeURIComponent(w.serverId),
+      )
+      if (sandboxWorkspace.value === w && status.value.serverId === w.serverId)
+        sandboxDraft.value = policy
+    } catch (error: unknown) {
+      if (sandboxWorkspace.value === w)
+        sandboxError.value = error instanceof Error ? error.message : '无法加载默认配置'
+    } finally {
+      if (sandboxWorkspace.value === w) sandboxLoading.value = false
+    }
+  }
+
+  /** 关闭、保存或校验失败都不会修改尚未保存的工作区权限。 */
+  async function discoverSandboxResources() {
+    const w = sandboxWorkspace.value
+    if (!w || sandboxLoading.value || sandboxSaving.value || sandboxDiscovering.value) return
+    sandboxDiscovering.value = true
+    sandboxError.value = ''
+    try {
+      const resources = await api<{ sharedPaths: SharedPathCandidate[]; toolPaths: ToolPathCandidate[]; defaultSharedPaths: string[] }>(
+        'workspaces/' + w.id + '/sandbox-resources?serverId=' + encodeURIComponent(w.serverId),
+      )
+      if (sandboxWorkspace.value === w && status.value.serverId === w.serverId)
+        sandboxResources.value = resources
+    } catch (error: unknown) {
+      if (sandboxWorkspace.value === w)
+        sandboxError.value = error instanceof Error ? error.message : '资源发现失败'
+    } finally {
+      if (sandboxWorkspace.value === w) sandboxDiscovering.value = false
+    }
+  }
+
+  function closeSandbox() {
+    if (!sandboxSaving.value) sandboxWorkspace.value = null
+  }
+
+  async function saveSandbox(policy: SandboxPolicy | null) {
+    const w = sandboxWorkspace.value
+    if (!w || sandboxSaving.value || sandboxLoading.value || sandboxDiscovering.value) return
+    if (policy === null && !w.sandboxPolicy) {
+      closeSandbox()
+      return
+    }
+    sandboxSaving.value = true
+    sandboxError.value = ''
+    try {
+      if (policy === null)
+        await ElMessageBox.confirm(
+          '关闭后命令将以本机账号运行，不再受到文件和网络隔离限制。原有审批及安全禁止规则仍然生效。',
+          '关闭命令沙箱',
+          { type: 'warning', confirmButtonText: '确认关闭' },
+        )
+      if (sandboxWorkspace.value !== w || status.value.serverId !== w.serverId) return
+      await api('workspaces/' + w.id, 'PATCH', { serverId: w.serverId, sandboxPolicy: policy })
+      if (sandboxWorkspace.value !== w) return
+      sandboxWorkspace.value = null
+      await refresh()
+      ElMessage.success(policy ? '命令沙箱配置已保存' : '命令沙箱已关闭')
+    } catch (error: unknown) {
+      if (error === 'cancel' || error === 'close') return
+      if (sandboxWorkspace.value === w)
+        sandboxError.value = error instanceof Error ? error.message : '无法保存沙箱配置'
+    } finally {
+      if (sandboxWorkspace.value === w || sandboxWorkspace.value === null)
+        sandboxSaving.value = false
+    }
   }
 
   /** 打开当前工作区的本地命令登记表单，远程 AI 无法编辑命令定义。 */
@@ -232,6 +333,18 @@ export function useWorkspaces(
     changePolicy,
     changeAllPolicies,
     policyBusy,
+    configureSandbox,
+    sandboxWorkspace,
+    sandboxDraft,
+    sandboxLoading,
+    sandboxSaving,
+    sandboxError,
+    sandboxResources,
+    sandboxDiscovering,
+    discoverSandboxResources,
+    loadSandboxDefaults,
+    closeSandbox,
+    saveSandbox,
     showCommandForm,
     addCommand,
     deleteCommand,

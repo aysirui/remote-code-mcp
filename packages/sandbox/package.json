@@ -1,0 +1,38 @@
+{
+  "name": "@rcm/sandbox",
+  "version": "0.1.0",
+  "description": "独立的操作系统沙箱执行接口",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "pnpm clean && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "node --test test/*.integration.mjs",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "optionalDependencies": {
+    "@microsoft/mxc-sdk": "1.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
+  }
+}

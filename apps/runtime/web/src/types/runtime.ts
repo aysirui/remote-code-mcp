@@ -1,4 +1,5 @@
 import type { DeviceNotificationState } from '@rcm/protocol'
+import type { SandboxPolicy } from '@rcm/sandbox'
 
 /** 本机待审批视图；预览与路径仅在 Runtime 本地页面短暂使用。 */
 export interface WriteApprovalView {
@@ -70,6 +71,8 @@ export interface WorkspaceView {
     gitWrite: 'deny' | 'approval' | 'allow'
     command: 'deny' | 'approval' | 'allow'
   }
+  /** 仅本机配置表单使用，具体策略由后端校验。 */
+  sandboxPolicy?: SandboxPolicy
   commands?: CommandView[]
   id: string
   name: string

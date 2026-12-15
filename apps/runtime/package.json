@@ -29,6 +29,7 @@
     "@element-plus/icons-vue": "^2.3.2",
     "@rcm/notifier-sdk": "workspace:*",
     "@rcm/protocol": "workspace:*",
+    "@rcm/sandbox": "workspace:*",
     "@vscode/ripgrep": "1.18.0",
     "axios": "catalog:",
     "cross-spawn": "7.0.6",

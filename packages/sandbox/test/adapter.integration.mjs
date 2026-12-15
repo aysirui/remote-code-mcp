@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+import { sandbox } from '../dist/index.js'
+
+/** 本测试必须运行真实隔离后端，不允许因缺失环境而伪造成功。 */
+test('MXC 真实文件、网络、环境、参数与进程树隔离', async () => {
+  const detection = await sandbox.detect()
+  assert.equal(detection.available, true, JSON.stringify(detection.issues))
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-sandbox-contract-')))
+  const work = path.join(base, 'work')
+  const outside = path.join(base, 'outside')
+  const denied = path.join(work, 'denied')
+  const readonly = path.join(work, 'readonly')
+  const marker = path.join(work, 'marker')
+  const server = net.createServer((socket) => socket.end('host'))
+  const oldSecret = process.env.RCM_SANDBOX_TEST_SECRET
+  process.env.RCM_SANDBOX_TEST_SECRET = 'host-only-test-secret'
+  try {
+    await fs.mkdir(work)
+    for (const file of [outside, denied, readonly]) await fs.writeFile(file, 'secret')
+    const executable = await fs.realpath(process.execPath)
+    const defaults = await sandbox.createPolicy({
+      cwd: work,
+      network: 'deny',
+      readPaths: [executable],
+    })
+    const policy = {
+      ...defaults,
+      filesystem: {
+        ...defaults.filesystem,
+        rules: [
+          ...defaults.filesystem.rules,
+          { path: denied, access: 'deny' },
+          { path: readonly, access: 'read' },
+          { path: outside, access: 'deny' },
+        ],
+      },
+    }
+    // 验证真实硬链接别名：外部链接必须拒绝，同权限内部链接可执行。
+    const outsideAlias = path.join(work, 'outside-alias')
+    await fs.link(outside, outsideAlias)
+    assert.equal((await sandbox.detect(policy)).available, false)
+    await fs.unlink(outsideAlias)
+    const local = path.join(work, 'local')
+    await fs.writeFile(local, 'local')
+    await fs.link(local, path.join(work, 'local-alias'))
+    const deniedAlias = path.join(work, 'denied-alias')
+    await fs.link(denied, deniedAlias)
+    assert.equal((await sandbox.detect(policy)).available, false)
+    await fs.unlink(deniedAlias)
+    const checked = await sandbox.detect(policy)
+    assert.equal(checked.available, true, JSON.stringify(checked.issues))
+    const run = (code, args = [], options = {}) =>
+      sandbox.run({
+        executable,
+        args: ['-e', code, '--', ...args],
+        cwd: work,
+        policy,
+        ...options,
+      })
+    const args = ['a b', "quote'and\x22", '$HOME;echo no', '', '你好', 'line\nbreak']
+    const argv = await run('console.log(JSON.stringify(process.argv.slice(1)))', args)
+    assert.equal(argv.exitCode, 0, JSON.stringify(argv))
+    assert.deepEqual(JSON.parse(argv.stdout), args)
+    const result = await run(
+      `const fs=require('fs');const assert=require('assert/strict');const cp=require('child_process');const [outside,denied,readonly,marker]=process.argv.slice(1);assert.throws(()=>fs.readFileSync(outside));let deniedContent;try{deniedContent=fs.readFileSync(denied,'utf8')}catch(e){if(e.code===undefined)throw e}assert.notEqual(deniedContent,'secret');assert.equal(fs.readFileSync(readonly,'utf8'),'secret');assert.throws(()=>fs.writeFileSync(readonly,'bad'));assert.equal(process.env.RCM_SANDBOX_TEST_SECRET,undefined);fs.writeFileSync(marker,'ok');const child=cp.spawnSync(process.execPath,['-e','try{require("fs").readFileSync(process.argv[1]);process.exit(1)}catch{process.exit(0)}',outside]);assert.equal(child.status,0)`,
+      [outside, denied, readonly, marker],
+    )
+    assert.equal(result.exitCode, 0, result.stderr)
+    assert.equal(await fs.readFile(marker, 'utf8'), 'ok')
+    assert.equal(await fs.readFile(readonly, 'utf8'), 'secret')
+    await fs.rm(marker)
+    await new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', resolve)
+    })
+    const network = await run(
+      `const s=require('net').connect(+process.argv[1],'127.0.0.1');s.on('connect',()=>process.exit(1));s.on('error',()=>process.exit(0));setTimeout(()=>process.exit(0),1000)`,
+      [String(server.address().port)],
+    )
+    assert.equal(network.exitCode, 0, network.stderr)
+    const readPaths = [executable]
+    if (process.platform === 'win32') {
+      for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+        if (!path.isAbsolute(dir)) continue
+        const git = await fs.realpath(path.join(dir, 'git.exe')).catch(() => undefined)
+        if (!git) continue
+        let root = path.dirname(path.dirname(git))
+        if (/^(mingw64|mingw32|ucrt64)$/i.test(path.basename(root))) root = path.dirname(root)
+        readPaths.push(root)
+        break
+      }
+    }
+    const online = await sandbox.createPolicy({ includeTools: false, cwd: work, readPaths })
+    online.environment.set.GIT_TERMINAL_PROMPT = '0'
+    online.environment.set.GIT_CONFIG_NOSYSTEM = '1'
+    online.environment.set.GIT_PAGER = 'cat'
+    const defaultSupport = await sandbox.detect(online)
+    assert.equal(defaultSupport.available, true, JSON.stringify(defaultSupport.issues))
+    // 网络打开时仍禁止 host loopback（含 Slirp 网关），不能靠代理环境变量模拟。
+    const localNetwork = await run(
+      `const net=require('net'); Promise.all((process.platform==='linux'?['127.0.0.1','10.0.2.2']:['127.0.0.1']).map(host=>new Promise(resolve=>{const s=net.connect(+process.argv[1],host);s.on('connect',()=>{s.destroy();resolve(false)});s.on('error',()=>resolve(true));s.setTimeout(1200,()=>{s.destroy();resolve(true)})}))).then(values=>process.exit(values.every(Boolean)?0:1))`,
+      [String(server.address().port)],
+      { policy: online },
+    )
+    assert.equal(localNetwork.exitCode, 0, localNetwork.stderr)
+    // 使用真实 Git 访问公开远程仓库，只读，不对外部仓库产生修改。
+    const remote = await sandbox.run({
+      executable: 'git',
+      args: ['ls-remote', '--exit-code', 'https://github.com/microsoft/mxc.git', 'HEAD'],
+      cwd: work,
+      policy: online,
+      timeoutMs: 60_000,
+    })
+    assert.equal(remote.exitCode, 0, remote.stderr)
+    assert.match(remote.stdout, /^[0-9a-f]{40,64}\s+HEAD/m)
+    // 本地受控 bare 仓库验证 commit/push，不需要使用用户的远程仓库凭据。
+    for (const args of [
+      ['init', '-b', 'main'],
+      ['init', '--bare', 'remote.git'],
+      [
+        '-c',
+        'user.name=RCM Test',
+        '-c',
+        'user.email=rcm@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'contract test',
+      ],
+      ['push', './remote.git', 'HEAD:refs/heads/main'],
+    ]) {
+      const result = await sandbox.run({
+        executable: 'git',
+        args,
+        cwd: work,
+        policy: online,
+      })
+      assert.equal(result.exitCode, 0, result.stderr)
+    }
+    const nonzero = await run('process.exit(7)')
+    assert.equal(nonzero.exitCode, 7)
+    assert.equal(nonzero.reason, 'exit')
+    const capped = await run('process.stdout.write("x".repeat(10000))', [], {
+      maxOutputBytes: 100,
+    })
+    assert.equal(capped.truncated, true)
+    assert.equal(Buffer.byteLength(capped.stdout), 100)
+    const delayed = `const cp=require('child_process');cp.spawn(process.execPath,['-e','setTimeout(()=>require("fs").writeFileSync(process.argv[1],"escaped"),1500)',process.argv[1]],{stdio:'ignore'}).unref();setInterval(()=>{},1000)`
+    const timeout = await run(delayed, [marker], { timeoutMs: 300 })
+    assert.equal(timeout.reason, 'timeout')
+    await new Promise((resolve) => setTimeout(resolve, 1700))
+    await assert.rejects(fs.access(marker), { code: 'ENOENT' })
+    const controller = new AbortController()
+    const child = await sandbox.spawn({
+      executable,
+      args: ['-e', delayed, '--', marker],
+      cwd: work,
+      policy,
+      signal: controller.signal,
+    })
+    controller.abort()
+    try {
+      assert.equal((await child.wait()).reason, 'cancelled')
+    } finally {
+      await child.dispose()
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1700))
+    await assert.rejects(fs.access(marker), { code: 'ENOENT' })
+  } finally {
+    if (oldSecret === undefined) delete process.env.RCM_SANDBOX_TEST_SECRET
+    else process.env.RCM_SANDBOX_TEST_SECRET = oldSecret
+    if (server.listening) await new Promise((resolve) => server.close(resolve))
+    await fs.rm(base, { recursive: true, force: true })
+  }
+})
+
+/** 真实共享资源可读，但不得通过写入、替换或别名改变外部原始文件。 */
+test('MXC 共享只读资源原生隔离', async () => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-shared-contract-')))
+  const cwd = path.join(base, 'work')
+  const store = path.join(cwd, 'assets')
+  const outside = path.join(base, 'external.txt')
+  const file = path.join(store, 'dependency.txt')
+  const denied = path.join(base, 'private.txt')
+  const deniedAlias = path.join(store, 'private-alias.txt')
+  const marker = path.join(cwd, 'marker.txt')
+  try {
+    await fs.mkdir(store, { recursive: true })
+    await fs.writeFile(outside, 'shared-original')
+    await fs.writeFile(denied, 'private')
+    await fs.link(outside, file)
+    const defaults = await sandbox.createPolicy({
+      includeTools: false,
+      cwd,
+      network: 'deny',
+      readPaths: [process.execPath],
+    })
+    const policy = {
+      ...defaults,
+      filesystem: {
+        ...defaults.filesystem,
+        rules: [
+          ...defaults.filesystem.rules,
+          { path: store, access: 'read', shared: true },
+          { path: denied, access: 'deny' },
+        ],
+      },
+    }
+    await fs.link(denied, deniedAlias)
+    assert.equal((await sandbox.detect(policy)).available, false)
+    await fs.unlink(deniedAlias)
+    const detection = await sandbox.detect(policy)
+    assert.equal(detection.available, true, JSON.stringify(detection.issues))
+    const result = await sandbox.run({
+      executable: process.execPath,
+      args: [
+        '-e',
+        'const f=require("fs"),a=require("assert/strict");const [file,marker]=process.argv.slice(1);a.equal(f.readFileSync(file,"utf8"),"shared-original");a.throws(()=>f.writeFileSync(file,"bad"));a.throws(()=>f.unlinkSync(file));f.writeFileSync(marker,"ok");',
+        '--',
+        file,
+        marker,
+      ],
+      cwd,
+      policy,
+      timeoutMs: 10000,
+    })
+    assert.equal(result.exitCode, 0, JSON.stringify(result))
+    assert.equal(await fs.readFile(marker, 'utf8'), 'ok')
+    assert.equal(await fs.readFile(file, 'utf8'), 'shared-original')
+    assert.equal(await fs.readFile(outside, 'utf8'), 'shared-original')
+  } finally {
+    await fs.rm(base, { recursive: true, force: true })
+  }
+})

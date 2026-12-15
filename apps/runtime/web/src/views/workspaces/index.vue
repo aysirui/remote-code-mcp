@@ -16,6 +16,8 @@ import RuntimePage from '../../components/RuntimePage.vue'
 import RuntimePanel from '../../components/RuntimePanel.vue'
 import type { RuntimeContext } from '../../composables/use-runtime-console'
 
+import SandboxSettingsDialog from './components/SandboxSettingsDialog.vue'
+
 const {
   status,
   workspaces,
@@ -36,6 +38,18 @@ const {
   commandName,
   commandExecutable,
   commandArgs,
+  configureSandbox,
+  sandboxWorkspace,
+  sandboxDraft,
+  sandboxLoading,
+  sandboxSaving,
+  sandboxError,
+  sandboxResources,
+  sandboxDiscovering,
+  discoverSandboxResources,
+  loadSandboxDefaults,
+  closeSandbox,
+  saveSandbox,
   showCommandForm,
   addCommand,
   deleteCommand,
@@ -47,7 +61,7 @@ const permissions = [
   { key: 'fileWrite', name: '文件修改', description: '创建、写入、移动与删除' },
   { key: 'gitRead', name: 'Git 读取', description: '状态、差异与提交历史' },
   { key: 'gitWrite', name: 'Git 修改', description: '暂存与本地提交' },
-  { key: 'command', name: '命令执行', description: '运行命令受全部五项权限约束；当前无系统级隔离' },
+  { key: 'command', name: '命令执行', description: '运行命令受全部五项权限约束；可独立配置沙箱' },
 ] as const
 
 type Workspace = (typeof workspaces.value)[number]
@@ -58,6 +72,9 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       break
     case 'enabled':
       void toggleWorkspaceEnabled(workspace)
+      break
+    case 'sandbox':
+      void configureSandbox(workspace)
       break
     case 'command':
       showCommandForm(workspace)
@@ -84,7 +101,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         type="info"
         :closable="false"
         title="权限策略说明"
-        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认（内置及本机登记命令除外），完全允许-自动执行。命令命中明确敏感规则仍需审批，硬性禁止规则始终生效。命令以 Runtime 系统账号运行，不提供沙箱隔离。" />
+        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认（内置及本机登记命令除外），完全允许-自动执行。命令命中明确敏感规则仍需审批，硬性禁止规则始终生效。未启用沙箱时命令以本机账号运行；启用后沙箱不可用时拒绝执行。" />
     </RuntimePanel>
     <RuntimePanel v-if="!workspaces.length" class="runtime-empty">
       <el-empty description="尚未添加本地工作区">
@@ -101,6 +118,9 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
           <div class="workspace-identity">
             <div class="workspace-name">{{ w.name }}</div>
             <div class="workspace-path" :title="w.root">{{ w.root }}</div>
+            <div v-if="w.authorized" class="workspace-path">
+              {{ w.sandboxPolicy !== undefined ? '命令沙箱：已启用' : '命令沙箱：未启用' }}
+            </div>
           </div>
           <div class="workspace-badges">
             <el-tag
@@ -127,6 +147,9 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
                 </el-dropdown-item>
                 <el-dropdown-item v-if="w.authorized" command="enabled">
                   {{ w.enabled ? '停用工作区' : '启用工作区' }}
+                </el-dropdown-item>
+                <el-dropdown-item v-if="w.authorized" command="sandbox" :icon="Lock">
+                  配置命令沙箱
                 </el-dropdown-item>
                 <el-dropdown-item
                   command="command"
@@ -231,13 +254,27 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
       </article>
     </div>
   </RuntimePage>
+  <SandboxSettingsDialog
+    v-if="sandboxWorkspace"
+    :key="sandboxWorkspace.serverId + ':' + sandboxWorkspace.id"
+    :workspace="sandboxWorkspace"
+    :policy="sandboxDraft"
+    :loading="sandboxLoading"
+    :saving="sandboxSaving"
+    :error="sandboxError"
+    :resources="sandboxResources"
+    :discovering="sandboxDiscovering"
+    @discover="discoverSandboxResources"
+    @close="closeSandbox"
+    @reset="loadSandboxDefaults"
+    @save="saveSandbox" />
   <el-dialog
     :model-value="!!commandWorkspace"
     title="添加自定义命令"
     width="min(560px, 95vw)"
     @close="commandWorkspace = null">
     <el-alert
-      title="登记命令仅用于快捷调用，不改变审批策略或安全规则。命令以本机账号权限运行，可访问项目外文件与网络。"
+      title="登记命令仅用于快捷调用，不改变审批策略或安全规则。命令运行范围取决于工作区的沙箱配置。"
       type="warning"
       :closable="false"
       class="command-notice" />
@@ -255,8 +292,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         <el-input v-model="commandArgs" type="textarea" :rows="3" placeholder='["--version"]' />
       </el-form-item>
       <div class="muted">
-        不能配置 Shell
-        脚本文件。命令运行时可能访问工作区之外的文件，务必使用低权限账户，并只添加可信程序。
+        不能配置 Shell 脚本文件。未启用沙箱时，命令可能访问工作区之外的文件，请仅添加可信程序。
       </div>
     </el-form>
     <template #footer>

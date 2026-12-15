@@ -38,7 +38,7 @@ test.each<Operation>(['file.read', 'file.write', 'git.status', 'git.add', 'comma
   },
 )
 
-test('命令风险决策优先于完全允许策略', async () => {
+test('普通和高风险临时命令遵循审批模式，明确禁止的命令始终拦截', async () => {
   for (const policy of ['deny', 'approval', 'allow'] as const) {
     const w = workspace({
       fileRead: policy,
@@ -48,14 +48,14 @@ test('命令风险决策优先于完全允许策略', async () => {
       command: policy,
     })
     const normal = request('command.run', { executable: 'node', args: ['--version'] })
-    const unknown = request('command.run', { executable: 'node', args: ['-e', '1+1'] })
+    const inline = request('command.run', { executable: 'node', args: ['-e', '1+1'] })
     const critical = request('command.run', { executable: 'rm', args: ['-rf', '/'] })
     if (policy === 'deny') {
       await expect(requiresApproval(w, normal)).rejects.toThrow('POLICY_DENIED')
-      await expect(requiresApproval(w, unknown)).rejects.toThrow('POLICY_DENIED')
+      await expect(requiresApproval(w, inline)).rejects.toThrow('POLICY_DENIED')
     } else {
       await expect(requiresApproval(w, normal)).resolves.toBe(policy === 'approval')
-      await expect(requiresApproval(w, unknown)).resolves.toBe(true)
+      await expect(requiresApproval(w, inline)).resolves.toBe(policy === 'approval')
       await expect(requiresApproval(w, critical)).rejects.toThrow('COMMAND_SAFETY_DENIED')
     }
   }

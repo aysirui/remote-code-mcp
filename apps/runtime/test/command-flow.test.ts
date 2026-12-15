@@ -186,7 +186,17 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       commandExecution: { mode: 'automatic' },
     })
     expect(await api('write-approvals')).toEqual([])
-    const dynamicId = send({ executable: 'node', args: ['-e', 'console.log(42)'] })
+    // 同一条内联命令在完全允许时自动执行，切换到审批模式后才进入队列。
+    const inline = { executable: 'node', args: ['-e', 'console.log(42)'] }
+    const automaticInlineId = send(inline)
+    expect(await waitFor(() => responses.get(automaticInlineId))).toMatchObject({
+      success: true,
+      data: { output: expect.stringContaining('42') },
+      commandExecution: { mode: 'automatic' },
+    })
+    expect(await api('write-approvals')).toEqual([])
+    await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
+    const dynamicId = send(inline)
     const dynamicApproval = await approval()
     expect(dynamicApproval.command?.reason).toContain('INTERPRETER_INLINE_CODE')
     expect(responses.has(dynamicId)).toBe(false)
@@ -196,7 +206,6 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
       data: { output: expect.stringContaining('42') },
       commandExecution: { mode: 'approved' },
     })
-    await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
     const deniedDynamicId = send(payload('dynamic-denied.txt'))
     const deniedDynamicApproval = await approval()
     await api('write-approvals/' + deniedDynamicApproval.id, { approve: false })

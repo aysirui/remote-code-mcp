@@ -12,8 +12,9 @@ test('标准共享依赖默认纳入策略，普通源码及无安装标记目�
   const cwd = path.join(base, 'workspace')
   const pnpm = path.join(cwd, 'node_modules', '.pnpm')
   const python = path.join(cwd, '.venv', 'Lib', 'site-packages')
-  const unixPython = path.join(cwd, '.venv', 'lib', 'python3.12', 'site-packages')
-  const fake = path.join(cwd, 'venv', 'Lib', 'site-packages')
+  // 分开创建两种虚拟环境，避免大小写不敏感的文件系统将 Lib 和 lib 合并。
+  const unixPython = path.join(cwd, 'venv', 'lib', 'python3.12', 'site-packages')
+  const fake = path.join(cwd, '.conda', 'Lib', 'site-packages')
   const outside = path.join(base, 'shared-data')
   try {
     for (const dir of [pnpm, python, unixPython, fake]) await fs.mkdir(dir, { recursive: true })
@@ -24,6 +25,7 @@ test('标准共享依赖默认纳入策略，普通源码及无安装标记目�
     await fs.writeFile(path.join(cwd, 'node_modules', '.modules.yaml'), 'virtualStoreDir: .pnpm')
     await fs.writeFile(path.join(pnpm, 'lock.yaml'), 'lockfileVersion: 9')
     await fs.writeFile(path.join(cwd, '.venv', 'pyvenv.cfg'), 'version = 3.12')
+    await fs.writeFile(path.join(cwd, 'venv', 'pyvenv.cfg'), 'version = 3.12')
     const expected = (
       await Promise.all([pnpm, python, unixPython].map((dir) => fs.realpath(dir)))
     ).sort((a, b) => a.localeCompare(b))

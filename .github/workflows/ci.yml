@@ -87,7 +87,8 @@ jobs:
           - platform: Linux
             os: ubuntu-22.04
           - platform: Windows
-            os: windows-latest
+            # Server 2025 镜像未提供 MXC 所需的 PSEC，使用 Windows 11 验证原生隔离。
+            os: windows-11-arm
           - platform: macOS
             os: macos-latest
     runs-on: ${{ matrix.os }}

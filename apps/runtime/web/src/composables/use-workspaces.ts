@@ -28,9 +28,11 @@ export function useWorkspaces(
   const sandboxLoading = ref(false)
   const sandboxSaving = ref(false)
   const sandboxError = ref('')
-  const sandboxResources = ref<{ sharedPaths: SharedPathCandidate[]; toolPaths: ToolPathCandidate[]; defaultSharedPaths: string[] } | null>(
-    null,
-  )
+  const sandboxResources = ref<{
+    sharedPaths: SharedPathCandidate[]
+    toolPaths: ToolPathCandidate[]
+    defaultSharedPaths: string[]
+  } | null>(null)
   const sandboxDiscovering = ref(false)
   const commandId = ref('')
   const commandName = ref('')
@@ -204,9 +206,11 @@ export function useWorkspaces(
     sandboxDiscovering.value = true
     sandboxError.value = ''
     try {
-      const resources = await api<{ sharedPaths: SharedPathCandidate[]; toolPaths: ToolPathCandidate[]; defaultSharedPaths: string[] }>(
-        'workspaces/' + w.id + '/sandbox-resources?serverId=' + encodeURIComponent(w.serverId),
-      )
+      const resources = await api<{
+        sharedPaths: SharedPathCandidate[]
+        toolPaths: ToolPathCandidate[]
+        defaultSharedPaths: string[]
+      }>('workspaces/' + w.id + '/sandbox-resources?serverId=' + encodeURIComponent(w.serverId))
       if (sandboxWorkspace.value === w && status.value.serverId === w.serverId)
         sandboxResources.value = resources
     } catch (error: unknown) {

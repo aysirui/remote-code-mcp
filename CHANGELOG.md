@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.16.0](https://github.com/aysirui/remote-code-mcp/compare/v0.15.1...v0.16.0) (2026-12-16)
+
+
+### Features
+
+* **runtime:** 简化命令沙箱配置并调整风险审批规则 ([4954f9d](https://github.com/aysirui/remote-code-mcp/commit/4954f9d8fc2f0a336dee37322fdb2a298bbd9772))
+* **sandbox:** 新增跨平台原生沙箱及工作区命令隔离 ([63674cc](https://github.com/aysirui/remote-code-mcp/commit/63674ccbe18016327311ce8be037358f263aabf6))
+
+
+### Bug Fixes
+
+* **approval:** 统一 Git 审批策略并修复 Bot 卡片交互 ([23aedb0](https://github.com/aysirui/remote-code-mcp/commit/23aedb0d51ab378dbf91a03a2bb97d0bbb123bdf))
+* **runtime:** 优化完全允许模式审批策略及命令成功通知时长 ([90bc18f](https://github.com/aysirui/remote-code-mcp/commit/90bc18f610f2101a3b1e01e7ee04c14669dd191e))
+* **ui:** 补全工作区操作图标并优化系统通知设置弹窗布局 ([8e954cd](https://github.com/aysirui/remote-code-mcp/commit/8e954cdd668eafb8589778138b9859e6d96c18d6))
+
 ## [0.15.1](https://github.com/aysirui/remote-code-mcp/compare/v0.15.0...v0.15.1) (2026-12-14)
 
 

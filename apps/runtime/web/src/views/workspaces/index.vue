@@ -2,14 +2,17 @@
 import { inject } from 'vue'
 
 import {
+  Box,
   CircleCheck,
   Delete,
+  DocumentAdd,
   FolderOpened,
   Lock,
   MoreFilled,
   Plus,
-  Setting,
   Unlock,
+  VideoPause,
+  VideoPlay,
 } from '@element-plus/icons-vue'
 
 import RuntimePage from '../../components/RuntimePage.vue'
@@ -141,15 +144,18 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
                 <el-dropdown-item command="authorization" :icon="w.authorized ? Lock : Unlock">
                   {{ w.authorized ? '取消当前服务器授权' : '授权当前服务器' }}
                 </el-dropdown-item>
-                <el-dropdown-item v-if="w.authorized" command="enabled">
+                <el-dropdown-item
+                  v-if="w.authorized"
+                  command="enabled"
+                  :icon="w.enabled ? VideoPause : VideoPlay">
                   {{ w.enabled ? '停用工作区' : '启用工作区' }}
                 </el-dropdown-item>
-                <el-dropdown-item v-if="w.authorized" command="sandbox" :icon="Lock">
+                <el-dropdown-item v-if="w.authorized" command="sandbox" :icon="Box">
                   配置命令沙箱
                 </el-dropdown-item>
                 <el-dropdown-item
                   command="command"
-                  :icon="Setting"
+                  :icon="DocumentAdd"
                   :disabled="!w.authorized || !w.enabled">
                   添加自定义命令
                 </el-dropdown-item>

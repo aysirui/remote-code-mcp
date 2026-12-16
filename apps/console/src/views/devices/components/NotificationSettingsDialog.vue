@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { Bell, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 import type { DeviceNotificationState } from '@rcm/protocol'
@@ -114,63 +115,90 @@ async function save() {
   <el-dialog
     :model-value="modelValue"
     title="系统通知设置"
-    width="480px"
+    width="min(600px, 95vw)"
     @update:model-value="emit('update:modelValue', $event)">
-    <div v-loading="busy">
-      <el-alert
-        type="info"
-        :closable="false"
-        title="仅管理当前服务器绑定的通知"
-        description="本机用户必须先在 Runtime 启用系统通知。快捷审批权限只能在本机设置，Console 无法扩大该权限。" />
-      <el-form v-if="snapshot" label-position="top">
-        <el-form-item label="接收当前服务器的系统通知">
-          <el-switch v-model="enabled" />
-        </el-form-item>
-        <el-form-item label="实际生效状态">
-          <el-tag v-if="snapshot.pending" type="warning">等待同步</el-tag>
-          <el-tag v-else-if="!snapshot.state" type="info">设备离线或版本不支持</el-tag>
-          <el-tag v-else-if="!snapshot.state.available" type="warning">当前环境不可用</el-tag>
-          <el-tag v-else-if="!snapshot.state.localEnabled" type="info">本机总开关已关闭</el-tag>
-          <el-tag v-else :type="snapshot.state.enabled ? 'success' : 'info'">
-            {{ snapshot.state.enabled ? '已开启' : '已关闭' }}
-          </el-tag>
-        </el-form-item>
-        <el-form-item v-if="diagnostic" label="本机诊断信息">
-          <el-descriptions :column="1" border size="small" class="notification-diagnostics">
-            <el-descriptions-item v-if="diagnostic.componentReady !== undefined" label="通知组件">
-              {{ diagnostic.componentReady ? '已就绪' : '未就绪' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="状态码">{{ diagnostic.code }}</el-descriptions-item>
-            <el-descriptions-item label="系统通知权限">
-              <el-tag
-                :type="
-                  environment?.permission === 'allowed'
-                    ? 'success'
-                    : environment?.permission === 'denied'
-                      ? 'danger'
-                      : 'info'
-                "
-                effect="plain">
-                {{ permissionLabel }}
-              </el-tag>
-              <div v-if="permissionHint" class="muted notification-permission-hint">
-                {{ permissionHint }}
-              </div>
-            </el-descriptions-item>
-            <el-descriptions-item label="桌面会话">{{ sessionLabel }}</el-descriptions-item>
-            <el-descriptions-item v-if="environment?.checkedAt" label="环境检测时间">
-              {{ new Date(environment.checkedAt).toLocaleString() }}
-            </el-descriptions-item>
-            <el-descriptions-item v-if="!snapshot.state?.available" label="Node.js">
-              {{ diagnostic.nodeVersion }}；要求 {{ diagnostic.nodeRange }}
-            </el-descriptions-item>
-          </el-descriptions>
-          <div class="muted notification-diagnostics-hint">
-            诊断为本机上报的快照；可在 Runtime 中重新检测系统权限及运行环境。
+    <div v-loading="busy" class="notification-settings">
+      <template v-if="snapshot">
+        <section class="notification-summary">
+          <div class="notification-row">
+            <el-icon class="notification-icon" aria-hidden="true"><Bell /></el-icon>
+            <div class="notification-copy">
+              <strong>接收当前服务器的系统通知</strong>
+              <p>需在 Runtime 开启系统通知。快捷审批仅可在本机设置。</p>
+            </div>
+            <el-switch v-model="enabled" :disabled="busy" aria-label="接收当前服务器的系统通知" />
           </div>
-          <el-button :disabled="busy" @click="refreshSnapshot">刷新诊断信息</el-button>
-        </el-form-item>
-      </el-form>
+          <!-- 开关是待保存的选择，实际状态只展示设备上报的结果。 -->
+          <div class="notification-row effective-state" aria-live="polite">
+            <span>实际生效状态</span>
+            <el-tag v-if="snapshot.pending" type="warning">等待同步</el-tag>
+            <el-tag v-else-if="!snapshot.state" type="info">设备离线或版本不支持</el-tag>
+            <el-tag v-else-if="!snapshot.state.available" type="warning">当前环境不可用</el-tag>
+            <el-tag v-else-if="!snapshot.state.localEnabled" type="info">本机总开关已关闭</el-tag>
+            <el-tag v-else :type="snapshot.state.enabled ? 'success' : 'info'">
+              {{ snapshot.state.enabled ? '已开启' : '已关闭' }}
+            </el-tag>
+          </div>
+        </section>
+        <section>
+          <div class="notification-row diagnostic-heading">
+            <strong>本机诊断信息</strong>
+            <el-button
+              type="primary"
+              link
+              :icon="Refresh"
+              :disabled="busy"
+              @click="refreshSnapshot">
+              刷新诊断信息
+            </el-button>
+          </div>
+          <dl v-if="diagnostic" class="diagnostic-list">
+            <div>
+              <dt>系统通知权限</dt>
+              <dd>
+                <span
+                  :class="{
+                    'permission-allowed': environment?.permission === 'allowed',
+                    'permission-denied': environment?.permission === 'denied',
+                  }">
+                  {{ permissionLabel }}
+                </span>
+                <p v-if="permissionHint">{{ permissionHint }}</p>
+              </dd>
+            </div>
+            <div v-if="diagnostic.componentReady !== undefined">
+              <dt>通知组件</dt>
+              <dd>{{ diagnostic.componentReady ? '已就绪' : '未就绪' }}</dd>
+            </div>
+            <div>
+              <dt>桌面会话</dt>
+              <dd>{{ sessionLabel }}</dd>
+            </div>
+            <div>
+              <dt>状态码</dt>
+              <dd>
+                <code>{{ diagnostic.code }}</code>
+              </dd>
+            </div>
+            <div v-if="!snapshot.state?.available">
+              <dt>Node.js 版本</dt>
+              <dd>{{ diagnostic.nodeVersion }}（要求 {{ diagnostic.nodeRange }}）</dd>
+            </div>
+            <div v-if="environment?.checkedAt">
+              <dt>环境检测时间</dt>
+              <dd>{{ new Date(environment.checkedAt).toLocaleString() }}</dd>
+            </div>
+          </dl>
+          <p>
+            {{
+              diagnostic
+                ? '刷新仅获取设备最近上报的结果。如需重新检测，请前往 Runtime。'
+                : '暂无诊断信息。请确认设备已连接并在 Runtime 中重新检测。'
+            }}
+          </p>
+        </section>
+      </template>
+      <el-empty v-else-if="!busy" description="未能加载通知设置" :image-size="64" />
     </div>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">关闭</el-button>
@@ -182,17 +210,84 @@ async function save() {
 </template>
 
 <style scoped>
-.notification-diagnostics {
-  width: 100%;
-  overflow-wrap: anywhere;
+.notification-settings {
+  display: grid;
+  gap: 20px;
+  min-height: 128px;
+  color: var(--ui-ink);
 }
-.notification-permission-hint {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.5;
+.notification-settings p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ui-muted);
 }
-.notification-diagnostics-hint {
-  width: 100%;
+.notification-summary {
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-nav);
+}
+.notification-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.notification-icon {
+  align-self: flex-start;
+  width: 32px;
+  height: 32px;
+  color: var(--ui-accent);
+  background: var(--ui-selected);
+  font-size: 18px;
+  border-radius: var(--ui-radius-card);
+}
+.notification-copy {
+  flex: 1;
+}
+.effective-state {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-line);
+  font-size: 13px;
+}
+.diagnostic-heading {
+  flex-wrap: wrap;
+}
+.diagnostic-list {
   margin: 8px 0;
+  font-size: 13px;
+}
+.diagnostic-list > div {
+  display: grid;
+  grid-template-columns: minmax(86px, 24%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.diagnostic-list dt {
+  color: var(--ui-muted);
+}
+.diagnostic-list dd {
+  margin: 0;
+}
+.diagnostic-list code {
+  font-size: 12px;
+}
+.permission-allowed {
+  color: var(--el-color-success-dark-2);
+}
+.permission-denied {
+  color: var(--el-color-danger-dark-2);
+}
+@media (max-width: 480px) {
+  .notification-icon {
+    display: none;
+  }
+  .notification-summary {
+    padding: 12px;
+  }
 }
 </style>

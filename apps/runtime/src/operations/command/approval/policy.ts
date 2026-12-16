@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { formatApprovalCommand } from '@rcm/protocol'
+import { formatApprovalCommand, operationPolicyKeys } from '@rcm/protocol'
 
 import { type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import { resolveCommandRequest } from '../core/registry'
@@ -27,12 +27,12 @@ export class CommandSafetyError extends Error {
 export function commandDecision(w: LocalWorkspace, input: unknown) {
   const policy = policyForOperation(w, 'command.run')
   if (policy === 'deny') throw Error('POLICY_DENIED')
-  const domainApproval = [
-    w.policies.fileRead,
-    w.policies.fileWrite,
-    w.policies.gitRead,
-    w.policies.gitWrite,
-  ].includes('approval')
+  // 登记项只能豁免命令本身的审批，其他权限由协议定义，通用子进程无法保证只做单一领域操作。
+  const domainApproval =
+    policy === 'approval' &&
+    operationPolicyKeys('command.run').some(
+      (key) => key !== 'command' && w.policies[key] === 'approval',
+    )
   const resolved = resolveCommandRequest(w, input)
   const risk = evaluateCommandRisk(resolved.command, resolved.registered)
   if (risk.level === 'critical')

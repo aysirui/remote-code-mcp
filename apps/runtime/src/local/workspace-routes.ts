@@ -6,12 +6,7 @@ import path from 'node:path'
 import type { Response, Router } from 'express'
 
 import { deniedWorkspacePolicies, WorkspacePoliciesSchema } from '@rcm/protocol'
-import {
-  discoverDefaultSharedPaths,
-  discoverSharedPaths,
-  discoverToolPaths,
-  sandbox,
-} from '@rcm/sandbox'
+import { sandbox } from '@rcm/sandbox'
 
 import { validateLocalCommand } from '../operations/command/core/registry'
 import { validateRuntimeSandboxPolicy } from '../operations/command/execution/sandbox-policy'
@@ -67,58 +62,6 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
   api.get('/workspaces', (_req, res) => res.json(workspaceViews(config)))
   /** 环境检测仅在本机管理 API 提供，不同步绝对路径和 SDK 信息。 */
   api.get('/sandbox', async (_req, res) => res.json(await sandbox.detect()))
-  /** 仅在打开默认沙箱配置时生成策略快照，不进行原生环境探测。 */
-  api.get('/workspaces/:id/sandbox-policy', async (req, res) => {
-    try {
-      const server = requireActiveServer(req.query.serverId)
-      const workspace = config.workspaces.find((item) => item.id === req.params.id)
-      if (
-        !workspace ||
-        !server.workspaces.some((grant) => grant.workspaceId === workspace.id && grant.authorized)
-      )
-        throw Error('请先授权此服务器访问工作区')
-      res.json(
-        await validateRuntimeSandboxPolicy(
-          await sandbox.createPolicy({ cwd: workspace.root, protectedPaths: [dataDir] }),
-          dataDir,
-          workspace.root,
-        ),
-      )
-    } catch (error) {
-      fail(res, error)
-    }
-  })
-  /** 仅本机操作员主动发现资源，不读取内容、不修改授权、不启动沙箱。 */
-  api.get('/workspaces/:id/sandbox-resources', async (req, res) => {
-    try {
-      const server = requireActiveServer(req.query.serverId)
-      const workspace = config.workspaces.find((item) => item.id === req.params.id)
-      if (
-        !workspace ||
-        !server.workspaces.some((grant) => grant.workspaceId === workspace.id && grant.authorized)
-      )
-        throw Error('请先授权此服务器访问工作区')
-      // 与默认策略相同的保护边界：禁止将 Runtime 数据目录作为发现范围。
-      await validateRuntimeSandboxPolicy(
-        await sandbox.createPolicy({
-          cwd: workspace.root,
-          protectedPaths: [dataDir],
-          includeTools: false,
-          includeSharedResources: false,
-        }),
-        dataDir,
-        workspace.root,
-      )
-      const [sharedPaths, toolPaths, defaultSharedPaths] = await Promise.all([
-        discoverSharedPaths(workspace.root),
-        discoverToolPaths(workspace.root, { protectedPaths: [dataDir] }),
-        discoverDefaultSharedPaths(workspace.root, [dataDir]),
-      ])
-      res.json({ sharedPaths, toolPaths, defaultSharedPaths })
-    } catch (error) {
-      fail(res, error)
-    }
-  })
   api.post('/workspaces', async (req, res) => {
     try {
       const server = requireActiveServer(req.body.serverId)
@@ -192,7 +135,13 @@ export function registerWorkspaceRoutes(context: WorkspaceRoutesContext) {
           const detection = await sandbox.detect(policy)
           if (!detection.available)
             throw Error(detection.issues.map((issue) => issue.message).join('；'))
-          next.sandboxPolicy = policy
+          // 本机只保存已验证的用户设置，工具路径和凭据保护规则在运行时生成。
+          next.sandboxPolicy = req.body.sandboxPolicy
+          if (
+            server.workspaces.find((item) => item.workspaceId === workspace.id) !== grant ||
+            !grant.authorized
+          )
+            throw Error('工作区授权已变化，请刷新后重试')
         }
       }
       server.workspaces[server.workspaces.indexOf(grant)] = next

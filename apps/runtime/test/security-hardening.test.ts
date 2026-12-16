@@ -349,13 +349,13 @@ test('底层目录创建和移动也拒绝 Windows ADS 与尾随点', async () =
   }
 })
 
-test('Command approval 策略必须审批已登记的高风险动态代码入口', async () => {
+test('Command 审批模式不因解释器标志额外拦截本机固定登记项', async () => {
   const marker = path.join(root, 'command-marker.txt')
   const w = {
     ...workspace(),
     commands: [
       {
-        id: 'unsafe',
+        id: 'fixed-script',
         name: '测试',
         executable: process.execPath,
         args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)},'executed')`],
@@ -363,8 +363,8 @@ test('Command approval 策略必须审批已登记的高风险动态代码入口
     ],
   }
   w.policies.command = 'approval'
-  await expect(execute(w, rpc('command.run', { command: 'unsafe' }))).rejects.toThrow(
-    'COMMAND_APPROVAL_REQUIRED',
-  )
-  await expect(fs.stat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(execute(w, rpc('command.run', { command: 'fixed-script' }))).resolves.toMatchObject({
+    exitCode: 0,
+  })
+  expect(await fs.readFile(marker, 'utf8')).toBe('executed')
 })

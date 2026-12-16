@@ -23,7 +23,9 @@ try {
       !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
   }
   const same = (a, b) => path.relative(a, b) === ''
-  const base = fs.realpathSync(root)
+  // PSEC 可能禁止读取盘符根目录。直接向系统查询已授权目录的真实路径，
+  // 避免 Node 从盘符开始逐级 lstat，仍需核对私有根及每层子目录。
+  const base = fs.realpathSync.native(root)
   if (!same(root, base) || fs.lstatSync(root).isSymbolicLink())
     throw Error('Private runtime directory changed')
   for (const key of ['TEMP', 'TMP']) {
@@ -41,7 +43,7 @@ try {
       }
       const stat = fs.lstatSync(current)
       if (!stat.isDirectory() || stat.isSymbolicLink() ||
-          !same(current, fs.realpathSync(current)))
+          !same(current, fs.realpathSync.native(current)))
         throw Error('Unsafe temporary directory: ' + key)
     }
   }
@@ -79,6 +81,7 @@ export async function resolveBootstrapExecutable(policy: SandboxPolicy): Promise
   return executable
 }
 
+/** 将请求私有根目录和已解析的目标命令编码为 Node 引导参数。 */
 export function bootstrapArgs(root: string, target: ResolvedCommand): string[] {
   const payload = Buffer.from(
     JSON.stringify({
@@ -92,6 +95,7 @@ export function bootstrapArgs(root: string, target: ResolvedCommand): string[] {
   return ['-e', bootstrap, '--', payload]
 }
 
+/** 使用已授权的 Node、私有根目录和目标命令生成 MXC 启动命令行。 */
 export function bootstrapCommand(node: string, root: string, target: ResolvedCommand): string {
   return commandLine(node, bootstrapArgs(root, target), 'win32')
 }

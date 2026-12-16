@@ -38,7 +38,7 @@ test.each<Operation>(['file.read', 'file.write', 'git.status', 'git.add', 'comma
   },
 )
 
-test('普通和高风险临时命令遵循审批模式，明确禁止的命令始终拦截', async () => {
+test('普通程序与内联脚本遵循审批模式，明确禁止的命令始终拦截', async () => {
   for (const policy of ['deny', 'approval', 'allow'] as const) {
     const w = workspace({
       fileRead: policy,

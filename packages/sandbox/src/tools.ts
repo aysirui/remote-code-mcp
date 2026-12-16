@@ -195,6 +195,24 @@ interface DiscoveryOptions {
   defaultsOnly?: boolean
 }
 
+/** 只缓存 PATH 目录中的候选文件名。目录变化时立即更新，真实路径和授权范围始终重新检查。 */
+const directoryNames = new Map<string, { mtime: number; names: string[] }>()
+/** 同一安装目录在连续运行多条命令时复用目录清单，不缓存文件权限和链接目标。 */
+async function candidateNames(dir: string) {
+  const stat = await fs.stat(dir).catch(() => undefined)
+  if (!stat?.isDirectory()) return []
+  const cached = directoryNames.get(dir)
+  if (cached?.mtime === stat.mtimeMs) return cached.names
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => undefined)
+  if (!entries) return []
+  const names = entries
+    .filter((item) => item.isFile() || item.isSymbolicLink())
+    .map((item) => item.name)
+  if (directoryNames.size >= 128) directoryNames.clear()
+  directoryNames.set(dir, { mtime: stat.mtimeMs, names })
+  return names
+}
+
 /** 工具发现不读取项目清单、不运行外部程序、不修改文件。
  * 常用工具的独立安装树可生成默认共享只读规则；未知工具仅供用户选择。
  */
@@ -267,17 +285,15 @@ export async function discoverToolPaths(
     const systemDirectory = baseline.some((base) => contains(base, realDir))
     if (!acceptable(realDir) && !systemDirectory) continue
     seen.add(keyOf(realDir))
-    const entries = await fs.readdir(realDir, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      if (!entry.isFile() && !entry.isSymbolicLink()) continue
-      const profile = profileFor(entry.name)
+    for (const name of await candidateNames(realDir)) {
+      const profile = profileFor(name)
       if (!profile && (options.defaultsOnly || systemDirectory)) continue
-      const real = await executable(path.join(realDir, entry.name))
+      const real = await executable(path.join(realDir, name))
       if (!real || !acceptable(real)) continue
       const resource = profile ? await installationPath(real, profile, acceptable) : real
       // 无法确认安装树时，包括包装脚本在内仅授权精确文件，不授予整个目录。
       const isDefault = Boolean(profile)
-      if (!options.defaultsOnly || isDefault) add(resource, entry.name, isDefault)
+      if (!options.defaultsOnly || isDefault) add(resource, name, isDefault)
     }
   }
   // 同一安装树内多个工具合并为一条规则，保留工具名称以供界面搜索。

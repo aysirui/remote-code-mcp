@@ -131,6 +131,7 @@ const minimal = [
 const explicit = new Set([
   ...minimal,
   'CI',
+  'NODE_ENV',
   'GIT_TERMINAL_PROMPT',
   'GIT_PAGER',
   'GIT_CONFIG_NOSYSTEM',

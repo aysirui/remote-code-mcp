@@ -221,7 +221,7 @@ test('命令 ID 与临时程序参数互斥，不允许悄悄覆盖固定参数�
 test('本地登记的高风险命令仅在审批执行模式下审批', () => {
   for (const policy of ['allow', 'approval'] as const) {
     const w = workspace(policy)
-    w.commands = [{ ...registered, args: ['-e', '1+1'] }]
+    w.commands = [{ ...registered, executable: 'npm', args: ['publish'] }]
     expect(commandDecision(w, { command: registered.id })).toMatchObject({
       risk: { level: 'high' },
       requiresApproval: policy === 'approval',
@@ -380,7 +380,7 @@ test('三档命令策略、登记项匹配和安全拒绝使用同一入口', ()
   ).toBe(true)
   expect(
     commandDecision(workspace('allow'), { executable: 'node', args: ['-e', '1+1'] }),
-  ).toMatchObject({ risk: { level: 'high' }, requiresApproval: false })
+  ).toMatchObject({ risk: { level: 'normal' }, requiresApproval: false })
   for (const policy of ['approval', 'allow'] as const) {
     const w = workspace(policy)
     w.commands = [
@@ -431,11 +431,8 @@ test('只读查询、项目脚本和脚本参数由工作区权限决定', () =>
   }
 })
 
-test('动态执行、外部工具、配置写入和服务变更遵循工作区审批策略', () => {
+test('外部软件包、配置写入和服务变更遵循工作区审批策略', () => {
   const operations = [
-    { executable: 'node', args: ['--eval', '1 + 1'] },
-    { executable: 'python3', args: ['-Ic', 'print(1)'] },
-    { executable: 'deno', args: ['eval', '1 + 1'] },
     { executable: 'npm', args: ['exec', 'example'] },
     { executable: 'npm', args: ['config', 'set', 'color', 'false'] },
     { executable: 'pnpm', args: ['dlx', 'example'] },
@@ -445,7 +442,7 @@ test('动态执行、外部工具、配置写入和服务变更遵循工作区�
     { executable: 'reg', args: ['delete', 'HKCU\\Example'] },
     { executable: 'systemctl', args: ['restart', 'example.service'] },
     { executable: 'sc', args: ['stop', 'example'] },
-    { executable: 'env', args: ['NODE_ENV=test', 'node', '-e', '1+1'] },
+
     { executable: 'npx', args: ['eslint', 'src'] },
   ]
   for (const input of operations) {
@@ -486,11 +483,11 @@ test('普通命令在完全允许下自动执行，审批模式需要本机批�
   await expect(execute(workspace('approval'), request)).rejects.toThrow('COMMAND_APPROVAL_REQUIRED')
 })
 
-test('完全允许模式保留高风险评级并自动执行无害测试命令', async () => {
+test('完全允许模式自动执行内联脚本', async () => {
   const w = workspace('allow')
   const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
   expect(commandDecision(w, input)).toMatchObject({
-    risk: { level: 'high' },
+    risk: { level: 'normal' },
     requiresApproval: false,
   })
   const info = jest.fn()
@@ -578,7 +575,7 @@ test('普通项目测试失败或超时仍返回执行结果，不携带完整�
   }
 })
 
-test('审批执行模式下高风险命令的批准绑定本次参数', async () => {
+test('审批执行模式下临时脚本的批准绑定本次参数', async () => {
   const w = workspace('approval')
   const input = { executable: 'node', args: ['-e', 'console.log(42)'] }
   const request = rpc(input)
@@ -588,7 +585,7 @@ test('审批执行模式下高风险命令的批准绑定本次参数', async ()
     expect(provider).not.toHaveBeenCalled()
     const queue = new WriteApprovalQueue()
     const pending = queue.request(request, w)
-    expect(queue.list()[0].command?.reason).toContain('INTERPRETER_INLINE_CODE')
+    expect(queue.list()[0].command?.reason).toContain('工作区策略')
     queue.answer(queue.list()[0].id, true)
     const { resourceHash } = await pending
     await expect(
@@ -612,6 +609,10 @@ test.each([
   ['npm', ['exec', '--no', '--', 'eslint', '--ext', '.vue', 'src/views/openapi'], 'normal'],
   ['pnpm', ['exec', 'eslint', 'src'], 'normal'],
   ['npx', ['eslint', 'src'], 'high'],
+  ['node', ['--eval', '1+1'], 'normal'],
+  ['python3', ['-Ic', 'print(1)'], 'normal'],
+  ['deno', ['eval', '1+1'], 'normal'],
+  ['env', ['NODE_ENV=test', 'node', '-e', '1+1'], 'normal'],
   ['node', ['app.js', '--eval', 'text'], 'normal'],
   ['python3', ['-W', 'ignore', 'app.py', '-c'], 'normal'],
   ['custom-tool', ['--version'], 'normal'],
@@ -628,10 +629,10 @@ test.each([
   expect(decision.requiresApproval).toBe(false)
 })
 
-test('规则优先级保留动态代码、路径边界及明确禁止行为', () => {
+test('动态代码按授权执行，保留路径边界及明确禁止行为', () => {
   const w = workspace('allow')
   expect(commandDecision(w, { executable: 'bun', args: ['eval', '1+1'] })).toMatchObject({
-    risk: { level: 'high', ruleId: 'INTERPRETER_INLINE_CODE' },
+    risk: { level: 'normal' },
     requiresApproval: false,
   })
   expect(commandDecision(w, { executable: 'bun', args: ['run', 'lint'] })).toMatchObject({
@@ -712,4 +713,16 @@ test.each([
   expect(() => commandDecision(workspace('allow'), { executable, args })).toThrow(
     'COMMAND_SAFETY_DENIED',
   )
+})
+
+test('自动沙箱配置不改变其他领域的审批及禁止策略', () => {
+  const w = workspace('allow')
+  w.sandboxPolicy = {}
+  for (const key of ['fileRead', 'fileWrite', 'gitRead', 'gitWrite'] as const) {
+    w.policies[key] = 'approval'
+    expect(commandRequiresApproval(w, { command: registered.id })).toBe(true)
+    w.policies[key] = 'deny'
+    expect(() => commandRequiresApproval(w, { command: registered.id })).toThrow('POLICY_DENIED')
+    w.policies[key] = 'allow'
+  }
 })

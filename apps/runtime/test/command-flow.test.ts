@@ -198,7 +198,7 @@ test('合法命令按策略执行；拒绝、过期和权限撤销均不执行',
     await api('workspaces/' + workspaceId, { serverId, policies: { command: 'approval' } }, 'PATCH')
     const dynamicId = send(inline)
     const dynamicApproval = await approval()
-    expect(dynamicApproval.command?.reason).toContain('INTERPRETER_INLINE_CODE')
+    expect(dynamicApproval.command?.reason).toContain('工作区策略')
     expect(responses.has(dynamicId)).toBe(false)
     await api('write-approvals/' + dynamicApproval.id, { approve: true })
     expect(await waitFor(() => responses.get(dynamicId))).toMatchObject({

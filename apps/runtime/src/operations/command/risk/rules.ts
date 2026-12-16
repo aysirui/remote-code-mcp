@@ -152,7 +152,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
       return risk(
         'high',
         'GIT_DIRECT_ACTION',
-        '直接 Git 修改或配置操作须确认；常规操作优先使用 Git 专用工具',
+        '直接 Git 修改或配置操作；常规操作优先使用 Git 专用工具',
       )
     return
   }
@@ -166,7 +166,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
     return risk(
       'high',
       'FILESYSTEM_DIRECT_MUTATION',
-      '直接文件修改或扩展执行须确认；常规操作优先使用 File 专用工具',
+      '直接文件修改或扩展执行；常规操作优先使用 File 专用工具',
     )
 
   const systemAction = program === 'service' ? option : action
@@ -177,9 +177,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
     return risk('critical', 'SYSTEM_POWER_ACTION', '禁止直接改变系统运行状态')
 
   if (
-    /^(?:chmod|chown|chgrp|takeown|kill|taskkill|xargs|env|busybox|wsl|ssh|nohup|timeout|nice|stdbuf|mshta|rundll32|regsvr32|cscript|wscript)$/.test(
-      program,
-    ) ||
+    /^(?:chmod|chown|chgrp|takeown|kill|taskkill|regsvr32)$/.test(program) ||
     (['systemctl', 'service'].includes(program) && systemMutation.has(systemAction)) ||
     (program === 'reg' &&
       ['add', 'delete', 'copy', 'restore', 'import', 'export', 'load', 'unload', 'save'].includes(
@@ -194,16 +192,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
         ),
       ))
   )
-    return risk('high', 'SYSTEM_OR_WRAPPER_ACTION', '直接系统修改或外部执行器须人工确认')
-
-  if (
-    (/^(?:node|bun)$/.test(program) &&
-      (/^(?:-[epr]|--(?:eval|print|require|import|preload|loader)(?:=|$))/.test(action) ||
-        (program === 'bun' && action === 'eval'))) ||
-    (/^python(?:3(?:\.\d+)*)?w?$/.test(program) && /^-[bBdEiIOPqRsSuvx]*c/.test(action)) ||
-    (program === 'deno' && action === 'eval')
-  )
-    return risk('high', 'INTERPRETER_INLINE_CODE', '直接动态执行代码须人工确认')
+    return risk('high', 'SYSTEM_OR_WRAPPER_ACTION', '直接修改系统状态、权限或进程')
 
   if (
     (['npx', 'bunx'].includes(program) && !['--no', '--no-install'].includes(action)) ||
@@ -213,5 +202,5 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
           ['set', 'delete', 'unset', 'edit', 'add', 'remove'].includes(option)) ||
         (program === 'npm' && action === 'exec' && !['--no', '--no-install'].includes(option))))
   )
-    return risk('high', 'PACKAGE_EXTERNAL_ACTION', '直接外部软件包执行、发布或配置修改须人工确认')
+    return risk('high', 'PACKAGE_EXTERNAL_ACTION', '外部软件包执行、发布或配置修改')
 }

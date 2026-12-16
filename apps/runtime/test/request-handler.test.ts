@@ -768,7 +768,7 @@ test('文件读取失败的绝对路径和系统错误只进入本地日志', as
   }
 })
 
-test('完全允许的高风险命令自动执行，不发出审批事件或成功通知', async () => {
+test('完全允许的内联命令自动执行，不发出审批事件或成功通知', async () => {
   const sendApproval = jest.fn()
   const emit = jest.fn()
   context.sendApproval = sendApproval
@@ -791,7 +791,8 @@ test('接近审批期限批准后，需强制审批的登记命令仍有完整�
   jest.useFakeTimers()
   const provider = jest.spyOn(commandExecutionProvider, 'run')
   try {
-    context.server.workspaces[0].policies.command = 'approval'
+    // 关联文件修改权限要求审批时，本机登记项同样要等待批准。
+    context.server.workspaces[0].policies.fileWrite = 'approval'
     context.config.workspaces[0].commands = [
       {
         id: 'long-task',

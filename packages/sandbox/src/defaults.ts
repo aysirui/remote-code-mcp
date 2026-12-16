@@ -2,6 +2,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { z } from 'zod'
+
 import { resolveAdapter } from './adapters'
 import { SandboxError } from './errors'
 import { absolutePath, contains, validatePolicy } from './policy'
@@ -9,8 +11,36 @@ import { discoverDefaultSharedPaths } from './resources'
 import { discoverToolPaths } from './tools'
 import type { FilesystemRule, SandboxPolicy } from './types'
 
+/** 开发者主动选择的访问范围，不包含自动发现的工具路径和宿主环境。 */
+export const sandboxSettingsSchema = z.strictObject({
+  /** 允许外部网络及 DNS，默认开启。 */
+  allowNetwork: z.boolean().optional(),
+  /** 宿主回环需要原生入站权限，默认关闭。 */
+  allowHostLoopback: z.boolean().optional(),
+  /** 用户指定的真实文件或目录，仅允许显式读取或修改。 */
+  additionalPaths: z
+    .array(
+      z.strictObject({
+        path: z.string().min(1).describe('本机绝对路径'),
+        access: z.enum(['read', 'write']).describe('允许读取或修改'),
+      }),
+    )
+    .optional(),
+  /** 需要额外拒绝访问的真实路径。 */
+  protectedPaths: z.array(z.string().min(1)).optional(),
+  /** 仅允许非凭据类的开发参数，系统路径和私有目录由运行环境提供。 */
+  environment: z
+    .partialRecord(
+      z.enum(['NODE_ENV', 'TZ', 'LANG', 'LC_ALL', 'LC_CTYPE', 'CI']),
+      z.string().refine((value) => !value.includes('\0')),
+    )
+    .optional(),
+})
+export type SandboxSettings = z.infer<typeof sandboxSettingsSchema>
+
 /** 默认沙箱策略配置项，与业务审批无关；常用工具默认共享只读，其他资源须明确授权。 */
 export interface DefaultPolicyOptions {
+  /** 工作区根目录。 */
   cwd: string
   /** 默认允许出站访问远程 Git 仓库、包仓库等，不限制到 Git 协议。 */
   network?: 'allow' | 'deny'
@@ -18,6 +48,7 @@ export interface DefaultPolicyOptions {
   readPaths?: readonly string[]
   /** 用户明确确认可信的共享文件或目录；不根据项目类型自动信任。 */
   sharedPaths?: readonly string[]
+  /** 用户授权可写的额外路径。 */
   writePaths?: readonly string[]
   /** 由上层传入的保护目录；默认工具发现不得覆盖这些路径。 */
   protectedPaths?: readonly string[]

@@ -19,14 +19,26 @@ test(
     )
     const marker = path.join(cwd, 'host-execution-marker')
     try {
-      const native = await sandbox.createPolicy({ includeTools: false, cwd, network: 'deny' })
+      // strict 禁止共享规则。显式只读授权 Node，避免 Windows 自动添加共享引导程序，
+      // 确保策略通过参数校验后由原生后端判定是否支持严格隔离。
+      const native = await sandbox.createPolicy({
+        cwd,
+        network: 'deny',
+        includeTools: false,
+        includeSharedResources: false,
+        readPaths: [process.execPath],
+      })
       const policy = { ...native, filesystem: { ...native.filesystem, baseline: 'strict' } }
       assert.equal((await sandbox.detect()).available, true)
       for (const detection of [await sandbox.detect(policy)]) {
         assert.equal(detection.available, false)
         assert.equal(detection.platform, process.platform)
         assert.equal(detection.capabilities.filesystem.defaultDeny, false)
-        assert.equal(detection.capabilities.process.streaming, true)
+        assert.equal(
+          detection.capabilities.process.streaming,
+          true,
+          JSON.stringify(detection.issues),
+        )
         assert.ok(
           detection.issues.some(
             (issue) => issue.code === 'SANDBOX_UNSUPPORTED_POLICY' && issue.message,

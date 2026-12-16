@@ -43,7 +43,7 @@ const policy = await sandbox.createPolicy({
 const result = await sandbox.run({ executable, args, cwd: projectRoot, policy })
 ```
 
-默认工作区可读写，系统基础路径只读；允许出站和 DNS，拒绝入站及宿主回环。默认策略不根据业务项目语言选择工具，而根据本机 PATH 和常见 SDK 安装环境发现 Node、Git、Java、Python、Maven、Gradle、Go、Rust、.NET 等工具，确认安装根目录后生成共享只读规则；无法确认安装树时仅授予已发现的单个常用可执行文件，缺失工具忽略。常用工具安装路径视为用户审阅的可信共享资源，允许其外部硬链接内容，但禁止写入；显式拒绝对象仍受保护。不自动授权整个 PATH、用户目录或外部缓存。工作区内标准安装的共享依赖也默认加入共享只读规则：pnpm 的标准虚拟存储要求项目锁文件、安装元数据及虚拟存储锁文件同时存在；Python/uv/Conda 本地环境要求真实环境标记，仅加入已存在的 site-packages。不会根据硬链接数量自动授权源码，也不会跟随外部目录链接。可用 `includeSharedResources: false` 独立关闭该默认识别。安装标记仅用于识别布局，不证明资源内容可信；保存前仍需审阅。可传入 includeTools: false 关闭默认工具授权；protectedPaths 仅用于排除自动发现候选，显式禁止规则仍应由上层设置。工具发现并非签名或完整依赖验证，特殊 SDK、包装脚本、运行库、缓存和环境变量仍需按实际需求明确配置。默认启用 `environment.managedDirectories: true`，自动分配并管理请求私有运行目录，具体见下文。Windows 按允许的 PATHEXT 顺序查找 .exe/.com/.cmd/.bat。批处理仅通过真实系统 cmd.exe 在同一个 MXC 沙箱内运行，关闭 AutoRun 和延迟展开，脚本和解释器都须通过授权检查。为避免参数在 cmd 或包装脚本中重复解释，拒绝控制字符、引号、百分号、Shell 运算符、括号等不安全参数；复杂参数请使用真实可执行入口。其他脚本不自动通过文件关联执行。不自动授权宿主 HOME、认证代理、凭据目录或 Runtime 数据。专用 File/Git RPC 仍使用自身业务授权，不属于通用 Command 沙箱。
+默认工作区可读写，系统基础路径只读；允许出站和 DNS，拒绝入站及宿主回环。默认策略不根据业务项目语言选择工具，而根据本机 PATH 和常见 SDK 安装环境发现 Node、Git、Java、Python、Maven、Gradle、Go、Rust、.NET 等工具，确认安装根目录后生成共享只读规则；无法确认安装树时仅授予已发现的单个常用可执行文件，缺失工具忽略。启用自动发现即信任符合规则的常用工具安装路径，允许其外部硬链接内容，但禁止写入；显式拒绝对象仍受保护。不自动授权整个 PATH、用户目录或外部缓存。工作区内标准安装的共享依赖也默认加入共享只读规则：pnpm 的标准虚拟存储要求项目锁文件、安装元数据及虚拟存储锁文件同时存在；Python/uv/Conda 本地环境要求真实环境标记，仅加入已存在的 site-packages。不会根据硬链接数量自动授权源码，也不会跟随外部目录链接。可用 `includeSharedResources: false` 独立关闭该默认识别。安装标记仅用于识别布局，不证明资源内容可信；仅应在可信项目中使用。可传入 includeTools: false 关闭默认工具授权；protectedPaths 仅用于排除自动发现候选，显式禁止规则仍应由上层设置。工具发现并非签名或完整依赖验证，特殊 SDK、包装脚本、运行库、缓存和环境变量仍需按实际需求明确配置。默认启用 `environment.managedDirectories: true`，自动分配并管理请求私有运行目录，具体见下文。Windows 按允许的 PATHEXT 顺序查找 .exe/.com/.cmd/.bat。批处理仅通过真实系统 cmd.exe 在同一个 MXC 沙箱内运行，关闭 AutoRun 和延迟展开，脚本和解释器都须通过授权检查。为避免参数在 cmd 或包装脚本中重复解释，拒绝控制字符、引号、百分号、Shell 运算符、括号等不安全参数；复杂参数请使用真实可执行入口。其他脚本不自动通过文件关联执行。不自动授权宿主 HOME、认证代理、凭据目录或 Runtime 数据。专用 File/Git RPC 仍使用自身业务授权，不属于通用 Command 沙箱。
 
 公共包内通过 `adapters/types.ts` 定义内部适配器契约，`adapters/index.ts` 解析默认 MXC；`errors.ts` 统一错误，`defaults.ts` 生成默认策略，`resources.ts` 负责共享资源候选发现，`tools.ts` 负责开发工具发现与默认候选规则。生成策略、资源发现和导入模块均不会加载 MXC。只有明确调用 detect/run/spawn 时才检测原生依赖。
 
@@ -51,7 +51,7 @@ const result = await sandbox.run({ executable, args, cwd: projectRoot, policy })
 
 默认策略使用 `environment.managedDirectories: true`。Windows/macOS 在宿主系统 Temp 内以 mkdtemp 创建独立的 `rcm-sandbox-*` 目录，包含 home、temp 和 Windows 的 profile 子目录，仅为当前请求增加该目录的读写权限；不授权整个系统 Temp。Linux 保留 MXC 自身的私有 /tmp，不额外映射宿主目录。生成策略与 detect 不创建目录。
 
-自动模式下 HOME、TMPDIR、TMP、TEMP、USERPROFILE、LOCALAPPDATA 不允许同时手动设置、继承或排除。Runtime 的命令沙箱始终启用自动目录管理：执行与保存共用策略校验，对旧默认策略中精确指向工作区根（Linux 旧默认 /tmp）的目录值自动规范化，其他手动目录变量冲突需明确移除；不会重置文件或网络权限。独立 Sandbox API 仍支持显式选择目录管理模式。PSEC 仍可能重写 LOCALAPPDATA/TEMP；Windows 在同一个原生隔离环境内使用经过授权的 Runtime Node 引导程序，在启动目标命令前检查并创建实际 TEMP/TMP 路径。路径必须位于本次私有运行目录内，禁止经过目录联接或符号链接；引导程序按原始结构化参数启动目标命令，并传递标准流与退出码。不猜测原生 GUID、不通过宿主权限创建未知路径、不修改全局环境变量。默认策略保证该引导程序所需的精确 Node 只读授权，即使关闭可选工具发现；自定义策略缺少 Node 授权时明确拒绝。
+自动模式下 HOME、TMPDIR、TMP、TEMP、USERPROFILE、LOCALAPPDATA 不允许同时手动设置、继承或排除。Runtime 的命令沙箱始终启用自动目录管理：执行与保存共用策略校验，不接受手动目录变量。独立 Sandbox API 仍支持显式选择目录管理模式。PSEC 仍可能重写 LOCALAPPDATA/TEMP；Windows 在同一个原生隔离环境内使用经过授权的 Runtime Node 引导程序，在启动目标命令前检查并创建实际 TEMP/TMP 路径。路径必须位于本次私有运行目录内，禁止经过目录联接或符号链接；引导程序按原始结构化参数启动目标命令，并传递标准流与退出码。不猜测原生 GUID、不通过宿主权限创建未知路径、不修改全局环境变量。默认策略保证该引导程序所需的精确 Node 只读授权，即使关闭可选工具发现；自定义策略缺少 Node 授权时明确拒绝。
 
 run 自动 dispose；spawn 调用者必须 dispose。仅在确认原生进程终态与资源释放后删除本次创建的目录。删除失败保留身份信息，在本 Runtime 进程内每 10 分钟重试（定时器不会阻止退出）。不跟随目录联接，不按名称或年龄删除未知目录。启动/退出异常且无法确认原生释放时保留现场；不承诺跨重启自动清理，也不接管 Windows 原生 AppContainer 注册及系统目录。旧工作区容器残留应确认对应进程退出后另行清理。
 
@@ -83,7 +83,7 @@ Windows 目录联接目标已不存在时，仅接受仍处于同一权限树且
 
 除上述明确的标准安装布局外，不依据语言或目录名称自动授权共享资源。主动调用 `discoverSharedPaths(cwd)` 可在工作区内根据实际文件身份和硬链接数量发现外部共享候选；工作区内完整的内部硬链接不生成候选。候选按首级分支聚合至共同祖先，单个文件返回精确路径，不返回整个工作区。候选可能包含源码、缓存、构建产物或其他数据，不代表可信，也不自动授权。主动调用 `discoverToolPaths(cwd)` 返回实际可执行工具名称、真实授权路径及是否属于默认工具。常用工具通过独立安装标志确定安装范围，其他工具仅提供精确文件候选，不自动授权。Windows 发现的批处理启动器仍需满足执行策略及参数安全限制。
 
-本机 Runtime 配置界面可点击「发现资源」，按工具名称或路径搜索，选择确认可信的工具、共享文件或目录并加入规则，保存后生效。已有策略可通过「补充默认资源」合并缺失的常用工具及标准共享依赖，并在原生基础权限模式下将同路径的普通只读工具转换为共享只读，不修改已有可写、禁止访问规则；恢复默认配置将重新发现本机工具。也可手动添加任意明确绝对路径；已保存的策略不会自动扩大。
+Runtime 可使用 `sandboxPolicy: {}` 启用默认开发策略。可选设置包括 `allowNetwork`、`allowHostLoopback`、`additionalPaths`、`protectedPaths` 和 `environment`。保存和执行时根据本机情况生成策略。PATH 目录仅缓存候选文件名，目录修改时更新，真实路径与权限每次复核。独立 SDK 仍可直接传入完整策略。
 
 ```ts
 { path: absoluteResourcePath, access: 'read', shared: true }
@@ -95,7 +95,7 @@ Windows 目录联接目标已不存在时，仅接受仍处于同一权限树且
 
 ## 本地配置与验收
 
-Runtime 的工作区授权可单独保存 `sandboxPolicy`；未配置表示普通执行，而不是沙箱执行失败后的降级。启用时通过本机 API 校验策略；启动前再次校验。原配置版本保持不变，新增字段为可选字段；无效的既存策略在执行时拒绝，不能自动删除。云端只传输稳定错误码，绝对路径和具体诊断保留本机。
+Runtime 的工作区授权可单独保存 `sandboxPolicy`；未配置表示普通执行，而不是沙箱执行失败后的降级。启用时通过本机 API 校验策略；启动前再次校验。配置无效时拒绝执行。云端只传输稳定错误码，绝对路径和具体诊断保留本机。
 
 ```sh
 pnpm --filter @rcm/sandbox build

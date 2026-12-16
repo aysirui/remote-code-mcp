@@ -7,7 +7,7 @@ import { SandboxError } from './errors'
 import type { SandboxOptions, SandboxPolicy, SandboxResult } from './types'
 
 export * from './errors'
-export type { DefaultPolicyOptions } from './defaults'
+export { sandboxSettingsSchema, type SandboxSettings, type DefaultPolicyOptions } from './defaults'
 export { validatePolicy } from './policy'
 export {
   discoverDefaultSharedPaths,

@@ -133,7 +133,17 @@ test('MXC 真实文件、网络、环境、参数与进程树隔离', async () =
         '-m',
         'contract test',
       ],
-      ['push', './remote.git', 'HEAD:refs/heads/main'],
+      // Git for Windows 对本地路径会经 MSYS sh.exe 启动接收端，受限环境下可能在握手前退出。
+      // 仅本次测试命令允许固定的 ext 地址，直接启动 Git 接收端，不继承外部仓库地址。
+      process.platform === 'win32'
+        ? [
+            '-c',
+            'protocol.ext.allow=user',
+            'push',
+            'ext::git receive-pack ./remote.git',
+            'HEAD:refs/heads/main',
+          ]
+        : ['push', './remote.git', 'HEAD:refs/heads/main'],
     ]) {
       const result = await sandbox.run({
         executable: 'git',
@@ -141,7 +151,7 @@ test('MXC 真实文件、网络、环境、参数与进程树隔离', async () =
         cwd: work,
         policy: online,
       })
-      assert.equal(result.exitCode, 0, result.stderr)
+      assert.equal(result.exitCode, 0, `git ${args.join(' ')}\n${result.stderr}`)
     }
     const nonzero = await run('process.exit(7)')
     assert.equal(nonzero.exitCode, 7)

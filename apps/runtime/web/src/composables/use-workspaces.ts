@@ -2,7 +2,7 @@ import { type Ref, ref } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import type { SandboxPolicy, SharedPathCandidate, ToolPathCandidate } from '@rcm/sandbox'
+import type { SandboxDetection } from '@rcm/sandbox'
 
 import type { CommandView, DirectoryBrowser, RuntimeStatus, WorkspaceView } from '../types/runtime'
 
@@ -24,16 +24,10 @@ export function useWorkspaces(
   const browse = ref<DirectoryBrowser | null>(null)
   const commandWorkspace = ref<WorkspaceView | null>(null)
   const sandboxWorkspace = ref<WorkspaceView | null>(null)
-  const sandboxDraft = ref<SandboxPolicy | null>(null)
+  const sandboxDetection = ref<SandboxDetection | null>(null)
   const sandboxLoading = ref(false)
   const sandboxSaving = ref(false)
   const sandboxError = ref('')
-  const sandboxResources = ref<{
-    sharedPaths: SharedPathCandidate[]
-    toolPaths: ToolPathCandidate[]
-    defaultSharedPaths: string[]
-  } | null>(null)
-  const sandboxDiscovering = ref(false)
   const commandId = ref('')
   const commandName = ref('')
   const commandExecutable = ref('')
@@ -167,57 +161,22 @@ export function useWorkspaces(
     })
   }
 
-  /** 打开本机沙箱配置。获取默认配置不会触发原生环境检测。 */
+  /** 打开时只查询本机能力；保存时由 Runtime 验证工作区的完整策略。 */
   async function configureSandbox(w: WorkspaceView) {
     sandboxWorkspace.value = w
-    sandboxDraft.value = w.sandboxPolicy ?? null
-    sandboxLoading.value = false
-    sandboxSaving.value = false
-    sandboxResources.value = null
-    sandboxDiscovering.value = false
-    sandboxError.value = ''
-    if (!sandboxDraft.value) await loadSandboxDefaults()
-  }
-
-  async function loadSandboxDefaults() {
-    const w = sandboxWorkspace.value
-    if (!w || sandboxLoading.value || sandboxSaving.value || sandboxDiscovering.value) return
     sandboxLoading.value = true
-    sandboxResources.value = null
+    sandboxSaving.value = false
     sandboxError.value = ''
+    sandboxDetection.value = null
     try {
-      const policy = await api<SandboxPolicy>(
-        'workspaces/' + w.id + '/sandbox-policy?serverId=' + encodeURIComponent(w.serverId),
-      )
+      const detection = await api<SandboxDetection>('sandbox')
       if (sandboxWorkspace.value === w && status.value.serverId === w.serverId)
-        sandboxDraft.value = policy
-    } catch (error: unknown) {
+        sandboxDetection.value = detection
+    } catch (error) {
       if (sandboxWorkspace.value === w)
-        sandboxError.value = error instanceof Error ? error.message : '无法加载默认配置'
+        sandboxError.value = error instanceof Error ? error.message : '无法检测沙箱能力'
     } finally {
       if (sandboxWorkspace.value === w) sandboxLoading.value = false
-    }
-  }
-
-  /** 关闭、保存或校验失败都不会修改尚未保存的工作区权限。 */
-  async function discoverSandboxResources() {
-    const w = sandboxWorkspace.value
-    if (!w || sandboxLoading.value || sandboxSaving.value || sandboxDiscovering.value) return
-    sandboxDiscovering.value = true
-    sandboxError.value = ''
-    try {
-      const resources = await api<{
-        sharedPaths: SharedPathCandidate[]
-        toolPaths: ToolPathCandidate[]
-        defaultSharedPaths: string[]
-      }>('workspaces/' + w.id + '/sandbox-resources?serverId=' + encodeURIComponent(w.serverId))
-      if (sandboxWorkspace.value === w && status.value.serverId === w.serverId)
-        sandboxResources.value = resources
-    } catch (error: unknown) {
-      if (sandboxWorkspace.value === w)
-        sandboxError.value = error instanceof Error ? error.message : '资源发现失败'
-    } finally {
-      if (sandboxWorkspace.value === w) sandboxDiscovering.value = false
     }
   }
 
@@ -225,9 +184,9 @@ export function useWorkspaces(
     if (!sandboxSaving.value) sandboxWorkspace.value = null
   }
 
-  async function saveSandbox(policy: SandboxPolicy | null) {
+  async function saveSandbox(policy: NonNullable<WorkspaceView['sandboxPolicy']> | null) {
     const w = sandboxWorkspace.value
-    if (!w || sandboxSaving.value || sandboxLoading.value || sandboxDiscovering.value) return
+    if (!w || sandboxSaving.value || sandboxLoading.value) return
     if (policy === null && !w.sandboxPolicy) {
       closeSandbox()
       return
@@ -237,7 +196,7 @@ export function useWorkspaces(
     try {
       if (policy === null)
         await ElMessageBox.confirm(
-          '关闭后命令将以本机账号运行，不再受到文件和网络隔离限制。原有审批及安全禁止规则仍然生效。',
+          '关闭将移除此工作区的沙箱设置。命令将以本机账号运行，不再受到文件和网络隔离限制。原有审批及安全禁止规则仍然生效。',
           '关闭命令沙箱',
           { type: 'warning', confirmButtonText: '确认关闭' },
         )
@@ -339,14 +298,10 @@ export function useWorkspaces(
     policyBusy,
     configureSandbox,
     sandboxWorkspace,
-    sandboxDraft,
+    sandboxDetection,
     sandboxLoading,
     sandboxSaving,
     sandboxError,
-    sandboxResources,
-    sandboxDiscovering,
-    discoverSandboxResources,
-    loadSandboxDefaults,
     closeSandbox,
     saveSandbox,
     showCommandForm,

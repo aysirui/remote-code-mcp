@@ -15,7 +15,7 @@ import {
   WorkspacePoliciesSchema,
   type WorkspacePublic,
 } from '@rcm/protocol'
-import type { SandboxPolicy } from '@rcm/sandbox'
+import type { SandboxSettings } from '@rcm/sandbox'
 
 import { logger } from '../logger'
 
@@ -34,7 +34,7 @@ export type LocalWorkspace = WorkspacePublic & {
   root: string
   commands?: LocalCommand[]
   /** 本机授权要求沙箱执行；缺失表示明确使用现有普通执行模式。 */
-  sandboxPolicy?: SandboxPolicy
+  sandboxPolicy?: SandboxSettings
 }
 
 /** 新授权默认允许读取，其他操作禁止。 */
@@ -69,7 +69,7 @@ export type WorkspaceAuthorization = {
 
   policies: WorkspacePolicies
   /** 单个服务器授权的本机沙箱策略，不同步云端。 */
-  sandboxPolicy?: SandboxPolicy
+  sandboxPolicy?: SandboxSettings
 }
 export type ServerProfile = {
   id: string

@@ -40,7 +40,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 - `apps/runtime/src/connection/`：管理 Server 连接及重连。
 - `apps/runtime/src/workspace/`：管理本机目录、Server 配置、工作区授权；`filesystem/` 集中管理跨 File、Git、Command 使用的授权路径边界、基础文件 IO 及内容摘要。各工具在所属领域处理权限、审批和操作语义。
 - `apps/runtime/src/requests/`：RPC 请求分发、审批策略、审批队列与资源核验。
-- `apps/runtime/src/operations/`：File、Git、Command 统一使用 `OperationHandler` 生命周期及各自的 `dispatch.ts`；公共 `dispatch.ts` 只装配领域路由，`executors.ts` 只负责通用访问校验、调度与结果契约校验。各领域统一将 `dispatch.ts` 置于领域根目录，实际工具及其专属辅助逻辑置于 `tools/`，跨工具共享的审批能力置于 `approval/`（审批决策使用 `policy.ts`，审批上下文使用 `context.ts`），公共基础能力置于 `core/`；文件搜索引擎适配及有界候选枚举置于 `file/search/`，命令风险分析、执行后端继续独立组织于 `risk/`、`execution/`。无对应职责时不创建空目录或空策略文件。操作的参数/安全检查、专属审批预览、资源快照及执行在对应工具就近实现，审批队列不维护工具专属分支。命令模块分别组织登记解析、执行策略、风险评估（`command/risk/`，`analysis/` 解析命令与脚本，`context/` 读取本地项目及程序来源，`profiles/` 管理开发工具行为，`rules/` 定义安全边界）及执行后端（`command/execution/`）；通用语法解析优先使用成熟解析库，业务模块只负责语义适配、风险决策及权限边界，不重复实现 Shell 分词器；风险规则不直接执行命令或处理审批；分析不得运行探测命令，不穷举正常工具或将未知行为作为风险命中；实际固定工具入口和审批资源指纹必须与分析结果一致。
+- `apps/runtime/src/operations/`：File、Git、Command 统一使用 `OperationHandler` 生命周期及各自的 `dispatch.ts`；公共 `dispatch.ts` 只装配领域路由，`executors.ts` 只负责通用访问校验、调度与结果契约校验。各领域统一将 `dispatch.ts` 置于领域根目录，实际工具及其专属辅助逻辑置于 `tools/`，跨工具共享的审批能力置于 `approval/`（审批决策使用 `policy.ts`，审批上下文使用 `context.ts`），公共基础能力置于 `core/`；文件搜索引擎适配及有界候选枚举置于 `file/search/`，命令风险分析、执行后端继续独立组织于 `risk/`、`execution/`。无对应职责时不创建空目录或空策略文件。操作的参数/安全检查、专属审批预览、资源快照及执行在对应工具就近实现，审批队列不维护工具专属分支。命令模块分别组织登记解析、审批决策、直接风险规则和执行后端。规则不得运行探测命令，不递归解释脚本或穷举普通工具。审批指纹与实际执行入口、授权设置保持一致。
 - Git 专用工具在 Server 的 `modules/mcp/tools/git/` 和 Runtime 的 `operations/git/tools/` 下按 `branch`、`tag`、`history`、`worktree`、`staging`、`stash`、`integration`、`remote` 等业务子领域就近组织。每个 MCP 工具单独定义并由 `mcp-tools.ts` 显式注册；Runtime 的 `dispatch.ts` 仅汇总各工具生命周期入口，业务校验、审批与执行留在对应子领域。真正跨子领域复用的 Git 执行、安全会话、审批计划及路径处理放在 `git/core/`，不按新增/旧版或查询/修改重新聚合业务实现。
 - `apps/runtime/src/local/`：只监听回环地址的本地管理服务及设备配对、工作区和审批 API。
 - `apps/runtime/web/src/`：Runtime 内置 Vue 管理界面。
@@ -54,7 +54,7 @@ packages/protocol（共享 RPC、Zod Schema、类型契约）
 3. **工作区授权隔离**：本地目录定义与各 Server 的工作区授权分离。设备或授权撤销必须使后续请求失效。
 4. **文件 IO 与传输**：工具复用 Runtime 的基础 IO。二进制字节流与 RPC 控制信令分离，协议编码集中在边界层。文件流领取时复查授权，临时凭据限定传输对象和有效期；覆盖文件前检查传输完整性、当前权限和目标版本。
 5. **Git 操作**：使用独立的 Git 工具及对应权限策略，不通过临时 Shell 命令绕过。使用本机 Git 原生配置及认证机制，不重写 SSH 或远程地址语法；普通配置默认允许，保留明确危险的仓库配置、授权边界、固定操作范围及审批复核。用户级开发配置属于本机信任范围，不提供 OS 级隔离。
-6. **命令执行**：五类操作均遵循本机权限策略，审批模式逐次确认，完全允许模式自动执行正常操作，仅命中明确敏感操作规则的命令须额外人工审批；不因普通程序或子命令未知而推断风险。明确禁止的操作直接拒绝。执行使用 Runtime 进程账号的系统权限，审批与超时属于应用层控制。
+6. **命令执行**：五类操作均遵循本机权限策略，完全允许模式自动执行未命中明确禁止规则的命令。风险分析关注明确行为，不因未知工具、解释器或参数具备潜在能力而推断危险。通用命令遵循关联领域授权，审批与沙箱隔离分别控制执行许可和资源范围。沙箱自动管理开发资源，保留用户明确限制，无法满足策略时拒绝执行，不静默降级。
 7. **数据库**：Server 使用 Drizzle ORM 与 MySQL；Schema 是数据库结构变更的来源。部署执行已提交的迁移，不在部署环境自动生成迁移文件。
 
 ## 二、强制开发约束

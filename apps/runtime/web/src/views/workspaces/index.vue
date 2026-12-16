@@ -40,14 +40,10 @@ const {
   commandArgs,
   configureSandbox,
   sandboxWorkspace,
-  sandboxDraft,
+  sandboxDetection,
   sandboxLoading,
   sandboxSaving,
   sandboxError,
-  sandboxResources,
-  sandboxDiscovering,
-  discoverSandboxResources,
-  loadSandboxDefaults,
   closeSandbox,
   saveSandbox,
   showCommandForm,
@@ -101,7 +97,7 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
         type="info"
         :closable="false"
         title="权限策略说明"
-        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认（内置及本机登记命令除外），完全允许-自动执行。命令命中明确敏感规则仍需审批，硬性禁止规则始终生效。未启用沙箱时命令以本机账号运行；启用后沙箱不可用时拒绝执行。" />
+        description="五类权限独立设置：禁止-拒绝所有操作，审批执行-逐次确认（内置及本机登记命令除外），完全允许-自动执行。命令遵循五项权限中最严格的要求，明确禁止的操作始终拦截。未启用沙箱时命令以本机账号运行；启用后沙箱不可用时拒绝执行。" />
     </RuntimePanel>
     <RuntimePanel v-if="!workspaces.length" class="runtime-empty">
       <el-empty description="尚未添加本地工作区">
@@ -258,15 +254,11 @@ function onWorkspaceAction(action: string, workspace: Workspace) {
     v-if="sandboxWorkspace"
     :key="sandboxWorkspace.serverId + ':' + sandboxWorkspace.id"
     :workspace="sandboxWorkspace"
-    :policy="sandboxDraft"
+    :detection="sandboxDetection"
     :loading="sandboxLoading"
     :saving="sandboxSaving"
     :error="sandboxError"
-    :resources="sandboxResources"
-    :discovering="sandboxDiscovering"
-    @discover="discoverSandboxResources"
     @close="closeSandbox"
-    @reset="loadSandboxDefaults"
     @save="saveSandbox" />
   <el-dialog
     :model-value="!!commandWorkspace"

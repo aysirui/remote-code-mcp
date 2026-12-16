@@ -1,62 +1,76 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
-import {
-  runtimeManagedPolicy,
-  validateRuntimeSandboxPolicy,
-} from '../src/operations/command/execution/sandbox-policy'
+import { validateRuntimeSandboxPolicy } from '../src/operations/command/execution/sandbox-policy'
 
 const root = path.resolve('fixture-workspace')
-const base = { filesystem: { baseline: 'native', rules: [{ path: root, access: 'write' }] } }
 
-test('运行时自动迁移旧工作区目录默认值，保留其他权限和环境变量', () => {
-  const old = {
-    ...base,
-    network: { egress: 'deny' },
-    environment: {
-      inherit: 'minimal',
-      set: {
-        HOME: root,
-        TMP: root,
-        TEMP: root,
-        TMPDIR: root,
-        USERPROFILE: root,
-        LOCALAPPDATA: root,
-        CI: '1',
+test('自动设置按当前工作区生成策略，保留额外授权、保护路径与私有环境', async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-settings-')))
+  try {
+    const work = path.join(dir, 'work')
+    const runtime = path.join(dir, 'runtime')
+    const extra = path.join(dir, 'extra')
+    const secret = path.join(work, 'private')
+    for (const p of [work, runtime, extra, secret]) await fs.mkdir(p)
+    const defaults = await validateRuntimeSandboxPolicy({}, runtime, work)
+    expect(defaults.network).toEqual({
+      egress: 'allow',
+      hostDns: 'allow',
+      hostLoopback: 'deny',
+      ingress: 'deny',
+    })
+    expect(defaults.environment?.managedDirectories).toBe(true)
+    expect(defaults.filesystem.rules).toEqual(
+      expect.arrayContaining([
+        { path: work, access: 'write' },
+        { path: runtime, access: 'deny' },
+      ]),
+    )
+    const custom = await validateRuntimeSandboxPolicy(
+      {
+        allowNetwork: false,
+        allowHostLoopback: true,
+        additionalPaths: [{ path: extra, access: 'read' }],
+        protectedPaths: [secret],
+        environment: { NODE_ENV: 'test' },
       },
-    },
+      runtime,
+      work,
+    )
+    expect(custom.filesystem.rules).toEqual(
+      expect.arrayContaining([
+        { path: extra, access: 'read' },
+        { path: secret, access: 'deny' },
+      ]),
+    )
+    expect(custom.network).toEqual({
+      egress: 'deny',
+      hostDns: 'deny',
+      hostLoopback: 'allow',
+      ingress: 'allow',
+    })
+    expect(custom.environment?.set?.NODE_ENV).toBe('test')
+    await expect(
+      validateRuntimeSandboxPolicy(
+        { additionalPaths: [{ path: runtime, access: 'read' }] },
+        runtime,
+        work,
+      ),
+    ).rejects.toThrow('Runtime')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
   }
-  const result = runtimeManagedPolicy(old, root)
-  expect(result.environment).toEqual({
-    inherit: 'minimal',
-    managedDirectories: true,
-    set: { CI: '1' },
-  })
-  expect(result.filesystem).toEqual(base.filesystem)
-  expect(result.network).toEqual(old.network)
-  expect(old.environment.set.HOME).toBe(root)
-  expect(runtimeManagedPolicy(result, root)).toEqual(result)
-})
+}, 30000)
 
-test('运行时不能关闭目录自动管理，非默认自定义目录冲突必须拒绝', () => {
-  expect(runtimeManagedPolicy(base, root).environment).toMatchObject({ managedDirectories: true })
-  expect(() =>
-    runtimeManagedPolicy(
-      { ...base, environment: { set: { HOME: path.join(root, 'custom') } } },
-      root,
-    ),
-  ).toThrow('自动管理')
-  expect(() => runtimeManagedPolicy({ ...base, environment: { exclude: ['TEMP'] } }, root)).toThrow(
-    '自动管理',
-  )
-})
-
-test('实际执行验证返回规范化策略并保留 Runtime 保护规则', async () => {
-  const protectedPath = path.resolve('fixture-protected')
-  const result = await validateRuntimeSandboxPolicy(
-    { ...base, environment: { set: { HOME: root, LOCALAPPDATA: root } } },
-    protectedPath,
-    root,
-  )
-  expect(result.environment).toMatchObject({ managedDirectories: true, set: {} })
-  expect(result.filesystem.rules).toContainEqual({ path: protectedPath, access: 'deny' })
+test.each([
+  { environment: { RUNTIME_TOKEN: 'x' } },
+  { environment: { PATH: 'override' } },
+  { allowNetwork: 'true' },
+  { unknown: true },
+])('无效的自动设置不能降级为默认权限 %j', async (settings) => {
+  await expect(
+    validateRuntimeSandboxPolicy(settings, path.resolve('private'), root),
+  ).rejects.toThrow('沙箱设置无效')
 })

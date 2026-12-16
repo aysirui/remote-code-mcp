@@ -105,6 +105,8 @@ test('MXC 真实文件、网络、环境、参数与进程树隔离', async () =
     }
     step('验证联网时的宿主回环隔离')
     const online = await sandbox.createPolicy({ includeTools: false, cwd: work, readPaths })
+    // macOS 子进程也使用系统 Git，避免从宿主 PATH 选中依赖未授权动态库的 Homebrew Git。
+    if (process.platform === 'darwin') online.environment.set.PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
     online.environment.set.GIT_TERMINAL_PROMPT = '0'
     online.environment.set.GIT_CONFIG_NOSYSTEM = '1'
     online.environment.set.GIT_PAGER = 'cat'
@@ -133,7 +135,7 @@ test('MXC 真实文件、网络、环境、参数与进程树隔离', async () =
     // 在同一沙箱内按顺序运行固定 Git 命令，避免重复扫描 Git 安装目录并创建原生环境。
     const commands = [
       ['init', '-b', 'main'],
-      ['init', '--bare', 'remote.git'],
+      ['init', '--bare', '-b', 'main', 'remote.git'],
       [
         '-c',
         'user.name=RCM Test',
@@ -156,8 +158,18 @@ test('MXC 真实文件、网络、环境、参数与进程树隔离', async () =
           ]
         : ['push', './remote.git', 'HEAD:refs/heads/main'],
     ]
+    // Windows CI 的临时目录可能归管理员组所有。仅让本次 Git 及接收端信任这两个临时仓库。
+    if (process.platform === 'win32') {
+      const repos = [work, path.join(work, 'remote.git')]
+      const entries = repos.map(
+        (repo) => 'directory = ' + JSON.stringify(repo.replaceAll('\\', '/')),
+      )
+      await fs.writeFile(path.join(work, 'test.gitconfig'), ['[safe]', ...entries, ''].join('\n'))
+    }
     const git = await run(
-      "const {execFileSync}=require('node:child_process');for(const args of JSON.parse(process.argv[1])){execFileSync('git',args,{stdio:'inherit'})}",
+      `const { execFileSync } = require('node:child_process')
+       if (process.platform === 'win32') process.env.GIT_CONFIG_GLOBAL = require('node:path').resolve('test.gitconfig')
+       for (const args of JSON.parse(process.argv[1])) execFileSync('git', args, { stdio: 'inherit' })`,
       [JSON.stringify(commands)],
       { policy: online },
     )

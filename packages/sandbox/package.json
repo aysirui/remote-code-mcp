@@ -21,7 +21,7 @@
     "build": "pnpm clean && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
-    "test:integration": "node --test test/*.integration.mjs",
+    "test:integration": "node test/run-integration.mjs",
     "clean": "rimraf dist"
   },
   "dependencies": {

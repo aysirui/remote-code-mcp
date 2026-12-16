@@ -103,4 +103,6 @@ pnpm --filter @rcm/sandbox test
 pnpm --filter @rcm/sandbox test:integration
 ```
 
+集成测试按文件并行运行，交互终端为每个运行中的文件原地显示旋转指示、当前检查项及用例累计耗时。CI 和重定向输出只在检查项变化时记录步骤，不输出动画。两种模式均由运行器从该用例首次上报开始计时，切换检查项时不重置。各文件保留独立的 Node 测试报告，末行汇总全套通过、失败、跳过数量和实际总耗时。相同策略下的本地 Git 操作和 Windows 系统命令分组执行，超时、取消、不同权限策略仍独立验证。
+
 CI 使用 Node 24 的 Linux、Windows、macOS 矩阵执行 `test:integration`，三个平台都必须通过真实隔离测试，不支持的宿主或工作负载失败而不是跳过。Windows 需要 Node 24.21.0+（24 系列）或 26.8.0+（26 系列），以及支持原生 PSEC 的 Windows 11 更新版本，Windows Server runner 未必支持。MXC 已知在非交互会话可能出现 0xC0000142，参考 [MXC #1465](https://github.com/microsoft/mxc/issues/1465)；Git shell hooks 也存在原生兼容性问题，参考 [MXC #1962](https://github.com/microsoft/mxc/issues/1962)。不能将 SDK 探测成功或系统命令成功等同于 Node/Git 验收通过。普通 Runtime CI 仍使用 Node 22 验证可选能力。

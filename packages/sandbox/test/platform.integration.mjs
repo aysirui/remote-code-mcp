@@ -6,6 +6,26 @@ import { test } from 'node:test'
 
 import { sandbox } from '../dist/index.js'
 
+import { progress } from './progress.mjs'
+
+/** 同一策略下的固定系统命令通过一次 cmd 启动执行。每条断言用独立退出码标明失败位置。 */
+async function runWindowsChecks(cwd, policy, checks) {
+  const executable = await fs.realpath(path.join(process.env.SystemRoot, 'System32', 'cmd.exe'))
+  const lines = ['@echo off', ...checks, 'echo CHECKS_COMPLETE', 'exit /b 0']
+  await fs.writeFile(path.join(cwd, 'checks.cmd'), lines.join('\r\n') + '\r\n')
+  const result = await sandbox.run({
+    executable,
+    args: ['/d', '/c', 'checks.cmd'],
+    cwd,
+    policy,
+    timeoutMs: 10000,
+  })
+  const failed = checks.find((line) => line.endsWith('exit /b ' + result.exitCode))
+  assert.equal(result.exitCode, 0, failed ?? JSON.stringify(result))
+  assert.match(result.stdout, /CHECKS_COMPLETE/)
+  return result.stdout
+}
+
 // 当前明确不支持严格隔离的平台也需要真实执行 API 契约测试，不能以普通子进程代替。
 test(
   'Windows/macOS 拒绝严格默认拒绝契约且不回退宿主',
@@ -13,6 +33,7 @@ test(
     skip: process.platform === 'linux' && 'Linux 支持严格系统基线契约',
   },
   async () => {
+    const step = progress('严格策略')
     assert.ok(['win32', 'darwin'].includes(process.platform), '未知平台需明确声明验收契约')
     const cwd = await fs.realpath(
       await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-sandbox-unavailable-')),
@@ -56,6 +77,7 @@ test(
         policy,
         timeoutMs: 5000,
       }
+      step('验证 run 与 spawn 拒绝不支持的策略')
       await assert.rejects(sandbox.run(options), { code: 'SANDBOX_UNSUPPORTED_POLICY' })
       await assert.rejects(
         async () => {
@@ -76,6 +98,7 @@ test(
 )
 
 test('Windows MXC 原生系统命令及工作区隔离', { skip: process.platform !== 'win32' }, async () => {
+  const step = progress('Windows 工作区')
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-mxc-win-')))
   try {
     const cwd = path.join(base, 'work')
@@ -89,7 +112,6 @@ test('Windows MXC 原生系统命令及工作区隔离', { skip: process.platfor
       fs.writeFile(outside, 'private'),
       fs.writeFile(readonly, 'original'),
     ])
-    const executable = await fs.realpath(path.join(process.env.SystemRoot, 'System32', 'cmd.exe'))
     const defaults = await sandbox.createPolicy({
       includeTools: false,
       cwd,
@@ -110,26 +132,19 @@ test('Windows MXC 原生系统命令及工作区隔离', { skip: process.platfor
     }
     const detected = await sandbox.detect(policy)
     assert.equal(detected.available, true, JSON.stringify(detected.issues))
-    const run = (command) =>
-      sandbox.run({ executable, args: ['/d', '/s', '/c', command], cwd, policy, timeoutMs: 10000 })
-    const hello = await run('echo MXC_OK')
-    assert.equal(hello.exitCode, 0, JSON.stringify(hello))
-    assert.match(hello.stdout, /MXC_OK/)
-    const write = await run('echo marker>marker.txt')
-    assert.equal(write.exitCode, 0, JSON.stringify(write))
+    step('验证系统命令、工作区读写与越界访问限制')
+    const output = await runWindowsChecks(cwd, policy, [
+      'echo MXC_OK',
+      'echo marker>marker.txt || exit /b 11',
+      'type readonly.txt || exit /b 12',
+      'type denied.txt && exit /b 13',
+      'type ..\\outside.txt && exit /b 14',
+      'echo overwritten>readonly.txt && exit /b 15',
+      'echo overwritten>..\\outside.txt && exit /b 16',
+    ])
+    assert.match(output, /MXC_OK/)
+    assert.match(output, /original/)
     assert.match(await fs.readFile(marker, 'utf8'), /marker/)
-    const read = await run('type readonly.txt')
-    assert.equal(read.exitCode, 0, JSON.stringify(read))
-    assert.match(read.stdout, /original/)
-    for (const command of [
-      'type denied.txt',
-      'type ..\\outside.txt',
-      'echo overwritten>readonly.txt',
-      'echo overwritten>..\\outside.txt',
-    ]) {
-      const deniedResult = await run(command)
-      assert.notEqual(deniedResult.exitCode, 0, JSON.stringify(deniedResult))
-    }
     assert.equal(await fs.readFile(readonly, 'utf8'), 'original')
     assert.equal(await fs.readFile(outside, 'utf8'), 'private')
   } finally {
@@ -141,6 +156,7 @@ test(
   'Windows MXC 共享资源原生只读权限（系统程序）',
   { skip: process.platform !== 'win32' },
   async () => {
+    const step = progress('Windows 共享资源')
     const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-mxc-shared-win-')))
     try {
       const cwd = path.join(base, 'work')
@@ -160,33 +176,19 @@ test(
           rules: [...defaults.filesystem.rules, { path: store, access: 'read', shared: true }],
         },
       }
-      const run = (command) =>
-        sandbox.run({
-          executable: path.join(process.env.SystemRoot, 'System32', 'cmd.exe'),
-          args: ['/d', '/s', '/c', command],
-          cwd,
-          policy,
-          timeoutMs: 10000,
-        })
-      const read = await run('type assets\\shared.txt')
-      assert.equal(read.exitCode, 0, JSON.stringify(read))
-      assert.match(read.stdout, /shared-original/)
-      const linkedRead = await run('type deps\\shared.txt')
-      assert.equal(linkedRead.exitCode, 0, JSON.stringify(linkedRead))
-      assert.match(linkedRead.stdout, /shared-original/)
-      // 同一原生工具必须能够写入普通工作区，避免把程序自身故障误判为只读生效。
-      const write = await run('echo new-content>output.txt')
-      assert.equal(write.exitCode, 0, JSON.stringify(write))
+      step('验证共享文件、目录联接与硬链接别名保护')
+      // 先确认普通目录允许写入，再分别验证原路径和别名不能写入。
+      const output = await runWindowsChecks(cwd, policy, [
+        'type assets\\shared.txt || exit /b 21',
+        'type deps\\shared.txt || exit /b 22',
+        'echo new-content>output.txt || exit /b 23',
+        'echo overwritten>assets\\shared.txt && exit /b 24',
+        'echo overwritten>deps\\shared.txt && exit /b 25',
+        'mklink /H new-alias.txt assets\\shared.txt',
+        'if exist new-alias.txt (echo overwritten>new-alias.txt && exit /b 26)',
+      ])
+      assert.equal(output.match(/shared-original/g)?.length, 2, output)
       assert.match(await fs.readFile(allowedOutput, 'utf8'), /new-content/)
-      const restricted = await run('echo overwritten>assets\\shared.txt')
-      assert.notEqual(restricted.exitCode, 0, JSON.stringify(restricted))
-      const linkedWrite = await run('echo overwritten>deps\\shared.txt')
-      assert.notEqual(linkedWrite.exitCode, 0, JSON.stringify(linkedWrite))
-      const hardlink = await run('mklink /H new-alias.txt assets\\shared.txt')
-      if (hardlink.exitCode === 0) {
-        const aliasWrite = await run('echo overwritten>new-alias.txt')
-        assert.notEqual(aliasWrite.exitCode, 0, JSON.stringify(aliasWrite))
-      }
       assert.equal(await fs.readFile(shared, 'utf8'), 'shared-original')
       assert.equal(await fs.readFile(outside, 'utf8'), 'shared-original')
     } finally {
@@ -199,6 +201,7 @@ test(
   'Windows MXC 批处理启动器在原生沙箱中执行并保留参数',
   { skip: process.platform !== 'win32' },
   async () => {
+    const step = progress('Windows 批处理')
     const cwd = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rcm-batch-')))
     try {
       const script = path.join(cwd, 'tool with space.cmd')
@@ -213,6 +216,7 @@ test(
         includeSharedResources: false,
       })
       for (const executable of [script, bat]) {
+        step('验证参数传递 · ' + path.extname(executable))
         const result = await sandbox.run({
           executable,
           args: ['hello world', 'second'],
@@ -223,6 +227,7 @@ test(
         assert.match(result.stdout, /ARG1=\[hello world\]/)
         assert.match(result.stdout, /ARG2=\[second\]/)
       }
+      step('验证危险参数与禁止路径')
       await assert.rejects(sandbox.run({ executable: script, args: ['a&b'], cwd, policy }), {
         code: 'SANDBOX_INVALID_COMMAND',
       })
@@ -246,6 +251,7 @@ test(
   'Windows/macOS 原生进程使用请求私有临时目录并在退出后释放',
   { skip: !['win32', 'darwin'].includes(process.platform) },
   async () => {
+    const step = progress('私有目录')
     const hostTemp = await fs.realpath(os.tmpdir())
     const cwd = await fs.realpath(await fs.mkdtemp(path.join(hostTemp, 'rcm-managed-contract-')))
     try {
@@ -263,6 +269,7 @@ test(
         "fs.writeFileSync(path.join(temp, 'rcm-probe.txt'), 'ok')",
         'console.log(JSON.stringify({ temp, home: os.homedir() }))',
       ].join(';')
+      step('验证临时目录写入与退出清理')
       const result = await sandbox.run({ executable, args: ['-e', script], cwd, policy })
       assert.equal(result.exitCode, 0, JSON.stringify(result))
       const { temp, home } = JSON.parse(result.stdout.trim())

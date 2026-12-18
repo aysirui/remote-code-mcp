@@ -17,19 +17,32 @@ export async function safeDestination(w: LocalWorkspace, requested: string) {
   return item.path
 }
 
-/** 拒绝破坏性操作处理链接、敏感路径、以及超大目录树。 */
-export async function verifyTree(target: string, maxEntries: number, budget = { count: 0 }) {
-  await assertNotRuntimeData(target)
-  if (++budget.count > maxEntries) throw Error('TOO_MANY_ENTRIES')
-  const st = await fs.lstat(target)
-  if (st.isSymbolicLink()) throw Error('SYMLINK_DENIED')
-  if (st.isFile() && st.nlink > 1) throw Error('HARD_DENY_HARDLINK')
-  if (!st.isDirectory()) {
-    if (!st.isFile()) throw Error('UNSUPPORTED_FILE_TYPE')
-    return
+/** 移动和删除共用检查项预算。仅移动父目录时允许携带真实依赖目录，不跟随内部链接。 */
+export async function verifyTree(source: string, maxEntries: number, operation: 'move' | 'delete') {
+  let count = 0
+  /** 检查当前项，只有源目录内部的依赖目录可以整体随行。 */
+  async function visit(target: string) {
+    const name = path.basename(target)
+    const dependency =
+      operation === 'move' && target !== source && /^(node_modules|\.pnpm)$/i.test(name)
+    if (!dependency && isSensitive(name)) throw Error('SENSITIVE_PATH_DENIED')
+    await assertNotRuntimeData(dependency ? { tree: target } : target)
+    if (++count > maxEntries) throw Error('TOO_MANY_ENTRIES')
+    const st = await fs.lstat(target)
+    if (st.isSymbolicLink()) throw Error('SYMLINK_DENIED')
+    // rename 保留依赖目录的受限名称，整棵子树只计一项，同名普通文件不享受例外。
+    if (dependency) {
+      if (!st.isDirectory()) throw Error('SENSITIVE_PATH_DENIED')
+      return
+    }
+    if (st.isFile() && st.nlink > 1) throw Error('HARD_DENY_HARDLINK')
+    if (!st.isDirectory()) {
+      if (!st.isFile()) throw Error('UNSUPPORTED_FILE_TYPE')
+      return
+    }
+    for (const child of await fs.readdir(target)) {
+      await visit(path.join(target, child))
+    }
   }
-  for (const child of await fs.readdir(target)) {
-    if (isSensitive(child)) throw Error('SENSITIVE_PATH_DENIED')
-    await verifyTree(path.join(target, child), maxEntries, budget)
-  }
+  await visit(source)
 }

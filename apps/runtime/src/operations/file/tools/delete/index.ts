@@ -49,7 +49,7 @@ export async function deleteChecked(
   } else if (st.isDirectory()) {
     if (expectedSha256) throw Error('INVALID_FILE_HASH')
     if (recursive) {
-      await verifyTree(target, settings.fileMutationMaxEntries)
+      await verifyTree(target, settings.fileMutationMaxEntries, 'delete')
       await resolveContentPath(w, requested)
       const latest = await inspectDeleteTarget(target, settings)
       if (latest.fingerprint !== snapshot.fingerprint)

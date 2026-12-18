@@ -102,8 +102,16 @@ export function assertSafeRelativePath(requested: string, allowRoot = false) {
 
 const inside = (root: string, item: string) => item === root || item.startsWith(root + path.sep)
 
-/** 同时保护数据目录的配置路径与真实路径，覆盖自定义目录和目录别名。 */
-export async function assertNotRuntimeData(...targets: string[]) {
+/** 同时保护 Runtime 数据的配置路径与真实路径。整体移动的目录树也不能包含数据目录。 */
+export async function assertNotRuntimeData(
+  ...targets: (
+    | string
+    | {
+        /** 不逐项检查的目录树根路径，禁止与 Runtime 数据目录相互包含。 */
+        tree: string
+      }
+  )[]
+) {
   const normalize = (value: string) =>
     process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value)
   const configured = normalize(dataDir)
@@ -114,8 +122,10 @@ export async function assertNotRuntimeData(...targets: string[]) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
   for (const target of targets) {
-    const item = normalize(target)
+    const item = normalize(typeof target === 'string' ? target : target.tree)
     if (inside(configured, item) || inside(actual, item)) throw Error('HARD_DENY_RUNTIME_DATA')
+    if (typeof target !== 'string' && (inside(item, configured) || inside(item, actual)))
+      throw Error('HARD_DENY_RUNTIME_DATA')
   }
 }
 

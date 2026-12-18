@@ -52,7 +52,11 @@ export class GitSession {
   }
   /** 使用同一本机 Git 环境执行固定参数，保留超时、输出上限和配置复核。 */
   async run(args: string[], maxBuffer = 4 * 1024 * 1024, acceptExitOne = false) {
-    if (digest(await fs.readFile(path.join(this.metadata, 'config'))) !== this.configHash)
+    // 会话建立后新增的独立工作树配置没有经过校验，不能让后续子命令加载。
+    if (
+      (await exists(path.join(this.metadata, 'config.worktree'))) ||
+      digest(await fs.readFile(path.join(this.metadata, 'config'))) !== this.configHash
+    )
       throw Error('GIT_STATE_CHANGED_DURING_APPROVAL')
     try {
       return (

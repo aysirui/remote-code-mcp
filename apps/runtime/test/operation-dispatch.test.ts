@@ -78,6 +78,42 @@ test('文件领域执行、审批和资源校验使用同一操作实现，通�
   ).rejects.toThrow('POLICY_DENIED')
 })
 
+test('移动项目时依赖目录整体随行，不能直接移动依赖或借此删除项目', async () => {
+  const from = 'tooling/eslint-config'
+  const to = 'packages/presets/eslint'
+  await mkdir(path.join(root, 'packages/presets'), { recursive: true })
+  await mkdir(path.join(root, from, 'node_modules/.bin'), { recursive: true })
+  await mkdir(path.join(root, from, '.pnpm'))
+  await writeFile(path.join(root, from, 'index.mjs'), 'export default []')
+  await writeFile(path.join(root, from, 'node_modules/.bin/eslint'), 'launcher')
+  const move = request('file.move', { from, to })
+  // 依赖内部文件数量超过检查预算，随父目录移动时无需逐个检查。
+  for (let i = 0; i < 11; i++) await writeFile(path.join(root, from, '.pnpm', String(i)), 'dep')
+  move.settings = { ...DEFAULT_SETTINGS, fileMutationMaxEntries: 10 }
+  expect(await operationRequiresApproval(workspace(), move)).toBe(false)
+  await expect(execute(workspace(), move)).resolves.toEqual({ from, to, moved: true })
+  expect(await readFile(path.join(root, to, 'node_modules/.bin/eslint'), 'utf8')).toBe('launcher')
+  await expect(
+    execute(workspace(), request('file.move', { from: to + '/node_modules', to: 'deps' })),
+  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+  await expect(
+    execute(workspace(), request('file.delete', { path: to, recursive: true })),
+  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+})
+
+test.each(['.env', '.npmrc', 'node_modules', '.pnpm'])(
+  '移动父目录仍拒绝受保护的普通文件 %s',
+  async (name) => {
+    await mkdir(path.join(root, 'project/sub'), { recursive: true })
+    await mkdir(path.join(root, 'project/node_modules'))
+    await writeFile(path.join(root, 'project/sub', name), 'protected')
+    await expect(
+      execute(workspace(), request('file.move', { from: 'project', to: 'renamed' })),
+    ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+    expect(await readFile(path.join(root, 'project/sub', name), 'utf8')).toBe('protected')
+  },
+)
+
 test('同步审批预览保持立即可用，正文不进入外部通知，命令保留独立审批预算', () => {
   const file = request('file.write', { path: 'sample.txt', content: 'private body' })
   const context = operationApprovalContext(workspace(), file.operation, file.payload)

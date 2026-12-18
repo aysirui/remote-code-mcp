@@ -27,7 +27,7 @@ export async function moveChecked(
   if (source === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const target = await safeDestination(w, to)
   if (target === source || target.startsWith(source + path.sep)) throw Error('INVALID_MOVE')
-  await verifyTree(source, settings.fileMutationMaxEntries)
+  await verifyTree(source, settings.fileMutationMaxEntries, 'move')
   try {
     await fs.lstat(target)
     throw Error('DESTINATION_EXISTS')

@@ -32,10 +32,11 @@ export function displayConfigKey(key: string) {
 /**
  * 默认允许普通 Git 配置，只拒绝会改变工作区边界、加载未检查的仓库配置或
  * 让专用 Git 工具间接执行仓库指定程序的选项。用户级 Git/SSH 配置由本机用户管理。
+ * 工作树扩展开关本身允许启用，主仓库的独立配置文件由元数据检查拒绝。
  * hooks、fsmonitor、签名等已由执行器固定覆盖，无需重复拒绝。
  */
 export function safeConfigKey(key: string) {
-  return !/^(?:include\.path|includeif\..+\.path|core\.(?:worktree|sshcommand|gitproxy)|extensions\.(?:worktreeconfig|partialclone)|filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:command|textconv)|merge\..+\.driver|credential(?:\..+)?\.helper|remote\..+\.(?:uploadpack|receivepack|vcs|promisor))$/i.test(
+  return !/^(?:include\.path|includeif\..+\.path|core\.(?:worktree|sshcommand|gitproxy)|extensions\.partialclone|filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:command|textconv)|merge\..+\.driver|credential(?:\..+)?\.helper|remote\..+\.(?:uploadpack|receivepack|vcs|promisor))$/i.test(
     key,
   )
 }

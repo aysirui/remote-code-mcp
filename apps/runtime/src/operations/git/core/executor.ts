@@ -134,7 +134,6 @@ export async function assertGitMetadata(workspace: LocalWorkspace) {
     'info/grafts',
     'refs/replace',
     'config.worktree',
-    'worktrees',
   ]) {
     const item = await fs
       .lstat(path.join(metadata, relative))
@@ -146,6 +145,20 @@ export async function assertGitMetadata(workspace: LocalWorkspace) {
       throw new GitSafetyError('GIT_UNSAFE_REPOSITORY', '仓库包含外置元数据或替换对象', [
         '.git/' + relative,
       ])
+  }
+  /** 检查相对 .git 的元数据项，缺失时返回空值，禁止通过链接访问其他文件。 */
+  async function checkMetadataEntry(relative: string) {
+    const item = await fs
+      .lstat(path.join(metadata, relative))
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined
+        throw error
+      })
+    if (item?.isSymbolicLink() || (item?.isFile() && item.nlink > 1))
+      throw new GitSafetyError('GIT_UNSAFE_REPOSITORY', '仓库元数据包含链接', [
+        '.git/' + relative.replace(/^worktrees\/[^/]+/, 'worktrees/*'),
+      ])
+    return item
   }
   for (const relative of [
     'config',
@@ -160,14 +173,17 @@ export async function assertGitMetadata(workspace: LocalWorkspace) {
     'index',
     'packed-refs',
   ]) {
-    const item = await fs
-      .lstat(path.join(metadata, relative))
-      .catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return undefined
-        throw error
-      })
-    if (item?.isSymbolicLink() || (item?.isFile() && item.nlink > 1))
-      throw new GitSafetyError('GIT_UNSAFE_REPOSITORY', '仓库元数据包含链接', ['.git/' + relative])
+    await checkMetadataEntry(relative)
+  }
+  // 主仓库可登记其他工作树。只检查本地登记目录和关键文件，不跟随 gitdir 指向的外部路径。
+  const worktrees = await checkMetadataEntry('worktrees')
+  if (worktrees?.isDirectory()) {
+    for (const name of await fs.readdir(path.join(metadata, 'worktrees'))) {
+      const entry = 'worktrees/' + name
+      if (!(await checkMetadataEntry(entry))?.isDirectory()) continue
+      for (const file of ['HEAD', 'gitdir', 'commondir', 'index', 'config.worktree'])
+        await checkMetadataEntry(entry + '/' + file)
+    }
   }
   return root
 }

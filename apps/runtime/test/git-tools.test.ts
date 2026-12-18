@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -76,6 +76,41 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
+
+test('完全允许时直接读取主仓库状态，不暴露关联工作树路径或授予其访问权限', async () => {
+  const parent = await mkdtemp(path.join(os.tmpdir(), 'rcm-linked-'))
+  const linked = path.join(parent, 'private-checkout')
+  try {
+    git('worktree', 'add', '-b', 'feature', linked)
+    git('worktree', 'add', '--detach', path.join(parent, 'detached'))
+    git('config', 'extensions.worktreeConfig', 'true')
+    await put('README.md', 'main only')
+    await expect(requiresApproval(ws(), request('git.status', {}))).resolves.toBe(false)
+    await expect(call('git.status')).resolves.toContain(' M README.md')
+    expect(JSON.stringify(await call('git.branch_list'))).not.toContain('private-checkout')
+    await expect(
+      execute({ ...ws(), root: await realpath(linked) }, request('git.status', {})),
+    ).rejects.toThrow('GIT_UNSAFE_REPOSITORY')
+    const session = await openGitSession(ws(), settings)
+    await put('.git/config.worktree', '[core]\n\tworktree = ..\n')
+    await expect(session.run(['status'])).rejects.toThrow('GIT_STATE_CHANGED_DURING_APPROVAL')
+    await expect(call('git.status')).rejects.toThrow('GIT_UNSAFE_REPOSITORY')
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+  }
+})
+
+// Windows 受限环境可能禁止创建目录联接，使用 Unix 符号链接验证登记项的拦截与脱敏。
+if (process.platform !== 'win32') {
+  test('完全允许也拒绝指向工作区外的工作树登记链接', async () => {
+    await mkdir(path.join(root, '.git', 'worktrees'))
+    await symlink(path.dirname(root), path.join(root, '.git', 'worktrees', 'external'))
+    await expect(call('git.status')).rejects.toMatchObject({
+      message: 'GIT_UNSAFE_REPOSITORY',
+      options: ['.git/worktrees/*'],
+    })
+  })
+}
 
 test('结构化文件清单与历史查询', async () => {
   await put('.env', 'SECRET_CANARY needle')

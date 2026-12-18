@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/aysirui/remote-code-mcp/compare/v0.16.0...v0.16.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runtime:** 修复 Git Worktree 和项目依赖目录移动的安全误拦截 ([b8f6388](https://github.com/aysirui/remote-code-mcp/commit/b8f6388e1b4d3f0bf9f1114175419ee54b0754d0))
+
 ## [0.16.0](https://github.com/aysirui/remote-code-mcp/compare/v0.15.1...v0.16.0) (2026-12-16)
 
 

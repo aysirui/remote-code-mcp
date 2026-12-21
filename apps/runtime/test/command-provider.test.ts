@@ -1,5 +1,6 @@
 import { execPath } from 'node:process'
 
+import { createCommandLogCapture } from '../src/logger'
 import { commandExecutionProvider } from '../src/operations/command/execution/provider'
 import { SpawnCommandExecutionProvider } from '../src/operations/command/execution/spawn-provider'
 import type { CommandExecutionRequest } from '../src/operations/command/execution/types'
@@ -69,4 +70,26 @@ test('多字节命令输出按 UTF-8 字节限制，截断时不切开字符', a
     }),
   )
   expect(result).toMatchObject({ output: '中中', truncated: true })
+})
+
+/** 真实子进程的尾部诊断独立于对外结果的前缀限额。 */
+test('本机日志采集保留超出 RPC 输出限额的失败尾部', async () => {
+  const capture = createCommandLogCapture()
+  const result = await provider.run(
+    request(
+      ['-e', 'process.stdout.write("start" + "x".repeat(80000) + "end"); process.exitCode = 1'],
+      {
+        outputLimitBytes: 128,
+        onOutput: capture.collect,
+      },
+    ),
+  )
+  expect(result).toMatchObject({ exitCode: 1, truncated: true })
+  expect(result.output).toHaveLength(128)
+  expect(result.output).not.toContain('end')
+  expect(capture.result()).toMatchObject({
+    outputBytes: 80008,
+    outputTruncated: true,
+    output: expect.stringMatching(/^start[\s\S]*end$/),
+  })
 })

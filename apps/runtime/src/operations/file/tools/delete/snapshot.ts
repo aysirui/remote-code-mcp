@@ -5,7 +5,10 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings } from '@rcm/protocol'
 
-import { assertNotRuntimeData, isSensitive } from '../../../../workspace/filesystem/path-safety'
+import {
+  assertNoSensitiveSegment,
+  assertNotRuntimeData,
+} from '../../../../workspace/filesystem/path-safety'
 
 /** 递归检查待删除树并生成稳定快照；快照用于审批前后校验资源未发生变化。 */
 export async function inspectDeleteTarget(
@@ -41,7 +44,7 @@ export async function inspectDeleteTarget(
       })
       const children = (await fs.readdir(current)).sort()
       for (const child of children) {
-        if (isSensitive(child)) throw Error('SENSITIVE_PATH_DENIED')
+        assertNoSensitiveSegment(path.join(current, child), [child])
         await visit(path.join(current, child), relative ? relative + '/' + child : child)
       }
       // 遍历期间目录被替换或增删条目时，不生成混合时刻的审批快照。

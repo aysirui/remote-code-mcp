@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { logger } from '../src/logger'
+import { createCommandLogCapture, logger, summarizeLogText } from '../src/logger'
 
 test.each([
   [undefined, ['startup']],
@@ -205,4 +205,43 @@ test('未处理的异步异常保留堆栈，后续任务仍继续执行', () =>
     ),
   )
   expect(child.stdout).toContain('runtime.stopping')
+})
+
+test('UTF-8 日志头尾截断保留原始字节数，并独立保护明确凭据', () => {
+  const text = '开始' + '中'.repeat(3000) + '结束'
+  const summary = summarizeLogText(text)
+  expect(summary.originalBytes).toBe(Buffer.byteLength(text))
+  expect(summary.truncated).toBe(true)
+  expect(Buffer.byteLength(summary.text)).toBeLessThanOrEqual(2048)
+  expect(summary.text).toMatch(/^开始[\s\S]*结束$/)
+  expect(summary.text).not.toContain('\uFFFD')
+  expect(summarizeLogText('Bearer test-credential').text).not.toContain('test-credential')
+})
+
+test.each([0, 1])('实际输出头尾独立于 RPC 限额，退出码 %s 使用相应日志预算', (exitCode) => {
+  const capture = createCommandLogCapture()
+  capture.collect(Buffer.from('start' + 'x'.repeat(80000)))
+  capture.collect(Buffer.from('end'))
+  const stream = exitCode ? process.stderr : process.stdout
+  const output = jest.spyOn(stream, 'write').mockReturnValue(true)
+  try {
+    const command = {
+      executable: 'node',
+      args: ['--token', 'credential-example'],
+      cwd: 'project',
+      timeoutMs: 1000,
+    }
+    const details = { command, exitCode, ...capture.result() }
+    if (exitCode) logger.error('command.failed', details)
+    else logger.info('command.completed', details)
+    const line = String(output.mock.calls[0][0])
+    const entry = JSON.parse(line)
+    expect(entry.outputBytes).toBe(80008)
+    expect(entry.outputTruncated).toBe(true)
+    expect(Buffer.byteLength(entry.output)).toBeLessThanOrEqual(exitCode ? 65536 : 4096)
+    expect(entry.output).toMatch(/^start[\s\S]*end$/)
+    expect(line).not.toContain('credential-example')
+  } finally {
+    output.mockRestore()
+  }
 })

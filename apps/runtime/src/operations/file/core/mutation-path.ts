@@ -2,10 +2,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import {
+  assertNoSensitiveSegment,
   assertNotRuntimeData,
   assertSafeRelativePath,
   inspectWorkspacePath,
-  isSensitive,
 } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
@@ -25,14 +25,19 @@ export async function verifyTree(source: string, maxEntries: number, operation: 
     const name = path.basename(target)
     const dependency =
       operation === 'move' && target !== source && /^(node_modules|\.pnpm)$/i.test(name)
-    if (!dependency && isSensitive(name)) throw Error('SENSITIVE_PATH_DENIED')
+    if (!dependency) assertNoSensitiveSegment(target, [name])
     await assertNotRuntimeData(dependency ? { tree: target } : target)
     if (++count > maxEntries) throw Error('TOO_MANY_ENTRIES')
     const st = await fs.lstat(target)
     if (st.isSymbolicLink()) throw Error('SYMLINK_DENIED')
     // rename 保留依赖目录的受限名称，整棵子树只计一项，同名普通文件不享受例外。
     if (dependency) {
-      if (!st.isDirectory()) throw Error('SENSITIVE_PATH_DENIED')
+      if (!st.isDirectory())
+        throw Object.assign(Error('SENSITIVE_PATH_DENIED'), {
+          path: target,
+          rule: 'dependency-directory-required',
+          matchedSegment: name,
+        })
       return
     }
     if (st.isFile() && st.nlink > 1) throw Error('HARD_DENY_HARDLINK')

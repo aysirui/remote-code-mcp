@@ -65,6 +65,7 @@ export class SpawnCommandExecutionProvider implements CommandExecutionProvider {
       let collectedBytes = 0
       let truncated = false
       const collect = (chunk: Buffer) => {
+        request.onOutput?.(chunk)
         const remaining = request.outputLimitBytes - collectedBytes
         if (chunk.length > remaining) truncated = true
         if (remaining > 0) {

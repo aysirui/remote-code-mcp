@@ -216,6 +216,12 @@ export class WriteApprovalQueue {
         approvalId: id,
         workspaceId: workspace.id,
         operation: req.operation,
+        workspaceName: workspace.name,
+        workspaceRoot: workspace.root,
+        path: pathLabel,
+        bytes,
+        itemCount,
+        expiresAt,
         pendingCount: this.pending.size,
       })
       this.notify()
@@ -242,6 +248,7 @@ export class WriteApprovalQueue {
       requestId: pending.requestId,
       approvalId: id,
       workspaceId: pending.workspaceId,
+      workspaceName: pending.workspaceName,
       approved,
       source,
     })
@@ -274,6 +281,8 @@ export class WriteApprovalQueue {
       requestId: approval.requestId,
       approvalId: id,
       workspaceId: approval.workspaceId,
+      workspaceName: approval.workspaceName,
+      path: approval.path,
       approved,
       code: errorCode,
       pendingCount: this.pending.size,

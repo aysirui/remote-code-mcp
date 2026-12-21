@@ -14,7 +14,7 @@ import {
 } from '@rcm/protocol'
 import { SandboxError } from '@rcm/sandbox'
 
-import { logger, summarizeError } from '../../../logger'
+import { createCommandLogCapture, logger, summarizeError } from '../../../logger'
 import { assertWorkspaceRoot } from '../../../workspace/filesystem/path-safety'
 import { dataDir, type LocalWorkspace, policyForOperation } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
@@ -102,7 +102,23 @@ export async function runCheckedCommand(
   // 本地日志保留实际执行信息；审计回调仍只接收独立的脱敏对象。
   const logContext = {
     requestId,
-    sandbox: sandboxPolicy ? { managedDirectories: true } : undefined,
+    workspaceId: w.id,
+    workspaceName: w.name,
+    workspaceRoot: w.root,
+    sandbox: sandboxPolicy
+      ? {
+          managedDirectories: true,
+          policy: {
+            ...sandboxPolicy,
+            environment: sandboxPolicy.environment
+              ? {
+                  ...sandboxPolicy.environment,
+                  set: Object.keys(sandboxPolicy.environment.set ?? {}),
+                }
+              : undefined,
+          },
+        }
+      : undefined,
     command: {
       id: 'command' in input ? input.command : undefined,
       executable: selected.executable,
@@ -115,6 +131,7 @@ export async function runCheckedCommand(
     },
   }
   const startedAt = Date.now()
+  const capture = createCommandLogCapture()
   const mode =
     approvalResourceHash !== undefined ? 'approved' : source === 'temporary' ? 'automatic' : source
   logger.info('command.started', logContext)
@@ -129,6 +146,7 @@ export async function runCheckedCommand(
       signal,
       timeoutMs: effectiveTimeoutMs,
       outputLimitBytes: settings.commandOutputLimitBytes,
+      onOutput: capture.collect,
     })
     .catch((cause: unknown) => {
       logger.error('command.start_failed', {
@@ -136,6 +154,7 @@ export async function runCheckedCommand(
         code: cause instanceof SandboxError ? cause.code : 'COMMAND_START_FAILED',
         durationMs: Date.now() - startedAt,
         error: summarizeError(cause),
+        ...capture.result(),
       })
       throw Error(cause instanceof SandboxError ? cause.code : 'COMMAND_START_FAILED', { cause })
     })
@@ -148,7 +167,12 @@ export async function runCheckedCommand(
           : {}),
       }),
     )
-  const details = { ...logContext, ...result, durationMs: Date.now() - startedAt }
+  const details = {
+    ...logContext,
+    ...result,
+    ...capture.result(),
+    durationMs: Date.now() - startedAt,
+  }
   if (result.timedOut || result.exitCode !== 0) logger.error('command.failed', details)
   else logger.info('command.completed', details)
   return {

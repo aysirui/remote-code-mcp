@@ -16,7 +16,7 @@ import {
 import { SandboxError } from '@rcm/sandbox'
 
 import { LocalEvents } from '../local/local-events'
-import { logger, summarizeError } from '../logger'
+import { logger, summarizeError, summarizeRpcResult } from '../logger'
 import { operationDescription } from '../notifications/notification-content'
 import type { NotificationService } from '../notifications/notification-service'
 import { CommandSafetyError } from '../operations/command/approval/policy'
@@ -73,10 +73,18 @@ export async function handleGatewayMessage(
 
   const req = RpcRequestSchema.parse(message)
   const startedAt = Date.now()
-  const logContext = { requestId: req.id, operation: req.operation }
-  // 文件正文、一次性流传输凭证及 Git 操作参数不写入诊断日志。
+  // 请求上下文只传给本地日志；Pino 统一保护正文和凭据。
+  const logContext = {
+    requestId: req.id,
+    workspaceId: req.workspaceId,
+    operation: req.operation,
+    workspaceName: undefined as string | undefined,
+    workspaceRoot: undefined as string | undefined,
+    policies: undefined as unknown,
+    approvalRequired: undefined as boolean | undefined,
+  }
   const usesFileContent = ['file.read', 'file.write', 'file.copy'].includes(req.operation)
-  const logPayload = usesFileContent || isGitOperation(req.operation) ? undefined : req.payload
+  const logPayload = req.payload
   const isFileOperation = req.operation.startsWith('file.')
   const fallback = isFileOperation
     ? 'FILE_OPERATION_FAILED'
@@ -109,6 +117,9 @@ export async function handleGatewayMessage(
     )
     if (!workspace) throw Error('WORKSPACE_NOT_FOUND')
     workspaceName = workspace.name
+    logContext.workspaceName = workspace.name
+    logContext.workspaceRoot = workspace.root
+    logContext.policies = workspace.policies
     assertRequestAccess(workspace, req)
     logger.debug('rpc.authorized', { ...logContext, stage })
 
@@ -120,7 +131,8 @@ export async function handleGatewayMessage(
       categories.some((key) => current.policies[key] !== workspace.policies[key]) ||
       (req.operation === 'command.run' &&
         JSON.stringify(current.sandboxPolicy) !== JSON.stringify(workspace.sandboxPolicy))
-    if (await requiresApproval(workspace, req)) {
+    logContext.approvalRequired = await requiresApproval(workspace, req)
+    if (logContext.approvalRequired) {
       // 自动请求由执行入口校验；只有需要展示审批时才提前执行安全检查。
       await validateOperationSafety(workspace, req)
       stage = 'approval'
@@ -197,7 +209,14 @@ export async function handleGatewayMessage(
         undefined,
         req.operation === 'command.run' ? 'short' : undefined,
       )
-    logger.info('rpc.completed', { ...logContext, durationMs: Date.now() - startedAt })
+    logger.info('rpc.completed', {
+      ...logContext,
+      stage,
+      payload: logPayload,
+      approved,
+      durationMs: Date.now() - startedAt,
+      result: req.operation === 'command.run' ? undefined : summarizeRpcResult(data),
+    })
     return {
       kind: 'response',
       id: req.id,
@@ -285,9 +304,15 @@ export async function handleGatewayMessage(
       gitRemoteProgress,
       gitTimeoutStep,
       truncated: result?.truncated,
+      approved,
+      safetyReason,
+      blockedOptions: gitSafety?.options,
       ...(error instanceof CommandSafetyError ? { risk: error.risk } : {}),
       ...(error instanceof GitRemoteError ? { output: error.diagnostic } : {}),
       error: summarizeError(error),
+      // 非预期的底层异常保留原始堆栈；稳定业务拒绝只记录诊断摘要。
+      err:
+        code === fallback && error instanceof Error && error.message !== code ? error : undefined,
     })
     return {
       kind: 'response',

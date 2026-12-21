@@ -69,6 +69,17 @@ export const isSensitive = (name: string) => {
   )
 }
 
+/** 保留命中片段供本机诊断，错误消息仍是稳定的公开错误码。 */
+export function assertNoSensitiveSegment(target: string, segments: string[]) {
+  const matchedSegment = segments.find(isSensitive)
+  if (matchedSegment !== undefined)
+    throw Object.assign(Error('SENSITIVE_PATH_DENIED'), {
+      path: target,
+      rule: 'sensitive-path-segment',
+      matchedSegment,
+    })
+}
+
 /** 路径语法级 Hard Deny：在审批前调用，禁止路径穿越、ADS、设备名和控制字符。 */
 export function assertSafeRelativePath(requested: string, allowRoot = false) {
   if (
@@ -86,7 +97,7 @@ export function assertSafeRelativePath(requested: string, allowRoot = false) {
 
   if (requested === '.' && allowRoot) return
   const segments = requested.split('/')
-  if (segments.some(isSensitive)) throw Error('SENSITIVE_PATH_DENIED')
+  assertNoSensitiveSegment(requested, segments)
   if (
     segments.some(
       (segment) =>
@@ -123,7 +134,11 @@ export async function assertNotRuntimeData(
   }
   for (const target of targets) {
     const item = normalize(typeof target === 'string' ? target : target.tree)
-    if (inside(configured, item) || inside(actual, item)) throw Error('HARD_DENY_RUNTIME_DATA')
+    if (inside(configured, item) || inside(actual, item))
+      throw Object.assign(Error('HARD_DENY_RUNTIME_DATA'), {
+        path: item,
+        rule: 'runtime-data-boundary',
+      })
     if (typeof target !== 'string' && (inside(item, configured) || inside(item, actual)))
       throw Error('HARD_DENY_RUNTIME_DATA')
   }
@@ -141,7 +156,8 @@ export async function assertSafeHardlinks(
   stat: Stats,
 ) {
   if (!stat.isFile() || stat.nlink === 1) return
-  const denied = () => Error('HARD_DENY_HARDLINK')
+  const denied = () =>
+    Object.assign(Error('HARD_DENY_HARDLINK'), { path: target, rule: 'hardlink-identity-boundary' })
   if (stat.nlink < 2) throw denied()
   const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
   const aliasNameAllowed = (name: string) =>
@@ -271,7 +287,7 @@ export async function assertWorkspaceRoot(w: Pick<LocalWorkspace, 'root'>) {
     throw Error('HARD_DENY_WORKSPACE_ROOT_CHANGED')
   const stat = await fs.lstat(w.root)
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error('HARD_DENY_SYMLINK')
-  if (root.split(path.sep).some(isSensitive)) throw Error('SENSITIVE_PATH_DENIED')
+  assertNoSensitiveSegment(root, root.split(path.sep))
   await assertNotRuntimeData(root)
   return root
 }
@@ -304,7 +320,8 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
       stat = undefined
       break
     }
-    if (item.isSymbolicLink()) throw Error('HARD_DENY_SYMLINK')
+    if (item.isSymbolicLink())
+      throw Object.assign(Error('HARD_DENY_SYMLINK'), { path: next, rule: 'symlink-component' })
     if (index < parts.length - 1 && !item.isDirectory()) throw Error('NOT_DIRECTORY')
     current = next
     stat = item
@@ -315,8 +332,7 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
   const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
   if (!inside(normalize(root), normalize(actual))) throw Error('HARD_DENY_SYMLINK_ESCAPE')
   const actualTarget = path.join(actual, ...parts.slice(existingParts))
-  if (path.relative(root, actualTarget).split(path.sep).some(isSensitive))
-    throw Error('SENSITIVE_PATH_DENIED')
+  assertNoSensitiveSegment(actualTarget, path.relative(root, actualTarget).split(path.sep))
   await assertNotRuntimeData(target, actualTarget)
   return { path: target, stat, parentExists: existingParts >= parts.length - 1, missingError }
 }

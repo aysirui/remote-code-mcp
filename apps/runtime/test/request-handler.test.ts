@@ -670,7 +670,13 @@ test.each([
     expect(JSON.parse(String(stderr.mock.calls[0][0]))).toMatchObject({
       event: 'command.failed',
       requestId: id,
-      command: { id: 'build-local', executable: 'pnpm', args, cwd: dir, timeoutMs: 120_000 },
+      command: {
+        id: 'build-local',
+        executable: 'pnpm',
+        args: ['run', 'build', '--token', '[已隐藏]'],
+        cwd: dir,
+        timeoutMs: 120_000,
+      },
       ...state,
       output: '私有输出',
       truncated: true,
@@ -909,4 +915,62 @@ test('提高文本配置后支持超过默认限制的完整 UTF-8 读写', asyn
   expect(
     await handleGatewayMessage(rpc('file.read', { path: 'large.txt' }), context),
   ).toMatchObject({ success: false, error: { code: 'FILE_TOO_LARGE' } })
+})
+
+test('敏感路径拦截记录完整请求与命中规则，但不改变公开响应', async () => {
+  const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true)
+  try {
+    const response = await handleGatewayMessage(rpc('file.read', { path: 'config/.env' }), context)
+    const entry = JSON.parse(String(stderr.mock.calls[0][0]))
+    expect(entry).toMatchObject({
+      event: 'rpc.failed',
+      workspaceId,
+      workspaceName: 'project',
+      workspaceRoot: dir,
+      payload: { path: 'config/.env' },
+      code: 'SENSITIVE_PATH_DENIED',
+      error: { path: 'config/.env', rule: 'sensitive-path-segment', matchedSegment: '.env' },
+    })
+    expect(response).toMatchObject({
+      success: false,
+      error: { code: 'SENSITIVE_PATH_DENIED', message: 'SENSITIVE_PATH_DENIED' },
+    })
+    expect(JSON.stringify(response)).not.toContain('config/.env')
+  } finally {
+    stderr.mockRestore()
+  }
+})
+
+test('文件请求及结果日志只记录正文大小和业务参数，不记录传输凭据', async () => {
+  const stdout = jest.spyOn(process.stdout, 'write').mockReturnValue(true)
+  const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true)
+  try {
+    const content = '私有正文'
+    await handleGatewayMessage(rpc('file.write', { path: 'new.txt', content }), context)
+    await handleGatewayMessage(rpc('file.read', { path: 'new.txt' }), context)
+    await handleGatewayMessage(
+      rpc('file.read', { path: '.env', encoding: 'stream', transfer: transferRef() }),
+      context,
+    )
+    const logs = stdout.mock.calls.map(([line]) => JSON.parse(String(line)))
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        event: 'rpc.completed',
+        operation: 'file.write',
+        payload: { path: 'new.txt', content: { omitted: true, bytes: Buffer.byteLength(content) } },
+      }),
+    )
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        event: 'rpc.completed',
+        operation: 'file.read',
+        result: expect.objectContaining({ size: Buffer.byteLength(content) }),
+      }),
+    )
+    expect(JSON.stringify(logs)).not.toContain(content)
+    expect(String(stderr.mock.calls[0][0])).not.toContain('a'.repeat(64))
+  } finally {
+    stdout.mockRestore()
+    stderr.mockRestore()
+  }
 })

@@ -17,6 +17,8 @@ export interface CommandExecutionRequest {
   timeoutMs: number
   /** 合并输出字节上限。 */
   outputLimitBytes: number
+  /** 本地诊断独立接收原始输出块，不影响 RPC 输出限额。 */
+  onOutput?: (chunk: Buffer) => void
 }
 
 /** 执行结果只返回有限长度的合并输出，不暴露子进程对象或本地运行环境。 */

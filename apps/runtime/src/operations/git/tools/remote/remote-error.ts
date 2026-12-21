@@ -40,6 +40,6 @@ export async function runRemote<T>(run: () => Promise<T>): Promise<T> {
                 ? 'GIT_REMOTE_REJECTED'
                 : 'GIT_OPERATION_FAILED'
     // 诊断信息仅进入 Runtime 本机日志；RPC 与外部通知只使用稳定错误码。
-    throw new GitRemoteError(code, detail.slice(0, 8192), error)
+    throw new GitRemoteError(code, detail, error)
   }
 }

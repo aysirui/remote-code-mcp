@@ -18,7 +18,10 @@ export { discoverToolPaths, type ToolPathCandidate } from './tools'
 export * from './types'
 
 /** run 统一消费双流，合并结果按单次总字节数限制，结束后等待沙箱资源释放。 */
-async function run(options: SandboxOptions): Promise<SandboxResult> {
+async function run(
+  options: SandboxOptions,
+  onOutput?: (chunk: Buffer) => void,
+): Promise<SandboxResult> {
   const limit = options.maxOutputBytes ?? 1024 * 1024
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > 64 * 1024 * 1024)
     throw new SandboxError('SANDBOX_INVALID_COMMAND', '输出字节上限无效')
@@ -30,6 +33,8 @@ async function run(options: SandboxOptions): Promise<SandboxResult> {
   let truncated = false
   const collect = (target: Buffer[]) => (value: Buffer | string) => {
     const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value)
+    // 可选观察者接收原始输出，结果仍使用原有限额，不改变沙箱策略。
+    onOutput?.(chunk)
     const remaining = limit - size
     if (chunk.length > remaining) truncated = true
     if (remaining <= 0) return

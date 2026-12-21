@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/aysirui/remote-code-mcp/compare/v0.16.1...v0.17.0) (2026-12-21)
+
+
+### Features
+
+* **runtime:** 完善本地诊断日志及命令输出治理 ([11f4cd7](https://github.com/aysirui/remote-code-mcp/commit/11f4cd77b57ef707c99998f4f7345d58ffdf96ca))
+
 ## [0.16.1](https://github.com/aysirui/remote-code-mcp/compare/v0.16.0...v0.16.1) (2026-12-18)
 
 

@@ -13,7 +13,7 @@ export async function statWorkspaceFile(
   w: LocalWorkspace,
   relative: string,
 ): Promise<ToolOutput<'file.stat'>> {
-  const { stat, missingError } = await inspectWorkspacePath(w, relative)
+  const { stat, missingError } = await inspectWorkspacePath(w, relative, 'read')
   if (!stat) throw missingError ?? Error('FILE_NOT_FOUND')
   if (stat.isDirectory()) return { path: relative, type: 'directory' }
   if (!stat.isFile()) throw Error('NOT_REGULAR_FILE')

@@ -7,7 +7,7 @@ import {
   ToolInputs,
 } from '@rcm/protocol'
 
-import { assertSafeRelativePath, isSensitive } from '../../../../workspace/filesystem/path-safety'
+import { assertSafeRelativePath } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
 import { assertWorkspaceGitRoot, exec, gitArgs, gitEnv } from '../../core/executor'
@@ -33,7 +33,6 @@ async function stagedPaths(
     throw Error('GIT_TOO_MANY_STAGED_FILES')
   for (const file of files) {
     assertSafeRelativePath(file)
-    if (file.split('/').some(isSensitive)) throw Error('HARD_DENY_SENSITIVE_GIT_PATH')
   }
   return files
 }

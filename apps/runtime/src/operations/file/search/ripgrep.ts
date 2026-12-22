@@ -49,7 +49,7 @@ async function matchLines(
     '-e',
     query,
     '--',
-    ...candidates.map(({ relative }) => './' + relative),
+    ...new Set(candidates.map(({ filename }) => filename)),
   ]
   let stdout: string
   try {
@@ -67,7 +67,7 @@ async function matchLines(
     // 不向调用者暴露 rg 输出、绝对路径或系统异常。
     throw Error('FILE_OPERATION_FAILED', { cause: error })
   }
-  const allowed = new Set(candidates.map(({ relative }) => relative))
+  const allowed = new Set(candidates.map(({ filename }) => path.relative(root, filename).split(path.sep).join('/')))
   const result = new Map<string, number[]>()
   for (const record of stdout.split('\n')) {
     const separator = record.indexOf('\0')
@@ -118,8 +118,8 @@ export async function searchWithRipgrep(
       settings.searchMaxResults - matches.length,
       deadline,
     )
-    for (const { relative } of candidates) {
-      const lines = linesByPath.get(relative)
+    for (const { relative, filename } of candidates) {
+      const lines = linesByPath.get(path.relative(root, filename).split(path.sep).join('/'))
       if (!lines?.length) continue
       let source: string
       try {
@@ -157,7 +157,7 @@ export async function searchWithRipgrep(
     }
     try {
       // 元数据遍历不会验证硬链接；读取正文之前必须验证完整关联范围。
-      await assertSafeHardlinks(w, path.resolve(root, candidate.relative), candidate.stat)
+      await assertSafeHardlinks(w, candidate.filename, candidate.stat)
     } catch (error) {
       scope.skip(
         error instanceof Error && error.message === 'HARD_DENY_HARDLINK'
@@ -167,7 +167,7 @@ export async function searchWithRipgrep(
       continue
     }
     // 控制 Windows argv 长度及单次原始输入规模，避免为每个文件启动进程。
-    const length = candidate.relative.length * 2 + 8
+    const length = candidate.filename.length * 2 + 8
     if (
       batch.length &&
       (batch.length >= 128 ||

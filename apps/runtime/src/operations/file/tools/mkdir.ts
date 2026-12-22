@@ -8,13 +8,14 @@ import {
 } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 import type { OperationHandler } from '../../operation'
-import { safeDestination } from '../core/mutation-path'
 
 /** 创建目录；每级路径均校验，禁止从工作区跳转至绝对路径、链接或敏感目录。 */
 export async function mkdirChecked(w: LocalWorkspace, requested: string, recursive: boolean) {
-  assertSafeRelativePath(requested)
+  assertSafeRelativePath(requested, false, 'create-directory')
   if (!recursive) {
-    const target = await safeDestination(w, requested)
+    const item = await inspectWorkspacePath(w, requested, 'create-directory')
+    if (!item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
+    const target = item.path
     await fs.mkdir(target)
     return { path: requested, created: true }
   }
@@ -23,7 +24,7 @@ export async function mkdirChecked(w: LocalWorkspace, requested: string, recursi
   let created = false
   for (const part of parts) {
     relative = relative ? relative + '/' + part : part
-    const item = await inspectWorkspacePath(w, relative)
+    const item = await inspectWorkspacePath(w, relative, 'create-directory')
     if (item.stat) {
       if (!item.stat.isDirectory()) throw Error('NOT_DIRECTORY')
     } else {
@@ -37,8 +38,8 @@ export async function mkdirChecked(w: LocalWorkspace, requested: string, recursi
 export const fileMkdirOperation = {
   async validate(w, raw) {
     const p = ToolInputs['file.mkdir'].parse(raw)
-    assertSafeRelativePath(p.path)
-    const item = await inspectWorkspacePath(w, p.path)
+    assertSafeRelativePath(p.path, false, 'create-directory')
+    const item = await inspectWorkspacePath(w, p.path, 'create-directory')
     if (!p.recursive && !item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
     if (item.stat && !item.stat.isDirectory()) throw Error('NOT_DIRECTORY')
   },

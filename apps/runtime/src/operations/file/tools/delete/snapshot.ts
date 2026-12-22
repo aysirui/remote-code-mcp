@@ -5,10 +5,8 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings } from '@rcm/protocol'
 
-import {
-  assertNoSensitiveSegment,
-  assertNotRuntimeData,
-} from '../../../../workspace/filesystem/path-safety'
+import { assertNoSensitiveSegment } from '../../../../workspace/filesystem/access-policy'
+import { assertNotRuntimeData } from '../../../../workspace/filesystem/path-safety'
 
 /** 递归检查待删除树并生成稳定快照；快照用于审批前后校验资源未发生变化。 */
 export async function inspectDeleteTarget(

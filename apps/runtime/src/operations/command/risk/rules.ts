@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { isSensitive } from '../../../workspace/filesystem/path-safety'
+import { isProtected, isSensitive } from '../../../workspace/filesystem/access-policy'
 
 import { type CommandRisk, risk } from './types'
 
@@ -53,13 +53,13 @@ const systemMutation = new Set([
 ])
 
 /** 只检查已知程序的显式路径操作数；不把任意 CLI 参数当作文件路径。 */
-function outsideOrSensitive(value: string) {
+function outsideOrSensitive(value: string, reading = false) {
   if (value.startsWith('-')) return false
   const normalized = value.replaceAll('\\', '/')
   return (
     path.posix.isAbsolute(normalized) ||
     /^[a-z]:/i.test(normalized) ||
-    normalized.split('/').some((segment) => segment === '..' || isSensitive(segment))
+    normalized.split('/').some((segment) => segment === '..' || (reading ? isSensitive(segment) : isProtected(segment)))
   )
 }
 
@@ -99,7 +99,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
 
   if (
     (deleting || fileMutation.test(program) || literalFileProgram.test(program)) &&
-    args.some(outsideOrSensitive)
+    args.some((arg) => outsideOrSensitive(arg, literalFileProgram.test(program)))
   )
     return risk('critical', 'FILESYSTEM_PROTECTED_PATH', '禁止直接访问明确的敏感路径或工作区外路径')
 
@@ -125,7 +125,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
     )
       return risk('critical', 'GIT_FORCE_PUSH_DENIED', '禁止直接强制推送')
     const separator = args.indexOf('--')
-    if (separator >= 0 && args.slice(separator + 1).some(outsideOrSensitive))
+    if (separator >= 0 && args.slice(separator + 1).some((arg) => outsideOrSensitive(arg)))
       return risk(
         'critical',
         'FILESYSTEM_PROTECTED_PATH',
@@ -133,7 +133,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
       )
     // 只覆盖明确路径参数和对象路径，不尝试推断其他 Git 引用或 pathspec 的含义。
     if (
-      (['add', 'rm', 'mv', 'restore'].includes(action) && args.slice(1).some(outsideOrSensitive)) ||
+      (['add', 'rm', 'mv', 'restore'].includes(action) && args.slice(1).some((arg) => outsideOrSensitive(arg))) ||
       (action === 'show' &&
         args.slice(1).some((arg) => {
           const colon = arg.indexOf(':')

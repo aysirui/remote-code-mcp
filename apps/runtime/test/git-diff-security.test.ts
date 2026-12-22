@@ -153,13 +153,13 @@ test('pnpm 注入的工作区内硬链接可以读取并获取差异', async () 
   const result = await gitDiff(workspace())
   expect(result).toMatchObject({ complete: true, fileCount: 1, skippedFileCount: 0 })
   expect(result.diff).toContain('1.0.1')
-  await expect(
-    readFileBytes(
+  expect(
+    (await readFileBytes(
       workspace(),
       'node_modules/.pnpm/protocol/node_modules/@example/protocol/package.json',
       4096,
-    ),
-  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+    )).toString(),
+  ).toContain('1.0.1')
 })
 
 test('首次提交前分别读取已暂存、未暂存及全部差异，支持指定路径', async () => {

@@ -3,11 +3,11 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
+import { isProtected } from '../../../../workspace/filesystem/access-policy'
 import {
   assertSafeHardlinks,
   assertSafeRelativePath,
   inspectWorkspacePath,
-  isSensitive,
 } from '../../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../../workspace/state'
 import type { OperationHandler } from '../../../operation'
@@ -95,7 +95,7 @@ export async function gitDiff(
   for (const file of candidates) {
     remaining()
     if (requested && !requested.has(file)) continue
-    if (file.split('/').some(isSensitive)) {
+    if (file.split('/').some(isProtected)) {
       skip(file, 'SENSITIVE_PATH_DENIED', true)
       continue
     }

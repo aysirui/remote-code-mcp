@@ -6,82 +6,10 @@ import { promisify } from 'node:util'
 
 import { dataDir, type LocalWorkspace } from '../state'
 
-/** 远程文件与 Git 工具共用的敏感名称规则，避免不同读取入口出现过滤差异。 */
-export const SENSITIVE_NAMES = [
-  '.git',
-  '.remote-code-mcp',
-  '.netrc',
-  '_netrc',
-  '.pypirc',
-  '.ssh',
-  '.npmrc',
-  '.env',
-  '.git-credentials',
-  '.gitconfig',
-  'id_rsa',
-  'id_ed25519',
-  'credentials.json',
-  'node_modules',
-  '.pnpm',
-  '.aws',
-  '.azure',
-  '.gcloud',
-  '.kube',
-  '.config',
-  '.docker',
-  '.gnupg',
-  '.password-store',
-  'secrets',
-  'secret',
-  'certs',
-  'authorized_keys',
-  'known_hosts',
-  '.ds_store',
-  'thumbs.db',
-] as const
-
-/** 禁止远程读取的证书、密钥和密钥库扩展名。 */
-export const SENSITIVE_EXTENSIONS = [
-  'pem',
-  'key',
-  'p12',
-  'pfx',
-  'jks',
-  'keystore',
-  'kdb',
-  'p8',
-  'crt',
-  'cer',
-] as const
-
-const forbidden = new Set<string>(SENSITIVE_NAMES)
-const sensitiveExtensionPattern = new RegExp('\\.(' + SENSITIVE_EXTENSIONS.join('|') + ')$', 'i')
-
-/** 公开 .env 示例模板允许访问，真实环境配置及其他敏感名称仍然禁止。 */
-export const isSensitive = (name: string) => {
-  const n = name.toLowerCase()
-  return (
-    forbidden.has(n) ||
-    // 同目录临时文件可能仍在接收上传，所有远程文件及 Git 入口均须屏蔽。
-    /^\.rcm-[0-9a-f-]{36}\.tmp$/.test(n) ||
-    (n.startsWith('.env.') && !n.endsWith('.example')) ||
-    sensitiveExtensionPattern.test(n)
-  )
-}
-
-/** 保留命中片段供本机诊断，错误消息仍是稳定的公开错误码。 */
-export function assertNoSensitiveSegment(target: string, segments: string[]) {
-  const matchedSegment = segments.find(isSensitive)
-  if (matchedSegment !== undefined)
-    throw Object.assign(Error('SENSITIVE_PATH_DENIED'), {
-      path: target,
-      rule: 'sensitive-path-segment',
-      matchedSegment,
-    })
-}
+import { assertNoSensitiveSegment, isDependencyDirectory, isSensitive, type PathAccess } from './access-policy'
 
 /** 路径语法级 Hard Deny：在审批前调用，禁止路径穿越、ADS、设备名和控制字符。 */
-export function assertSafeRelativePath(requested: string, allowRoot = false) {
+export function assertSafeRelativePath(requested: string, allowRoot = false, access: PathAccess = 'mutation') {
   if (
     typeof requested !== 'string' ||
     !requested ||
@@ -97,7 +25,7 @@ export function assertSafeRelativePath(requested: string, allowRoot = false) {
 
   if (requested === '.' && allowRoot) return
   const segments = requested.split('/')
-  assertNoSensitiveSegment(requested, segments)
+  assertNoSensitiveSegment(requested, segments, access)
   if (
     segments.some(
       (segment) =>
@@ -148,7 +76,7 @@ export async function assertNotRuntimeData(
  * 校验硬链接的完整关联范围。优先使用 Windows 的只读枚举接口；
  * 其他情况仅在授权工作区内按 inode 查找关联名，设定时间和访问数量预算，
  * 不读取正文、不跟随目录链接、不扫描整个磁盘。数量无法核实则拒绝。
- * node_modules/.pnpm 仅允许作为同一文件的已验证关联路径，不开放直接访问。
+ * 依赖文件同样需要验证全部硬链接关联路径。
  */
 export async function assertSafeHardlinks(
   w: Pick<LocalWorkspace, 'root'>,
@@ -160,8 +88,7 @@ export async function assertSafeHardlinks(
     Object.assign(Error('HARD_DENY_HARDLINK'), { path: target, rule: 'hardlink-identity-boundary' })
   if (stat.nlink < 2) throw denied()
   const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
-  const aliasNameAllowed = (name: string) =>
-    !isSensitive(name) || ['node_modules', '.pnpm'].includes(name.toLowerCase())
+  const aliasNameAllowed = (name: string) => !isSensitive(name)
   try {
     const root = await fs.realpath(w.root)
     const identity = await fs.lstat(target, { bigint: true })
@@ -299,8 +226,8 @@ export async function assertWorkspaceRoot(w: Pick<LocalWorkspace, 'root'>) {
  * 由业务决定是否允许缺失、文件类型及硬链接。
  * 该检查不是 OS 沙箱，无法消除外部进程并发替换路径的竞态。
  */
-export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
-  assertSafeRelativePath(requested, true)
+export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requested: string, access: PathAccess = 'mutation') {
+  assertSafeRelativePath(requested, true, access)
   const root = await assertWorkspaceRoot(w)
   const target = path.resolve(root, requested)
   if (!inside(root, target)) throw Error('HARD_DENY_OUTSIDE_WORKSPACE')
@@ -310,8 +237,8 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
   let existingParts = 0
   let missingError: NodeJS.ErrnoException | undefined
   for (const [index, part] of parts.entries()) {
-    const next = path.join(current, part)
-    const item = await fs.lstat(next).catch((error: NodeJS.ErrnoException) => {
+    let next = path.join(current, part)
+    let item = await fs.lstat(next).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
       missingError = error
       return undefined
@@ -320,8 +247,20 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
       stat = undefined
       break
     }
-    if (item.isSymbolicLink())
-      throw Object.assign(Error('HARD_DENY_SYMLINK'), { path: next, rule: 'symlink-component' })
+    if (item.isSymbolicLink()) {
+      if (access !== 'read' || !parts.slice(0, index + 1).some(isDependencyDirectory))
+        throw Object.assign(Error('HARD_DENY_SYMLINK'), { path: next, rule: 'symlink-component' })
+      // 仅依赖读取允许跟随链接，真实目标必须仍在授权范围内。
+      const resolved = await fs.realpath(next)
+      const normalize = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
+      if (!inside(normalize(root), normalize(resolved))) throw Error('HARD_DENY_SYMLINK_ESCAPE')
+      assertNoSensitiveSegment(resolved, path.relative(root, resolved).split(path.sep), 'read')
+      if (!path.relative(root, resolved).split(path.sep).some(isDependencyDirectory))
+        throw Error('HARD_DENY_SYMLINK')
+      await assertNotRuntimeData(resolved)
+      next = resolved
+      item = await fs.lstat(resolved)
+    }
     if (index < parts.length - 1 && !item.isDirectory()) throw Error('NOT_DIRECTORY')
     current = next
     stat = item
@@ -332,21 +271,21 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
   const normalize = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value)
   if (!inside(normalize(root), normalize(actual))) throw Error('HARD_DENY_SYMLINK_ESCAPE')
   const actualTarget = path.join(actual, ...parts.slice(existingParts))
-  assertNoSensitiveSegment(actualTarget, path.relative(root, actualTarget).split(path.sep))
+  assertNoSensitiveSegment(actualTarget, path.relative(root, actualTarget).split(path.sep), access)
   await assertNotRuntimeData(target, actualTarget)
-  return { path: target, stat, parentExists: existingParts >= parts.length - 1, missingError }
+  return { path: access === 'read' ? actualTarget : target, stat, parentExists: existingParts >= parts.length - 1, missingError }
 }
 
 /** 已存在的路径用于元数据、目录查询等；不读取正文，也不扫描硬链接。 */
 export async function resolveExistingPath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
-  const item = await inspectWorkspacePath(w, requested)
+  const item = await inspectWorkspacePath(w, requested, 'read')
   if (!item.stat) throw item.missingError ?? Error('FILE_NOT_FOUND')
   return item.path
 }
 
 /** 内容访问增加硬链接关联校验；文件类型、大小及具体 IO 由调用方处理。 */
 export async function resolveContentPath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
-  const item = await inspectWorkspacePath(w, requested)
+  const item = await inspectWorkspacePath(w, requested, true)
   if (!item.stat) throw item.missingError ?? Error('FILE_NOT_FOUND')
   await assertSafeHardlinks(w, item.path, item.stat)
   return item.path
@@ -354,10 +293,13 @@ export async function resolveContentPath(w: Pick<LocalWorkspace, 'root'>, reques
 
 /** 文件写入允许末端缺失，但必须存在父目录，且不能覆盖目录、链接或特殊文件。 */
 export async function resolveWriteTarget(w: Pick<LocalWorkspace, 'root'>, requested: string) {
-  assertSafeRelativePath(requested)
-  const item = await inspectWorkspacePath(w, requested)
+  assertSafeRelativePath(requested, false, 'create-file')
+  const item = await inspectWorkspacePath(w, requested, 'create-file')
   if (!item.parentExists) throw item.missingError ?? Error('FILE_NOT_FOUND')
   if (item.stat) {
+    // 新建证书文件不授权覆盖任何既有证书或私钥，也不允许改写 certs 下的文件。
+    assertNoSensitiveSegment(requested, requested.split('/'))
+    assertNoSensitiveSegment(item.path, path.relative(w.root, await fs.realpath(item.path)).split(path.sep))
     if (!item.stat.isFile()) throw Error('NOT_REGULAR_FILE')
     await assertSafeHardlinks(w, item.path, item.stat)
   }

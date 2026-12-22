@@ -4,7 +4,8 @@ import path from 'node:path'
 
 import type { RuntimeSettings } from '@rcm/protocol'
 
-import { inspectWorkspacePath, isSensitive } from '../../../workspace/filesystem/path-safety'
+import { isDependencyDirectory, isSensitive } from '../../../workspace/filesystem/access-policy'
+import { inspectWorkspacePath } from '../../../workspace/filesystem/path-safety'
 import type { LocalWorkspace } from '../../../workspace/state'
 
 export interface SearchCandidate {
@@ -12,6 +13,8 @@ export interface SearchCandidate {
   relative: string
   /** 仅用于候选类型、大小和内容访问检查。 */
   stat: Stats
+  /** 已核验的真实文件路径，用于原生搜索，避免将链接交给 rg。 */
+  filename: string
 }
 
 /** 查找与正文搜索共享同一遍历预算和脱敏警告；不缓存跨请求授权或目录状态。 */
@@ -37,7 +40,7 @@ export class SearchScope {
     let target: string
     let stat: Stats
     try {
-      const item = await inspectWorkspacePath(w, relative)
+      const item = await inspectWorkspacePath(w, relative, 'read')
       if (!item.stat) {
         this.skip()
         return
@@ -55,7 +58,7 @@ export class SearchScope {
       return
     }
     if (!stat.isFile() && !stat.isDirectory()) return
-    yield { relative, stat }
+    yield { relative, stat, filename: target }
     if (!stat.isDirectory()) return
     let children
     try {
@@ -66,6 +69,8 @@ export class SearchScope {
     }
     for (const child of children) {
       if (isSensitive(child.name) || child.isSymbolicLink()) continue
+      // 默认遍历跳过依赖目录，显式指定依赖目录时允许搜索。
+      if (isDependencyDirectory(child.name) && !relative.split('/').some(isDependencyDirectory)) continue
       if (this.visited >= this.settings.searchMaxPaths) {
         this.truncated = true
         break

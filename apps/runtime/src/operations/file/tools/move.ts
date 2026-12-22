@@ -23,7 +23,7 @@ export async function moveChecked(
   assertSafeRelativePath(from)
   assertSafeRelativePath(to)
   if (from === to) throw Error('INVALID_MOVE')
-  const source = await resolveContentPath(w, from)
+  const source = await resolveContentPath(w, from, 'mutation')
   if (source === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const target = await safeDestination(w, to)
   if (target === source || target.startsWith(source + path.sep)) throw Error('INVALID_MOVE')
@@ -43,7 +43,7 @@ export const fileMoveOperation = {
     const p = ToolInputs['file.move'].parse(raw)
     assertSafeRelativePath(p.from)
     assertSafeRelativePath(p.to)
-    await resolveContentPath(w, p.from)
+    await resolveContentPath(w, p.from, 'mutation')
     await safeDestination(w, p.to)
   },
   async approval(w, raw) {

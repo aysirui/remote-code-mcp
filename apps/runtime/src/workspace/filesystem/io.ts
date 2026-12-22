@@ -9,6 +9,7 @@ import { filetypemime } from 'magic-bytes.js'
 import { logger, summarizeError } from '../../logger'
 import type { LocalWorkspace } from '../state'
 
+import { isCertificateFile } from './access-policy'
 import { assertSafeHardlinks, resolveExistingPath, resolveWriteTarget } from './path-safety'
 
 /** 同一目标在本机 Runtime 内按顺序写入，避免并发请求通过同一个旧版本校验。 */
@@ -184,7 +185,12 @@ export async function writeFileStream(
       await assertVersion()
       signal?.throwIfAborted()
       assertActive?.()
-      await fs.rename(temporary, target)
+      // 新建证书通过排他发布防止外部进程在版本复核之后创建同名私钥。
+      if (expectedSha256 === undefined && isCertificateFile(path.basename(target))) {
+        await fs.link(temporary, target)
+      } else {
+        await fs.rename(temporary, target)
+      }
     } finally {
       await fs.rm(temporary, { force: true }).catch((error: unknown) => {
         logger.error('file.temporary.cleanup_failed', {

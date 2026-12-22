@@ -26,7 +26,7 @@ export async function deleteChecked(
 ) {
   // 删除不允许使用工作区根目录，统一使用公共路径语法规则。
   assertSafeRelativePath(requested)
-  const target = await resolveContentPath(w, requested)
+  const target = await resolveContentPath(w, requested, 'mutation')
   if (target === (await fs.realpath(w.root))) throw Error('WORKSPACE_ROOT_PROTECTED')
   const snapshot = await inspectDeleteTarget(target, settings)
   if (
@@ -50,7 +50,7 @@ export async function deleteChecked(
     if (expectedSha256) throw Error('INVALID_FILE_HASH')
     if (recursive) {
       await verifyTree(target, settings.fileMutationMaxEntries, 'delete')
-      await resolveContentPath(w, requested)
+      await resolveContentPath(w, requested, 'mutation')
       const latest = await inspectDeleteTarget(target, settings)
       if (latest.fingerprint !== snapshot.fingerprint)
         throw Error('DELETE_TARGET_CHANGED_DURING_APPROVAL')
@@ -64,7 +64,7 @@ export const fileDeleteOperation = {
   async validate(w, raw, settings) {
     const p = ToolInputs['file.delete'].parse(raw)
     assertSafeRelativePath(p.path)
-    const target = await resolveContentPath(w, p.path)
+    const target = await resolveContentPath(w, p.path, 'mutation')
     if (
       p.recursive &&
       (await inspectDeleteTarget(target, settings)).entryCount >
@@ -75,7 +75,7 @@ export const fileDeleteOperation = {
   async approval(w, raw, settings) {
     const p = ToolInputs['file.delete'].parse(raw)
     assertSafeRelativePath(p.path)
-    const snapshot = await inspectDeleteTarget(await resolveContentPath(w, p.path), settings)
+    const snapshot = await inspectDeleteTarget(await resolveContentPath(w, p.path, 'mutation'), settings)
     const itemCount = snapshot.entryCount
     const preview = p.recursive
       ? '递归删除目录（影响 ' + itemCount + ' 个目录项，不可撤销）'

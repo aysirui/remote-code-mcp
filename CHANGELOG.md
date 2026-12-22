@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.1](https://github.com/aysirui/remote-code-mcp/compare/v0.17.0...v0.17.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runtime:** 修复安全策略重构引入的 CI 回归 ([c85e4c6](https://github.com/aysirui/remote-code-mcp/commit/c85e4c611ae8770a7434c3807a389dca2e0b244f))
+
+
+### Refactoring
+
+* **runtime:** 重构资源访问策略并优化文件安全检查 ([f66cd99](https://github.com/aysirui/remote-code-mcp/commit/f66cd994ba1e00a00961bdd20066bdd5c910a837))
+
 ## [0.17.0](https://github.com/aysirui/remote-code-mcp/compare/v0.16.1...v0.17.0) (2026-12-21)
 
 

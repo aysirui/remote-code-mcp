@@ -72,13 +72,28 @@ export const isProtected = (name: string) => isSensitive(name) || isDependencyDi
 export const isCertificateFile = (name: string) => sensitiveExtensionPattern.test(name)
 
 /** 保留命中片段供本机诊断；创建仅放宽证书目录及末端证书文件，其他凭据仍受保护。 */
-export function assertNoSensitiveSegment(target: string, segments: string[], access: PathAccess = 'mutation') {
+export function assertNoSensitiveSegment(
+  target: string,
+  segments: string[],
+  access: PathAccess = 'mutation',
+) {
   const matchedSegment = segments.find((name, index) => {
     if (access === 'read') return isSensitive(name)
     if (access === 'create-directory' && name.toLowerCase() === 'certs') return false
     if (access === 'create-file') {
-      if (name.toLowerCase() === 'certs' && index < segments.length - 1 && isCertificateFile(segments.at(-1)!)) return false
-      if (index === segments.length - 1 && !forbidden.has(name.toLowerCase()) && !name.toLowerCase().startsWith('.env.') && isCertificateFile(name)) return false
+      if (
+        name.toLowerCase() === 'certs' &&
+        index < segments.length - 1 &&
+        isCertificateFile(segments.at(-1)!)
+      )
+        return false
+      if (
+        index === segments.length - 1 &&
+        !forbidden.has(name.toLowerCase()) &&
+        !name.toLowerCase().startsWith('.env.') &&
+        isCertificateFile(name)
+      )
+        return false
     }
     return isProtected(name)
   })
@@ -89,4 +104,3 @@ export function assertNoSensitiveSegment(target: string, segments: string[], acc
       matchedSegment,
     })
 }
-

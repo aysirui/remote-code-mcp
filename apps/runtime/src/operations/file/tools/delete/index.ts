@@ -75,7 +75,10 @@ export const fileDeleteOperation = {
   async approval(w, raw, settings) {
     const p = ToolInputs['file.delete'].parse(raw)
     assertSafeRelativePath(p.path)
-    const snapshot = await inspectDeleteTarget(await resolveContentPath(w, p.path, 'mutation'), settings)
+    const snapshot = await inspectDeleteTarget(
+      await resolveContentPath(w, p.path, 'mutation'),
+      settings,
+    )
     const itemCount = snapshot.entryCount
     const preview = p.recursive
       ? '递归删除目录（影响 ' + itemCount + ' 个目录项，不可撤销）'

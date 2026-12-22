@@ -59,7 +59,11 @@ function outsideOrSensitive(value: string, reading = false) {
   return (
     path.posix.isAbsolute(normalized) ||
     /^[a-z]:/i.test(normalized) ||
-    normalized.split('/').some((segment) => segment === '..' || (reading ? isSensitive(segment) : isProtected(segment)))
+    normalized
+      .split('/')
+      .some(
+        (segment) => segment === '..' || (reading ? isSensitive(segment) : isProtected(segment)),
+      )
   )
 }
 
@@ -133,7 +137,8 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
       )
     // 只覆盖明确路径参数和对象路径，不尝试推断其他 Git 引用或 pathspec 的含义。
     if (
-      (['add', 'rm', 'mv', 'restore'].includes(action) && args.slice(1).some((arg) => outsideOrSensitive(arg))) ||
+      (['add', 'rm', 'mv', 'restore'].includes(action) &&
+        args.slice(1).some((arg) => outsideOrSensitive(arg))) ||
       (action === 'show' &&
         args.slice(1).some((arg) => {
           const colon = arg.indexOf(':')

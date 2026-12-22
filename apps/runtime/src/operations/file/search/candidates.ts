@@ -70,7 +70,8 @@ export class SearchScope {
     for (const child of children) {
       if (isSensitive(child.name) || child.isSymbolicLink()) continue
       // 默认遍历跳过依赖目录，显式指定依赖目录时允许搜索。
-      if (isDependencyDirectory(child.name) && !relative.split('/').some(isDependencyDirectory)) continue
+      if (isDependencyDirectory(child.name) && !relative.split('/').some(isDependencyDirectory))
+        continue
       if (this.visited >= this.settings.searchMaxPaths) {
         this.truncated = true
         break

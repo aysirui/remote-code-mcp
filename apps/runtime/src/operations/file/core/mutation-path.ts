@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { assertNoSensitiveSegment, isDependencyDirectory } from '../../../workspace/filesystem/access-policy'
-
+import {
+  assertNoSensitiveSegment,
+  isDependencyDirectory,
+} from '../../../workspace/filesystem/access-policy'
 import {
   assertNotRuntimeData,
   assertSafeRelativePath,
@@ -24,8 +26,7 @@ export async function verifyTree(source: string, maxEntries: number, operation: 
   /** 检查当前项，只有源目录内部的依赖目录可以整体随行。 */
   async function visit(target: string) {
     const name = path.basename(target)
-    const dependency =
-      operation === 'move' && target !== source && isDependencyDirectory(name)
+    const dependency = operation === 'move' && target !== source && isDependencyDirectory(name)
     if (!dependency) assertNoSensitiveSegment(target, [name])
     await assertNotRuntimeData(dependency ? { tree: target } : target)
     if (++count > maxEntries) throw Error('TOO_MANY_ENTRIES')

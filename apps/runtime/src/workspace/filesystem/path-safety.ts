@@ -6,10 +6,19 @@ import { promisify } from 'node:util'
 
 import { dataDir, type LocalWorkspace } from '../state'
 
-import { assertNoSensitiveSegment, isDependencyDirectory, isSensitive, type PathAccess } from './access-policy'
+import {
+  assertNoSensitiveSegment,
+  isDependencyDirectory,
+  isSensitive,
+  type PathAccess,
+} from './access-policy'
 
 /** 路径语法级 Hard Deny：在审批前调用，禁止路径穿越、ADS、设备名和控制字符。 */
-export function assertSafeRelativePath(requested: string, allowRoot = false, access: PathAccess = 'mutation') {
+export function assertSafeRelativePath(
+  requested: string,
+  allowRoot = false,
+  access: PathAccess = 'mutation',
+) {
   if (
     typeof requested !== 'string' ||
     !requested ||
@@ -226,7 +235,11 @@ export async function assertWorkspaceRoot(w: Pick<LocalWorkspace, 'root'>) {
  * 由业务决定是否允许缺失、文件类型及硬链接。
  * 该检查不是 OS 沙箱，无法消除外部进程并发替换路径的竞态。
  */
-export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requested: string, access: PathAccess = 'mutation') {
+export async function inspectWorkspacePath(
+  w: Pick<LocalWorkspace, 'root'>,
+  requested: string,
+  access: PathAccess = 'mutation',
+) {
   assertSafeRelativePath(requested, true, access)
   const root = await assertWorkspaceRoot(w)
   const target = path.resolve(root, requested)
@@ -252,7 +265,8 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
         throw Object.assign(Error('HARD_DENY_SYMLINK'), { path: next, rule: 'symlink-component' })
       // 仅依赖读取允许跟随链接，真实目标必须仍在授权范围内。
       const resolved = await fs.realpath(next)
-      const normalize = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
+      const normalize = (value: string) =>
+        process.platform === 'win32' ? value.toLowerCase() : value
       if (!inside(normalize(root), normalize(resolved))) throw Error('HARD_DENY_SYMLINK_ESCAPE')
       assertNoSensitiveSegment(resolved, path.relative(root, resolved).split(path.sep), 'read')
       if (!path.relative(root, resolved).split(path.sep).some(isDependencyDirectory))
@@ -273,7 +287,12 @@ export async function inspectWorkspacePath(w: Pick<LocalWorkspace, 'root'>, requ
   const actualTarget = path.join(actual, ...parts.slice(existingParts))
   assertNoSensitiveSegment(actualTarget, path.relative(root, actualTarget).split(path.sep), access)
   await assertNotRuntimeData(target, actualTarget)
-  return { path: access === 'read' ? actualTarget : target, stat, parentExists: existingParts >= parts.length - 1, missingError }
+  return {
+    path: access === 'read' ? actualTarget : target,
+    stat,
+    parentExists: existingParts >= parts.length - 1,
+    missingError,
+  }
 }
 
 /** 已存在的路径用于元数据、目录查询等；不读取正文，也不扫描硬链接。 */
@@ -283,9 +302,13 @@ export async function resolveExistingPath(w: Pick<LocalWorkspace, 'root'>, reque
   return item.path
 }
 
-/** 内容访问增加硬链接关联校验；文件类型、大小及具体 IO 由调用方处理。 */
-export async function resolveContentPath(w: Pick<LocalWorkspace, 'root'>, requested: string) {
-  const item = await inspectWorkspacePath(w, requested, true)
+/** 内容访问增加硬链接关联校验；默认读取，删除和移动须显式使用修改策略，文件类型、大小及具体 IO 由调用方处理。 */
+export async function resolveContentPath(
+  w: Pick<LocalWorkspace, 'root'>,
+  requested: string,
+  access: Extract<PathAccess, 'read' | 'mutation'> = 'read',
+) {
+  const item = await inspectWorkspacePath(w, requested, access)
   if (!item.stat) throw item.missingError ?? Error('FILE_NOT_FOUND')
   await assertSafeHardlinks(w, item.path, item.stat)
   return item.path
@@ -299,7 +322,10 @@ export async function resolveWriteTarget(w: Pick<LocalWorkspace, 'root'>, reques
   if (item.stat) {
     // 新建证书文件不授权覆盖任何既有证书或私钥，也不允许改写 certs 下的文件。
     assertNoSensitiveSegment(requested, requested.split('/'))
-    assertNoSensitiveSegment(item.path, path.relative(w.root, await fs.realpath(item.path)).split(path.sep))
+    assertNoSensitiveSegment(
+      item.path,
+      path.relative(w.root, await fs.realpath(item.path)).split(path.sep),
+    )
     if (!item.stat.isFile()) throw Error('NOT_REGULAR_FILE')
     await assertSafeHardlinks(w, item.path, item.stat)
   }

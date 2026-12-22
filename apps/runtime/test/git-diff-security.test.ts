@@ -9,8 +9,8 @@ import { gitCommit } from '../src/operations/git/tools/history/commit'
 import { gitAdd } from '../src/operations/git/tools/staging/add'
 import { gitDiff } from '../src/operations/git/tools/worktree/diff'
 import { gitStatus } from '../src/operations/git/tools/worktree/status'
+import { isSensitive } from '../src/workspace/filesystem/access-policy'
 import { readFileBytes } from '../src/workspace/filesystem/io'
-import { isSensitive } from '../src/workspace/filesystem/path-safety'
 
 let workspaceRoot: string
 const workspace = () => ({
@@ -154,11 +154,13 @@ test('pnpm 注入的工作区内硬链接可以读取并获取差异', async () 
   expect(result).toMatchObject({ complete: true, fileCount: 1, skippedFileCount: 0 })
   expect(result.diff).toContain('1.0.1')
   expect(
-    (await readFileBytes(
-      workspace(),
-      'node_modules/.pnpm/protocol/node_modules/@example/protocol/package.json',
-      4096,
-    )).toString(),
+    (
+      await readFileBytes(
+        workspace(),
+        'node_modules/.pnpm/protocol/node_modules/@example/protocol/package.json',
+        4096,
+      )
+    ).toString(),
   ).toContain('1.0.1')
 })
 

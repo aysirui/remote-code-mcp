@@ -67,7 +67,9 @@ async function matchLines(
     // 不向调用者暴露 rg 输出、绝对路径或系统异常。
     throw Error('FILE_OPERATION_FAILED', { cause: error })
   }
-  const allowed = new Set(candidates.map(({ filename }) => path.relative(root, filename).split(path.sep).join('/')))
+  const allowed = new Set(
+    candidates.map(({ filename }) => path.relative(root, filename).split(path.sep).join('/')),
+  )
   const result = new Map<string, number[]>()
   for (const record of stdout.split('\n')) {
     const separator = record.indexOf('\0')

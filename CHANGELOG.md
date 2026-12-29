@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.2](https://github.com/aysirui/remote-code-mcp/compare/v0.17.1...v0.17.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runtime:** 修复依赖目录普通资源操作被误拦截的问题 ([7879f5c](https://github.com/aysirui/remote-code-mcp/commit/7879f5c9941fc84247d5e8c53b1228c3118eb6d3))
+
 ## [0.17.1](https://github.com/aysirui/remote-code-mcp/compare/v0.17.0...v0.17.1) (2026-12-22)
 
 

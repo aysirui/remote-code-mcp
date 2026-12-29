@@ -78,7 +78,7 @@ test('文件领域执行、审批和资源校验使用同一操作实现，通�
   ).rejects.toThrow('POLICY_DENIED')
 })
 
-test('移动项目时依赖目录整体随行，不能直接移动依赖或借此删除项目', async () => {
+test('移动项目时依赖目录整体随行，显式移动和删除依赖执行普通资源检查', async () => {
   const from = 'tooling/eslint-config'
   const to = 'packages/presets/eslint'
   await mkdir(path.join(root, 'packages/presets'), { recursive: true })
@@ -95,24 +95,23 @@ test('移动项目时依赖目录整体随行，不能直接移动依赖或借�
   expect(await readFile(path.join(root, to, 'node_modules/.bin/eslint'), 'utf8')).toBe('launcher')
   await expect(
     execute(workspace(), request('file.move', { from: to + '/node_modules', to: 'deps' })),
-  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
-  await expect(
-    execute(workspace(), request('file.delete', { path: to, recursive: true })),
-  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+  ).resolves.toMatchObject({ moved: true })
+  const remove = request('file.delete', { path: to, recursive: true })
+  const approvalWorkspace = workspace()
+  approvalWorkspace.policies.fileWrite = 'approval'
+  expect(await operationRequiresApproval(approvalWorkspace, remove)).toBe(true)
+  await expect(execute(workspace(), remove)).resolves.toMatchObject({ deleted: true })
 })
 
-test.each(['.env', '.npmrc', 'node_modules', '.pnpm'])(
-  '移动父目录仍拒绝受保护的普通文件 %s',
-  async (name) => {
-    await mkdir(path.join(root, 'project/sub'), { recursive: true })
-    await mkdir(path.join(root, 'project/node_modules'))
-    await writeFile(path.join(root, 'project/sub', name), 'protected')
-    await expect(
-      execute(workspace(), request('file.move', { from: 'project', to: 'renamed' })),
-    ).rejects.toThrow('SENSITIVE_PATH_DENIED')
-    expect(await readFile(path.join(root, 'project/sub', name), 'utf8')).toBe('protected')
-  },
-)
+test.each(['.env', '.npmrc'])('移动父目录仍拒绝受保护的普通文件 %s', async (name) => {
+  await mkdir(path.join(root, 'project/sub'), { recursive: true })
+  await mkdir(path.join(root, 'project/node_modules'))
+  await writeFile(path.join(root, 'project/sub', name), 'protected')
+  await expect(
+    execute(workspace(), request('file.move', { from: 'project', to: 'renamed' })),
+  ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+  expect(await readFile(path.join(root, 'project/sub', name), 'utf8')).toBe('protected')
+})
 
 test('同步审批预览保持立即可用，正文不进入外部通知，命令保留独立审批预算', () => {
   const file = request('file.write', { path: 'sample.txt', content: 'private body' })

@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { isProtected, isSensitive } from '../../../workspace/filesystem/access-policy'
+import { isSensitive } from '../../../workspace/filesystem/access-policy'
 
 import { type CommandRisk, risk } from './types'
 
@@ -52,18 +52,14 @@ const systemMutation = new Set([
   'kill',
 ])
 
-/** 只检查已知程序的显式路径操作数；不把任意 CLI 参数当作文件路径。 */
-function outsideOrSensitive(value: string, reading = false) {
+/** 只检查已知程序的显式路径操作数；依赖目录不是敏感路径，不把任意 CLI 参数当作文件路径。 */
+function outsideOrSensitive(value: string) {
   if (value.startsWith('-')) return false
   const normalized = value.replaceAll('\\', '/')
   return (
     path.posix.isAbsolute(normalized) ||
     /^[a-z]:/i.test(normalized) ||
-    normalized
-      .split('/')
-      .some(
-        (segment) => segment === '..' || (reading ? isSensitive(segment) : isProtected(segment)),
-      )
+    normalized.split('/').some((segment) => segment === '..' || isSensitive(segment))
   )
 }
 
@@ -103,7 +99,7 @@ export function evaluateDirectRisk(program: string, args: string[]): CommandRisk
 
   if (
     (deleting || fileMutation.test(program) || literalFileProgram.test(program)) &&
-    args.some((arg) => outsideOrSensitive(arg, literalFileProgram.test(program)))
+    args.some((arg) => outsideOrSensitive(arg))
   )
     return risk('critical', 'FILESYSTEM_PROTECTED_PATH', '禁止直接访问明确的敏感路径或工作区外路径')
 

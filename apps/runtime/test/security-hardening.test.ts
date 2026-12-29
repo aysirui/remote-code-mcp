@@ -369,7 +369,7 @@ test('Command 审批模式不因解释器标志额外拦截本机固定登记项
   expect(await fs.readFile(marker, 'utf8')).toBe('executed')
 })
 
-test('依赖目录可显式读取与搜索，默认遍历跳过依赖且禁止直接修改', async () => {
+test('依赖目录可显式读取与搜索，默认遍历跳过依赖且禁止通过链接修改', async () => {
   const installed = path.join(root, 'node_modules/.pnpm/demo/node_modules/demo')
   await fs.mkdir(installed, { recursive: true })
   await fs.writeFile(path.join(installed, 'index.js'), 'DEPENDENCY_CANARY')
@@ -398,7 +398,7 @@ test('依赖目录可显式读取与搜索，默认遍历跳过依赖且禁止�
     rpc('file.delete', { path: requested }),
     rpc('file.move', { from: requested, to: 'moved.js' }),
   ])
-    await expect(execute(workspace(), req)).rejects.toThrow('SENSITIVE_PATH_DENIED')
+    await expect(execute(workspace(), req)).rejects.toThrow('HARD_DENY_SYMLINK')
   const outside = path.join(base, 'external')
   await fs.mkdir(outside)
   await fs.writeFile(path.join(outside, 'index.js'), 'PRIVATE_CANARY')
@@ -411,6 +411,38 @@ test('依赖目录可显式读取与搜索，默认遍历跳过依赖且禁止�
     execute(workspace(), rpc('file.read', { path: 'node_modules/demo/outside.js' })),
   ).rejects.toThrow('HARD_DENY_HARDLINK')
 })
+
+test.each(['node_modules', '.pnpm'])(
+  '依赖目录 %s 的普通资源遵循文件权限和删除快照检查',
+  async (dependency) => {
+    const directory = dependency + '/geo-check-test'
+    const filename = directory + '/sample.txt'
+    const w = workspace()
+    const create = rpc('file.mkdir', { path: directory, recursive: true })
+    await expect(execute(w, create)).resolves.toMatchObject({ path: directory })
+    const written = await execute(w, rpc('file.write', { path: filename, content: 'original' }))
+    const { sha256 } = written as { sha256: string }
+    await expect(
+      execute(w, rpc('file.write', { path: filename, content: 'updated', expectedSha256: sha256 })),
+    ).resolves.toMatchObject({ written: true })
+    expect(await fs.readFile(path.join(root, filename), 'utf8')).toBe('updated')
+    const remove = rpc('file.delete', { path: directory, recursive: true })
+    await expect(
+      execute({ ...w, policies: { ...w.policies, fileWrite: 'deny' } }, remove),
+    ).rejects.toThrow('POLICY_DENIED')
+    await fs.writeFile(path.join(root, directory, '.env'), 'protected')
+    await expect(execute(w, remove)).rejects.toThrow('SENSITIVE_PATH_DENIED')
+    await expect(
+      execute(w, rpc('file.write', { path: directory + '/.env', content: 'changed' })),
+    ).rejects.toThrow('SENSITIVE_PATH_DENIED')
+    await fs.unlink(path.join(root, directory, '.env'))
+    await fs.link(path.join(root, filename), path.join(root, directory, 'alias.txt'))
+    await expect(execute(w, remove)).rejects.toThrow('HARD_DENY_HARDLINK')
+    await fs.unlink(path.join(root, directory, 'alias.txt'))
+    await expect(execute(w, remove)).resolves.toMatchObject({ deleted: true })
+    await expect(fs.stat(path.join(root, directory))).rejects.toMatchObject({ code: 'ENOENT' })
+  },
+)
 
 test('证书和密钥允许排他新建，不能据此读取或覆盖已有凭据', async () => {
   await execute(workspace(), rpc('file.mkdir', { path: 'test/fixtures/certs', recursive: true }))

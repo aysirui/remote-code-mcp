@@ -97,6 +97,20 @@ test.each(['fileRead', 'fileWrite', 'gitRead', 'gitWrite'] as const)(
   },
 )
 
+test.each(['node_modules', '.pnpm'])('依赖目录 %s 的直接文件操作仍遵循命令权限', (directory) => {
+  const input = { executable: 'rimraf', args: [directory + '/geo-check-test'] }
+  const allowed = commandDecision(workspace(), input)
+  expect(allowed.risk.level).toBe('high')
+  expect(allowed.requiresApproval).toBe(false)
+  expect(commandDecision(workspace('approval'), input).requiresApproval).toBe(true)
+  expect(() => commandDecision(workspace('deny'), input)).toThrow('POLICY_DENIED')
+  for (const target of [directory + '/.env', '../' + directory, '.', 'C:/']) {
+    expect(() => commandDecision(workspace(), { ...input, args: [target] })).toThrow(
+      'COMMAND_SAFETY_DENIED',
+    )
+  }
+})
+
 test('审批指纹仍绑定固定命令及根清单变化', async () => {
   const input = { executable: 'pnpm', args: ['run', 'verify'] }
   await fs.writeFile(path.join(root, 'package.json'), '{"scripts":{"verify":"tool"}}')

@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { DEFAULT_SETTINGS, type RuntimeSettings, ToolInputs } from '@rcm/protocol'
 
-import { isProtected } from '../../../../workspace/filesystem/access-policy'
+import { isSensitive } from '../../../../workspace/filesystem/access-policy'
 import {
   assertSafeHardlinks,
   assertSafeRelativePath,
@@ -95,7 +95,8 @@ export async function gitDiff(
   for (const file of candidates) {
     remaining()
     if (requested && !requested.has(file)) continue
-    if (file.split('/').some(isProtected)) {
+    // Git 已跟踪的普通依赖文件与其他文件使用相同的差异检查。
+    if (file.split('/').some(isSensitive)) {
       skip(file, 'SENSITIVE_PATH_DENIED', true)
       continue
     }

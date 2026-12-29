@@ -1,4 +1,4 @@
-/** 远程文件与 Git 工具共用的敏感名称规则，避免不同读取入口出现过滤差异。 */
+/** File、Git 和 Command 共用的敏感名称规则，避免不同入口出现保护差异。 */
 export const SENSITIVE_NAMES = [
   '.git',
   '.remote-code-mcp',
@@ -30,7 +30,7 @@ export const SENSITIVE_NAMES = [
   'thumbs.db',
 ] as const
 
-/** 依赖目录不是凭据，显式读取允许访问，直接修改及 Git 操作仍受保护。 */
+/** 依赖目录不是敏感资源；用于默认搜索过滤、依赖链接读取和项目目录整体移动。 */
 export const isDependencyDirectory = (name: string) => /^(node_modules|\.pnpm)$/i.test(name)
 
 /** 禁止远程读取的证书、密钥和密钥库扩展名。 */
@@ -65,9 +65,6 @@ export const isSensitive = (name: string) => {
 /** 资源访问场景：读取、普通修改、只创建证书文件或目录。 */
 export type PathAccess = 'read' | 'mutation' | 'create-file' | 'create-directory'
 
-/** 非敏感依赖路径仅在读取时开放；证书创建不等于授权读取或覆盖。 */
-export const isProtected = (name: string) => isSensitive(name) || isDependencyDirectory(name)
-
 /** 仅允许创建证书或密钥，不据文件名推断凭据是否真实。 */
 export const isCertificateFile = (name: string) => sensitiveExtensionPattern.test(name)
 
@@ -95,7 +92,7 @@ export function assertNoSensitiveSegment(
       )
         return false
     }
-    return isProtected(name)
+    return isSensitive(name)
   })
   if (matchedSegment !== undefined)
     throw Object.assign(Error('SENSITIVE_PATH_DENIED'), {

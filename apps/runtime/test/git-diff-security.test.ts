@@ -164,6 +164,23 @@ test('pnpm 注入的工作区内硬链接可以读取并获取差异', async () 
   ).toContain('1.0.1')
 })
 
+test('Git 已跟踪的普通依赖文件允许查看差异和暂存，敏感文件仍拒绝', async () => {
+  await mkdir(path.join(workspaceRoot, 'node_modules/demo'), { recursive: true })
+  const file = 'node_modules/demo/index.js'
+  const sensitive = 'node_modules/demo/.env'
+  await writeFile(path.join(workspaceRoot, file), 'baseline')
+  await writeFile(path.join(workspaceRoot, sensitive), 'SECRET_BASELINE')
+  execFileSync('git', ['add', '-f', '--', file, sensitive], { cwd: workspaceRoot })
+  execFileSync('git', ['commit', '-m', 'Baseline'], { cwd: workspaceRoot })
+  await writeFile(path.join(workspaceRoot, file), 'dependency changed')
+  await writeFile(path.join(workspaceRoot, sensitive), 'SECRET_CHANGED')
+  const result = await gitDiff(workspace())
+  expect(result.diff).toContain('dependency changed')
+  expect(result.diff).not.toContain('SECRET_CHANGED')
+  await expect(gitAdd(workspace(), [file])).resolves.toMatchObject({ staged: [file] })
+  await expect(gitAdd(workspace(), [sensitive])).rejects.toThrow('SENSITIVE_PATH_DENIED')
+})
+
 test('首次提交前分别读取已暂存、未暂存及全部差异，支持指定路径', async () => {
   await writeFile(path.join(workspaceRoot, 'one.txt'), 'STAGED')
   await writeFile(path.join(workspaceRoot, 'two.txt'), 'SECOND')
